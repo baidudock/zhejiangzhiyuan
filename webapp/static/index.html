@@ -1,0 +1,1040 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>浙江高考志愿系统 · 80 志愿方案</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --fg: #1a1d21;
+    --fg2: #5b6470;
+    --fg3: #8b95a1;
+    --line: #e3e6ea;
+    --line2: #eef0f3;
+    --accent: #1f6feb;
+    --chase: #c2410c;
+    --steady: #a16207;
+    --safe: #15803d;
+    --danger: #b91c1c;
+    --warn: #b45309;
+  }
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+                 "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    background: var(--bg); color: var(--fg);
+    font-size: 14px; line-height: 1.6;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+
+  header {
+    background: var(--card); border-bottom: 1px solid var(--line);
+    padding: 16px 24px; display: flex; align-items: center; gap: 20px;
+    flex-wrap: wrap;
+  }
+  header h1 { font-size: 17px; font-weight: 600; letter-spacing: -0.2px; }
+  header .sub { color: var(--fg3); font-size: 13px; }
+  header .spacer { flex: 1; }
+  .tabs { display: flex; gap: 4px; }
+  .tab {
+    padding: 6px 14px; border-radius: 7px; font-size: 13px; cursor: pointer;
+    color: var(--fg2); border: 1px solid transparent; user-select: none;
+  }
+  .tab:hover { background: var(--line2); }
+  .tab.on { background: var(--accent); color: #fff; }
+
+  main { max-width: 1400px; margin: 0 auto; padding: 24px; }
+  .view { display: none; }
+  .view.on { display: block; }
+
+  .card {
+    background: var(--card); border: 1px solid var(--line);
+    border-radius: 12px; padding: 20px; margin-bottom: 18px;
+  }
+  .card h2 { font-size: 15px; font-weight: 600; margin-bottom: 4px; }
+  .card .hint { color: var(--fg3); font-size: 13px; margin-bottom: 16px; }
+
+  .grid { display: grid; gap: 16px; }
+  .g2 { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); }
+  .g3 { grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); }
+  .g4 { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+
+  label { display:block; font-size: 13px; color: var(--fg2); margin-bottom: 6px; }
+  input[type=text], input[type=number], select {
+    width: 100%; padding: 8px 11px; border: 1px solid var(--line);
+    border-radius: 8px; font-size: 14px; font-family: inherit;
+    background: #fff; color: var(--fg);
+  }
+  input:focus, select:focus { outline: none; border-color: var(--accent); }
+  .seg { display:flex; gap:0; border:1px solid var(--line); border-radius:8px; overflow:hidden; }
+  .seg button {
+    flex:1; padding: 8px 0; border: 0; background: #fff; font-size: 14px;
+    cursor: pointer; font-family: inherit; color: var(--fg2);
+    border-right: 1px solid var(--line);
+  }
+  .seg button:last-child { border-right: 0; }
+  .seg button.on { background: var(--accent); color: #fff; }
+
+  .chips { display:flex; flex-wrap:wrap; gap:7px; }
+  .chip {
+    padding: 6px 12px; border: 1px solid var(--line); border-radius: 20px;
+    font-size: 13px; cursor: pointer; user-select:none; background:#fff; color:var(--fg2);
+    /* chip 现在是 <button>，要抹掉浏览器默认按钮样式，否则字体/行高会变 */
+    font-family: inherit; line-height: 1.4; appearance: none; -webkit-appearance: none;
+  }
+  .chip:hover { border-color: var(--accent); }
+  .chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .chip.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  .checks { display:flex; flex-wrap:wrap; gap:6px 16px; }
+  .check { display:flex; align-items:center; gap:6px; font-size:13px; color:var(--fg2); cursor:pointer; }
+  .check input { accent-color: var(--accent); }
+
+  .btn {
+    display:inline-flex; align-items:center; gap:6px;
+    padding: 9px 18px; border-radius: 8px; border: 1px solid transparent;
+    background: var(--accent); color: #fff; font-size: 14px; cursor: pointer;
+    font-family: inherit; font-weight: 500;
+  }
+  .btn:hover { filter: brightness(1.08); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn.ghost { background:#fff; color: var(--fg); border-color: var(--line); }
+  .btn.ghost:hover { border-color: var(--accent); color: var(--accent); filter:none; }
+  .btn.sm { padding: 5px 11px; font-size: 13px; }
+
+  .stats { display:grid; grid-template-columns: repeat(auto-fit, minmax(120px,1fr)); gap:14px; }
+  .stat { background: var(--card); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  .stat .v { font-size: 22px; font-weight: 600; letter-spacing: -0.5px; }
+  .stat .l { color: var(--fg3); font-size: 12px; margin-top: 2px; }
+
+  .banner {
+    padding: 12px 15px; border-radius: 9px; font-size: 13px; margin-bottom: 16px;
+    display:flex; gap:9px; align-items:flex-start;
+  }
+  .banner.warn { background: #fef3c7; border:1px solid #fde68a; color:#92400e; }
+  .banner.info { background: #eff6ff; border:1px solid #bfdbfe; color:#1e40af; }
+  .banner.err  { background: #fef2f2; border:1px solid #fecaca; color:#991b1b; }
+
+  table { width:100%; border-collapse: collapse; font-size: 13px; }
+  th {
+    text-align:left; padding: 9px 10px; border-bottom: 1px solid var(--line);
+    color: var(--fg3); font-weight: 500; white-space: nowrap; font-size:12px;
+    position: sticky; top: 0; background: var(--card); z-index: 2;
+  }
+  td { padding: 8px 10px; border-bottom: 1px solid var(--line2); vertical-align: top; }
+  tr:hover td { background: #fafbfc; }
+  .num { text-align:right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tier {
+    display:inline-block; padding: 1px 8px; border-radius: 5px;
+    font-size: 12px; font-weight: 500; white-space: nowrap;
+  }
+  .tier.冲 { background:#fff7ed; color: var(--chase); }
+  .tier.稳 { background:#fefce8; color: var(--steady); }
+  .tier.保 { background:#f0fdf4; color: var(--safe); }
+  .flag { display:inline-block; font-size:11px; padding:1px 6px; border-radius:4px;
+          margin: 1px 3px 1px 0; white-space: nowrap; }
+  .flag.bad { background:#fef2f2; color:var(--danger); }
+  .flag.warn{ background:#fffbeb; color:var(--warn); }
+  .flag.info{ background:#f1f5f9; color:var(--fg2); }
+  .muted { color: var(--fg3); }
+  .mono { font-variant-numeric: tabular-nums; }
+  .wrap { max-height: 70vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
+  .row-actions { display:flex; gap:8px; align-items:center; flex-wrap: wrap; }
+  .empty { text-align:center; padding:48px 16px; color: var(--fg3); }
+  .loader { display:inline-block; width:14px; height:14px; border:2px solid rgba(255,255,255,.4);
+            border-top-color:#fff; border-radius:50%; animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: no-preference) { .loader { animation: spin .7s linear infinite; } }
+  .prog { height:5px; background:var(--line2); border-radius:3px; overflow:hidden; margin-top:5px; }
+  .prog > i { display:block; height:100%; background:var(--accent); border-radius:3px; }
+  .tabs2 { display:flex; gap:2px; border-bottom:1px solid var(--line); margin-bottom:16px; }
+  .tabs2 button {
+    padding: 8px 15px; border:0; background:transparent; font-size:13px;
+    cursor:pointer; font-family:inherit; color:var(--fg2);
+    border-bottom: 2px solid transparent; margin-bottom:-1px;
+  }
+  .tabs2 button.on { color: var(--accent); border-bottom-color: var(--accent); }
+  .dl-list { display:grid; gap:9px; }
+  .dl {
+    display:flex; align-items:center; gap:12px; padding:11px 14px;
+    border:1px solid var(--line); border-radius:9px; background:#fff;
+  }
+  .dl .nm { font-weight:500; }
+  .dl .mt { color:var(--fg3); font-size:12px; }
+  .dl .rt { margin-left:auto; display:flex; gap:7px; }
+  .err-box { font-family: ui-monospace, Menlo, Consolas, monospace; font-size:12px;
+             background:#fef2f2; border:1px solid #fecaca; color:#991b1b;
+             padding:12px; border-radius:8px; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>浙江高考志愿系统</h1>
+  <span class="sub">80 个专业平行志愿 · 冲稳保分档 · 1:1 投档口径</span>
+  <span class="spacer"></span>
+  <div class="tabs">
+    <div class="tab on" data-view="generate">生成方案</div>
+    <div class="tab" data-view="history">方案历史</div>
+    <div class="tab" data-view="compare">方案对比</div>
+    <div class="tab" data-view="browse">专业查询</div>
+    <div class="tab" data-view="about">数据说明</div>
+  </div>
+</header>
+
+<main>
+  <!-- ========== 生成方案 ========== -->
+  <section class="view on" id="view-generate">
+    <div class="card">
+      <h2>考生条件</h2>
+      <div class="hint">浙江普通类平行志愿：1 校 1 专业 = 1 个志愿，共 80 个。填分数或位次都行，位次更准。</div>
+
+      <div class="grid g3" style="margin-bottom:18px">
+        <div>
+          <label>目标年度</label>
+          <select id="year"><option value="2026">2026</option><option value="2025">2025</option></select>
+        </div>
+        <div>
+          <label>段位</label>
+          <div class="seg" id="seg">
+            <button class="on" data-v="一段">一段</button><button data-v="二段">二段</button>
+          </div>
+        </div>
+        <div>
+          <label>输入方式</label>
+          <div class="seg" id="inputmode">
+            <button class="on" data-v="score">按分数</button><button data-v="rank">按位次</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid g2" style="margin-bottom:18px">
+        <div id="wrap-score">
+          <label>高考总分</label>
+          <input type="number" id="score" placeholder="例如 620" min="0" max="750">
+          <div class="hint" id="score-hint" style="margin:6px 0 0"></div>
+        </div>
+        <div id="wrap-rank" style="display:none">
+          <label>全省位次</label>
+          <input type="number" id="rank" placeholder="例如 20000" min="1">
+          <div class="hint" id="rank-hint" style="margin:6px 0 0"></div>
+        </div>
+        <div>
+          <label>选考科目（选 3 门）</label>
+          <div class="chips" id="subjects"></div>
+        </div>
+      </div>
+
+      <div class="card" style="background:#fafbfc; margin-bottom:18px; padding:16px">
+        <h2 style="font-size:14px">体检条件 <span class="muted" style="font-weight:400">（有才选，会影响体检风控提示）</span></h2>
+        <div class="checks" id="physical"></div>
+      </div>
+
+      <details style="margin-bottom:18px">
+        <summary style="cursor:pointer; color:var(--fg2); font-size:13px">更多偏好（可选）</summary>
+        <div class="grid g2" style="margin-top:14px">
+          <div>
+            <label>意向专业（逗号分隔，留空不限）</label>
+            <input type="text" id="prefer-majors" placeholder="例如 计算机,临床医学">
+          </div>
+          <div>
+            <label>不考虑的专业（逗号分隔）</label>
+            <input type="text" id="avoid-majors" placeholder="例如 护理">
+          </div>
+          <div>
+            <label>意向院校（逗号分隔）</label>
+            <input type="text" id="prefer-schools" placeholder="例如 浙江大学,宁波大学">
+          </div>
+          <div>
+            <label>不考虑的院校（逗号分隔）</label>
+            <input type="text" id="avoid-schools" placeholder="例如 独立学院">
+          </div>
+        </div>
+      </details>
+
+      <div class="row-actions">
+        <button class="btn" id="btn-gen">生成 80 志愿方案</button>
+        <span class="muted" id="gen-status" style="font-size:13px"></span>
+      </div>
+    </div>
+
+    <div id="result"></div>
+  </section>
+
+  <!-- ========== 方案历史 ========== -->
+  <section class="view" id="view-history">
+    <div class="card">
+      <h2>方案历史</h2>
+      <div class="hint">所有已落库的方案。方案 ID 即刻复用，同条件重复生成会覆盖。</div>
+      <div id="history-list" class="dl-list"></div>
+    </div>
+  </section>
+
+  <!-- ========== 方案对比 ========== -->
+  <section class="view" id="view-compare">
+    <div class="card">
+      <h2>方案对比</h2>
+      <div class="hint">选两个已落库的方案，看差异在哪、为什么不同。实际填报时最常见的场景是「同一考生换个选考 / 换个位次 / 补上体检条件，方案会变成什么样」。</div>
+      <div class="row-actions" style="gap:12px; flex-wrap:wrap; align-items:flex-end">
+        <label style="display:flex; flex-direction:column; gap:6px; font-size:13px">
+          <span class="muted">方案 A</span>
+          <select id="cmp-a" style="min-width:280px"></select>
+        </label>
+        <label style="display:flex; flex-direction:column; gap:6px; font-size:13px">
+          <span class="muted">方案 B</span>
+          <select id="cmp-b" style="min-width:280px"></select>
+        </label>
+        <button class="btn" id="btn-cmp">开始对比</button>
+        <span class="muted" id="cmp-status" style="font-size:13px"></span>
+      </div>
+    </div>
+    <div id="cmp-result"></div>
+  </section>
+
+  <!-- ========== 专业查询 ========== -->
+  <section class="view" id="view-browse">
+    <div class="card">
+      <h2>招生单元查询</h2>
+      <div class="hint">按院校名或专业名搜索，可查看历年投档线、章程风控与位次预测。</div>
+      <div class="row-actions" style="margin-bottom:16px">
+        <input type="text" id="kw" placeholder="输入院校名或专业名，例如 临床医学" style="max-width:320px">
+        <button class="btn" id="btn-search">搜索</button>
+      </div>
+      <div id="search-result"></div>
+    </div>
+    <div id="prog-detail"></div>
+  </section>
+
+  <!-- ========== 数据说明 ========== -->
+  <section class="view" id="view-about">
+    <div class="card">
+      <h2>数据资产</h2>
+      <div class="hint">方案里的每个数字都来自这些表，没有前端现算。</div>
+      <div class="stats" id="stats"></div>
+    </div>
+    <div class="card">
+      <h2>口径说明</h2>
+      <div style="font-size:13px; color:var(--fg2); line-height:1.9">
+        <p style="margin-bottom:12px"><b>分档</b>：考生位次落在单元的预测波动带内为「稳」，低于下沿为「保」，超过上沿为「冲」。波动带按历年投档位次的实际波动计算，并被当年实际考生规模夹紧。</p>
+        <p style="margin-bottom:12px"><b>录取概率</b>：以波动带中点为概率 50% 的锚点，按考生位次到中点的距离换算。稳档整体低于保档，两者不重叠。</p>
+        <p style="margin-bottom:12px"><b>顺序</b>：整表按预测位次从难到易排。1:1 投档按填报顺序检索，第 1 个够线的即投档并录取，后面全部作废 —— 所以顺序就是偏好优先级。</p>
+        <p style="margin-bottom:12px"><b>末位安全网</b>：最后 5 个志愿不得带体检不达标 / 单科不达标 / 无章程这类会真退档的标记。</p>
+        <p style="margin-bottom:12px"><b>体检</b>：只降级不排除。教学〔2003〕3号第三部分原文明确「学校不得以此为依据拒绝录取」，因此第三部分只做提示。方案里标出的体检受限是**专业级**匹配的结果，不是关键词粗判。</p>
+        <p><b>缺口</b>：位次特别靠前的考生客观上凑不满 80 个，方案如实报告缺口，不用垃圾志愿凑数。</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const api = async (p, opt) => {
+  const r = await fetch(p, opt);
+  if (!r.ok) {
+    let m = r.statusText;
+    try { m = (await r.json()).detail || m; } catch (e) {}
+    throw new Error(m);
+  }
+  return r.json();
+};
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
+  ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+let OPTS = null;
+const state = { mode: 'score', subjects: new Set(), physical: new Set(), plan: null };
+
+/* ---------- 初始化 ---------- */
+async function init() {
+  OPTS = await api('/api/meta/options');
+  // 用 <button> 而不是 <span>：可聚焦、可 Tab 键导航、可被读屏软件识别，
+  // 也能被自动化测试定位。选考科目是家长端最核心的输入，
+  // 用不可聚焦的 span 会让键盘用户完全无法操作。
+  $('#subjects').innerHTML = OPTS.subjects.map(s =>
+    `<button type="button" class="chip" data-s="${esc(s)}" aria-pressed="false">${esc(s)}</button>`).join('');
+  $('#physical').innerHTML = OPTS.physical.map(p =>
+    `<button type="button" class="chip" data-k="${esc(p.key)}" data-v="${p.value ?? ''}" aria-pressed="false">${esc(p.label)}</button>`).join('');
+
+  // 统一的 chip 切换：同步 class 与 aria-pressed，两处不一致会让读屏软件状态错乱
+  const toggleChip = (c, on) => {
+    c.classList.toggle('on', on);
+    c.setAttribute('aria-pressed', on ? 'true' : 'false');
+  };
+
+  $('#subjects').onclick = e => {
+    const c = e.target.closest('.chip'); if (!c) return;
+    const s = c.dataset.s;
+    if (state.subjects.has(s)) { state.subjects.delete(s); toggleChip(c, false); }
+    else {
+      if (state.subjects.size >= 3) {
+        const st = $('#gen-status');
+        st.textContent = '最多只能选 3 门选考科目';
+        st.style.color = 'var(--danger)';
+        return;
+      }
+      state.subjects.add(s); toggleChip(c, true);
+    }
+  };
+  $('#physical').onclick = e => {
+    const c = e.target.closest('.chip'); if (!c) return;
+    const k = c.dataset.k;
+    const on = !state.physical.has(k);
+    if (on) state.physical.add(k); else state.physical.delete(k);
+    toggleChip(c, on);
+  };
+  $('#seg').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    $$('#seg button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+  };
+  $('#inputmode').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    $$('#inputmode button').forEach(x => x.classList.remove('on'));
+    b.classList.add('on');
+    state.mode = b.dataset.v;
+    $('#wrap-score').style.display = state.mode === 'score' ? '' : 'none';
+    $('#wrap-rank').style.display  = state.mode === 'rank'  ? '' : 'none';
+  };
+  $('#btn-gen').onclick = generate;
+  $('#btn-cmp').onclick = doCompare;
+  $('#btn-search').onclick = doSearch;
+  $('#kw').onkeydown = e => { if (e.key === 'Enter') doSearch(); };
+
+  $('#score').oninput = debounce(async () => {
+    const v = +$('#score').value;
+    if (!v) { $('#score-hint').textContent = ''; return; }
+    const r = await api(`/api/reference/score-rank?year=${$('#year').value}&score=${v}`);
+    $('#score-hint').textContent = r.rank ? `对应位次约 ${r.rank} 名${r.message ? '（' + r.message + '）' : ''}` : (r.message || '');
+  }, 350);
+
+  $$('.tab').forEach(t => t.onclick = () => {
+    $$('.tab').forEach(x => x.classList.remove('on'));
+    t.classList.add('on');
+    $$('.view').forEach(v => v.classList.remove('on'));
+    $('#view-' + t.dataset.view).classList.add('on');
+    if (t.dataset.view === 'history') loadHistory();
+    if (t.dataset.view === 'compare') loadCompare();
+    if (t.dataset.view === 'about') loadStats();
+  });
+
+  loadStats();
+  routeHash();
+}
+
+function routeHash() {
+  const tab = (location.hash || '#').slice(1);
+  const el = $(`.tab[data-view='${tab}']`);
+  if (!el) return;
+  $$('.tab').forEach(x => x.classList.remove('on'));
+  el.classList.add('on');
+  $$('.view').forEach(v => v.classList.remove('on'));
+  $('#view-' + tab).classList.add('on');
+  if (tab === 'history') loadHistory();
+  if (tab === 'compare') loadCompare();
+  if (tab === 'about') loadStats();
+}
+
+window.addEventListener('hashchange', routeHash);
+
+function debounce(fn, ms) { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; }
+
+/* ---------- 生成方案 ---------- */
+async function generate() {
+  const btn = $('#btn-gen'), st = $('#gen-status');
+  const subs = [...state.subjects];
+  if (subs.length !== 3) { st.textContent = '请选择 3 门选考科目'; st.style.color = 'var(--danger)'; return; }
+  const rank = state.mode === 'rank' ? +$('#rank').value : null;
+  const score = state.mode === 'score' ? +$('#score').value : null;
+  if (state.mode === 'rank' && !rank) { st.textContent = '请输入位次'; st.style.color = 'var(--danger)'; return; }
+  if (state.mode === 'score' && !score) { st.textContent = '请输入分数'; st.style.color = 'var(--danger)'; return; }
+
+  const physical = {};
+  OPTS.physical.forEach(p => { if (state.physical.has(p.key)) physical[p.key] = p.value; });
+
+  const body = {
+    year: +$('#year').value,
+    segment: $('#seg .on').dataset.v,
+    score: state.mode === 'score' ? score : null,
+    rank: state.mode === 'rank' ? rank : null,
+    subjects: subs,
+    physical,
+    prefer_majors: split($('#prefer-majors').value),
+    avoid_majors: split($('#avoid-majors').value),
+    prefer_schools: split($('#prefer-schools').value),
+    avoid_schools: split($('#avoid-schools').value),
+  };
+
+  btn.disabled = true;
+  st.style.color = 'var(--fg2)';
+  st.innerHTML = '<span class="loader" style="border-color:rgba(0,0,0,.15);border-top-color:var(--accent)"></span> 正在计算…';
+  try {
+    const head = await api('/api/plan/generate', {
+      method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body)
+    });
+    st.textContent = '已生成';
+    await renderPlan(head.plan_id);
+  } catch (e) {
+    st.style.color = 'var(--danger)';
+    st.textContent = '失败：' + e.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+const split = s => (s || '').split(/[,，]/).map(x => x.trim()).filter(Boolean);
+
+/* ---------- 渲染方案 ---------- */
+async function renderPlan(planId) {
+  const d = await api('/api/plan/' + encodeURIComponent(planId));
+  const p = d.plan, slots = d.slots;
+  const prof = p.profile || {};
+  const short = p.rule && p.rule.short_reason;
+
+  const notes = (p.notes || []).map(n => `<div class="banner info">${esc(n)}</div>`).join('');
+  const gap = (p.notes || []).length ? '' : '';
+
+  const stat = `
+    <div class="card">
+      <h2>方案概要</h2>
+      <div class="hint">${esc(p.plan_id)}</div>
+      <div class="stats">
+        <div class="stat"><div class="v">${p.actual_slots}</div><div class="l">志愿数</div></div>
+        <div class="stat"><div class="v" style="color:var(--chase)">${p.n_chase}</div><div class="l">冲</div></div>
+        <div class="stat"><div class="v" style="color:var(--steady)">${p.n_steady}</div><div class="l">稳</div></div>
+        <div class="stat"><div class="v" style="color:var(--safe)">${p.n_safe}</div><div class="l">保</div></div>
+        <div class="stat"><div class="v">${p.n_schools}</div><div class="l">覆盖院校</div></div>
+        <div class="stat"><div class="v">${Math.round((p.prob_min||0)*100)}–${Math.round((p.prob_max||0)*100)}%</div><div class="l">概率区间</div></div>
+        <div class="stat"><div class="v">${fmt(p.pred_min)}</div><div class="l">最好预测位次</div></div>
+        <div class="stat"><div class="v">${fmt(p.pred_max)}</div><div class="l">最差预测位次</div></div>
+      </div>
+      <div style="margin-top:16px; display:flex; gap:10px; flex-wrap:wrap; align-items:center">
+        <span class="muted" style="font-size:13px">导出：</span>
+        <a class="btn ghost sm" href="/api/plan/${encodeURIComponent(planId)}/export?fmt=csv">CSV</a>
+        <a class="btn ghost sm" href="/api/plan/${encodeURIComponent(planId)}/export?fmt=md">Markdown</a>
+        <a class="btn ghost sm" href="/api/plan/${encodeURIComponent(planId)}/export?fmt=json">JSON</a>
+      </div>
+    </div>`;
+
+  // G-23p：二段分档边界提示。后端只根据落库画像说明数据事实，不重算档位。
+  // 独立字段，不和生成时的分数换算 notes 混用（那批是 info，这批是 warn）。
+  const boundary = (p.boundary_notes || []).map(n =>
+    `<div class="banner warn"><b>二段边界提示</b><span>${esc(n)}</span></div>`).join('');
+  const banner = boundary + (short ? `<div class="banner warn"><b>缺口提示</b><span>${esc(short)}</span></div>` : '');
+
+  const rows = slots.map(s => {
+    const flags = renderFlags(s);
+    // 学费：专业级优先（<2000 判为奖助/住宿费残留，视为无值），否则校级区间
+    const majorFee = (s.tuition != null && s.tuition >= 2000) ? s.tuition : null;
+    let feeText = '—', feeLo = '';
+    if (majorFee != null) {
+      feeText = fmt(majorFee);
+      feeLo = majorFee;
+    } else if (s.tuition_lo != null) {
+      feeText = `校级${s.tuition_lo === s.tuition_hi ? s.tuition_lo : s.tuition_lo + '–' + s.tuition_hi}`;
+      feeLo = s.tuition_lo;
+    }
+    const loc = [s.province && s.city && s.province !== s.city ? `${s.province}·${s.city}` : (s.city || s.province), s.campus_name]
+      .filter(Boolean).join(' ');
+    return `<tr data-feelo="${feeLo}">
+      <td class="num muted">${s.slot_no}</td>
+      <td><span class="tier ${esc(s.tier)}">${esc(s.tier)}</span></td>
+      <td><b>${esc(s.school_name)}</b><div class="muted" style="font-size:12px">${esc(s.enroll_level||'')}</div></td>
+      <td>${esc(s.enroll_name)}<div class="muted" style="font-size:12px">${esc(s.subject_req||'')}</div></td>
+      <td class="muted" style="font-size:12px">${esc(loc || '—')}</td>
+      <td class="num">${s.plan_count ?? '—'}</td>
+      <td class="num">${feeText}</td>
+      <td class="num mono">${fmt(s.predicted_rank)}</td>
+      <td class="num">${Math.round((s.admit_prob||0)*100)}%</td>
+      <td class="num mono muted">${fmt(s.band_lo)}–${fmt(s.band_hi)}</td>
+      <td>${flags}</td>
+    </tr>`;
+  }).join('');
+
+  const table = `
+    <div class="card">
+      <h2>80 志愿方案</h2>
+      <div class="hint">按预测位次从难到易排列 —— 1:1 投档按填报顺序检索，第 1 个够线的即录取。</div>
+      ${banner}
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin:10px 0">
+        <label class="muted" style="font-size:13px">学费上限（元/年）</label>
+        <input id="feeMax" type="number" min="0" step="1000" placeholder="如 8000"
+               style="width:120px;padding:5px 8px;border:1px solid var(--line);border-radius:6px"
+               oninput="filterByFee()">
+        <span class="muted" style="font-size:12px">
+          按「该校<b>最低</b>学费」筛：一校多档时只要有一档在预算内就保留。
+          标「校级」的是校级区间，不是本专业学费。
+        </span>
+        <span id="feeStat" class="muted" style="font-size:12px"></span>
+      </div>
+      <div class="wrap"><table>
+        <thead><tr>
+          <th>#</th><th>档</th><th>院校</th><th>专业</th><th>地点</th>
+          <th class="num">计划</th><th class="num">学费</th><th class="num">预测位次</th><th class="num">概率</th>
+          <th class="num">波动带</th><th>提示</th>
+        </tr></thead>
+        <tbody id="planBody">${rows}</tbody>
+      </table></div>
+    </div>`;
+
+  $('#result').innerHTML = notes + stat + table;
+}
+
+// 学费上限筛选：只看「该校最低学费」是否超预算。
+// 一校有多档学费（普通类/艺术类/中外合作），只要有一档在预算内就不该整校排除；
+// 反过来，只有「最低档都超预算」才说明这所学校读不起。
+// 学费未知（校级区间也没抓到）的行**不隐藏** —— 隐藏等于假装它不存在。
+function filterByFee() {
+  const el = document.getElementById('feeMax');
+  const body = document.getElementById('planBody');
+  if (!el || !body) return;
+  const max = parseFloat(el.value);
+  let shown = 0, hidden = 0, unknown = 0;
+  for (const tr of body.querySelectorAll('tr')) {
+    const raw = tr.dataset.feelo;
+    if (raw === '' || raw == null) { unknown++; tr.style.display = ''; shown++; continue; }
+    const lo = parseFloat(raw);
+    if (!isFinite(max) || max <= 0) { tr.style.display = ''; shown++; continue; }
+    if (lo > max) { tr.style.display = 'none'; hidden++; } else { tr.style.display = ''; shown++; }
+  }
+  const st = document.getElementById('feeStat');
+  if (st) st.textContent = (isFinite(max) && max > 0)
+    ? `显示 ${shown} 条，隐藏 ${hidden} 条，学费未知 ${unknown} 条`
+    : '';
+}
+
+function fmt(v) {
+  if (v === null || v === undefined || v === '') return '—';
+  const n = Number(v);
+  if (!isFinite(n)) return '—';
+  return Math.round(n).toLocaleString('en-US');
+}
+
+function renderFlags(s) {
+  const out = [];
+  const dec = s.physical_decision;
+  if (dec === 'block') out.push(`<span class="flag bad">体检受限：${esc(s.physical_condition||'')}</span>`);
+  else if (dec === 'warn') out.push(`<span class="flag warn">体检提示：${esc(s.physical_condition||'')}</span>`);
+  (s.risk_flags || '').split(';').filter(Boolean).forEach(f => {
+    const [code, val] = f.split(':');
+    if (code === 'PHYSICAL_LIMIT') return;         // 已由体检结论列表达
+    if (code === 'SMALL_PLAN') out.push(`<span class="flag warn">小计划 ${esc(val)} 人</span>`);
+    else if (code === 'CHARTER_MISSING') out.push(`<span class="flag info">无章程数据</span>`);
+    else if (code === 'SINGLE_SUBJECT_MARGIN') out.push(`<span class="flag bad">单科临界</span>`);
+    else if (code === 'NO_LINE' || code === 'W_NO_LINE') out.push(`<span class="flag info">无往年投档线</span>`);
+    else if (code === 'NEW_MAJOR') out.push(`<span class="flag info">新增专业</span>`);
+    else if (code === 'PROXY_FORECAST') out.push(`<span class="flag info">同校同类估算</span>`);
+    else if (code === 'SPECIAL_EXTRA_REQ') out.push(`<span class="flag info">专项附加要求</span>`);
+  });
+  if (s.special_type) out.push(`<span class="flag info">专项：${esc(s.special_type)}</span>`);
+  return out.join('') || '<span class="muted">—</span>';
+}
+
+/* ---------- 历史 ---------- */
+async function loadHistory() {
+  const d = await api('/api/plan/list?limit=100');
+  const el = $('#history-list');
+  if (!d.plans.length) { el.innerHTML = '<div class="empty">还没有方案</div>'; return; }
+  el.innerHTML = d.plans.map(p => `
+    <div class="dl">
+      <div>
+        <div class="nm">${esc(p.plan_id)}</div>
+        <div class="mt">${p.target_year} ${esc(p.segment)} · ${p.actual_slots} 个志愿 ·
+          冲${p.n_chase}/稳${p.n_steady}/保${p.n_safe} · ${p.n_schools} 所院校 ·
+          概率 ${Math.round((p.prob_min||0)*100)}–${Math.round((p.prob_max||0)*100)}%</div>
+      </div>
+      <div class="rt">
+        <button class="btn sm" data-open="${esc(p.plan_id)}">查看</button>
+        <button class="btn ghost sm" data-cmp="${esc(p.plan_id)}">对比</button>
+        <button class="btn ghost sm" data-gates="${esc(p.plan_id)}">闸门台账</button>
+        <a class="btn ghost sm" href="/api/plan/${encodeURIComponent(p.plan_id)}/export?fmt=csv">CSV</a>
+      </div>
+    </div>`).join('');
+  el.querySelectorAll('[data-open]').forEach(b => b.onclick = async () => {
+    $$('.tab').forEach(x => x.classList.remove('on'));
+    $('.tab[data-view=generate]').classList.add('on');
+    $$('.view').forEach(v => v.classList.remove('on'));
+    $('#view-generate').classList.add('on');
+    await renderPlan(b.dataset.open);
+    window.scrollTo({top: 0, behavior: 'smooth'});
+  });
+  // 「对比」：跳到对比页并把 A 侧预填成这一行，B 侧留给家长挑
+  el.querySelectorAll('[data-cmp]').forEach(b => b.onclick = async () => {
+    $$('.tab').forEach(x => x.classList.remove('on'));
+    $('.tab[data-view=compare]').classList.add('on');
+    $$('.view').forEach(v => v.classList.remove('on'));
+    $('#view-compare').classList.add('on');
+    await loadCompare();
+    $('#cmp-a').value = b.dataset.cmp;
+    if ($('#cmp-b').value === b.dataset.cmp) {
+      // B 侧不能和 A 相同，自动挑一个别的
+      const alt = [...$('#cmp-b').options].find(o => o.value !== b.dataset.cmp);
+      if (alt) $('#cmp-b').value = alt.value;
+    }
+    window.scrollTo({top: 0, behavior: 'smooth'});
+    await doCompare();
+  });
+  // 「闸门台账」：就地展开，回答「为什么这所学校不在我的方案里」
+  el.querySelectorAll('[data-gates]').forEach(b => b.onclick = async () => {
+    const host = b.closest('.dl');
+    const old = host.nextElementSibling;
+    if (old && old.classList.contains('gate-panel')) { old.remove(); return; }
+    const g = await api('/api/plan/' + encodeURIComponent(b.dataset.gates) + '/gates');
+    const p = document.createElement('div');
+    p.className = 'gate-panel';
+    p.style.cssText = 'padding:12px 0 4px 0; border-top:1px dashed var(--line)';
+    p.innerHTML = `
+      <div class="muted" style="font-size:12px; margin-bottom:8px">
+        候选池：保留 ${g.pool_keep} / 排除 ${g.pool_excluded} 个招生单元</div>
+      <div class="wrap"><table>
+        <thead><tr><th>原因</th><th class="num">数量</th><th>样例</th></tr></thead>
+        <tbody>${g.rows.map(x => `<tr>
+          <td>${esc(x.label)}<div class="muted" style="font-size:12px">${esc(x.code)}</div></td>
+          <td class="num"><b>${x.count}</b></td>
+          <td class="muted" style="font-size:12px">${x.samples.map(esc).join(' · ')}</td>
+        </tr>`).join('')}</tbody>
+      </table></div>`;
+    host.after(p);
+  });
+}
+
+/* ---------- 方案对比 ---------- */
+// 归因类别 → 视觉与文案。
+// 「竞争挤出」必须独立成一类：它和「资格不符」是完全不同的决策含义 ——
+// 前者是「你其实够资格，只是这 80 个位置被别人挤掉了，想报还能报」，
+// 后者是「你报了也会被 1:1 投档卡住」。混在一起说，家长会误判。
+const ATTR_STYLE = {
+  CROWDED: { cls: 'info', tip: '该单元在对方候选池内，只是没抢到 80 个槽位' },
+  GATE:    { cls: 'bad',  tip: '该单元在对方方案里根本进不了池子' },
+  RANK:    { cls: 'warn', tip: '位次变化引起的档位/概率漂移' },
+};
+
+async function loadCompare() {
+  const d = await api('/api/plan/list?limit=200');
+  const opts = d.plans.map(p => {
+    const t = `${p.target_year} ${p.segment} · 位次档 ${p.actual_slots} 志愿`;
+    return `<option value="${esc(p.plan_id)}">${esc(p.plan_id)}</option>`;
+  }).join('');
+  const a = $('#cmp-a'), b = $('#cmp-b');
+  const prevA = a.value, prevB = b.value;
+  a.innerHTML = opts; b.innerHTML = opts;
+  if (prevA) a.value = prevA;
+  if (prevB) b.value = prevB;
+  // 缺省挑两个不同的方案：家长进页面就能直接点「开始对比」
+  if (!a.value && d.plans.length) a.value = d.plans[d.plans.length - 1].plan_id;
+  if (!b.value && d.plans.length >= 2) b.value = d.plans[d.plans.length - 2].plan_id;
+  if (a.value === b.value && d.plans.length >= 2) {
+    const alt = d.plans.find(p => p.plan_id !== a.value) || d.plans[d.plans.length - 2];
+    b.value = alt.plan_id;
+  }
+  if (d.plans.length < 2) {
+    $('#cmp-status').textContent = '至少要有两个方案才能对比';
+    $('#btn-cmp').disabled = true;
+  } else {
+    $('#btn-cmp').disabled = false;
+  }
+}
+
+async function doCompare() {
+  const a = $('#cmp-a').value, b = $('#cmp-b').value;
+  const st = $('#cmp-status');
+  try {
+    if (!a || !b) { st.textContent = '请选择两个方案'; return; }
+    if (a === b) {
+      st.style.color = 'var(--danger)';
+      st.textContent = '两个方案是同一个，没有可对比的内容';
+      return;
+    }
+    st.style.color = 'var(--fg2)';
+    st.innerHTML = '<span class="loader" style="border-color:rgba(0,0,0,.15);border-top-color:var(--accent)"></span> 对比中…';
+    const r = await api('/api/plan/compare?a=' + encodeURIComponent(a) + '&b=' + encodeURIComponent(b));
+    if (!r.ok) {
+      st.style.color = 'var(--danger)';
+      st.textContent = r.error || '对比失败';
+      return;
+    }
+    st.textContent = '';
+    renderCompare(r);
+    // 把结论写进标题：家长可以把它复制给老师/亲戚，
+    // 而且这给了自动化测试一个可断言的信号（截图不可读时也能验证渲染成功）。
+    // 注意用 r.a / r.b，不要用 A / B —— 那两个名字是 renderCompare 内部的局部变量。
+    document.title = `方案对比 ${r.a.slots_actual} vs ${r.b.slots_actual} · `
+      + `共同 ${r.counts.shared} · 仅A ${r.counts.only_a} · 仅B ${r.counts.only_b}`;
+  } catch (e) {
+    st.style.color = 'var(--danger)';
+    st.textContent = '失败：' + (e.message || e);
+    document.title = '对比失败：' + (e.message || e);
+    console.error('doCompare error', e);
+  }
+}
+
+function sideLabel(s) {
+  const phys = Object.keys(s.physical || {}).length
+    ? ' · 体检 ' + Object.keys(s.physical).join('+') : '';
+  return `${s.year} ${s.segment} · 位次 ${fmt(s.rank)} · ${(s.subjects || []).join('+')}${phys}`;
+}
+
+function renderCompare(r) {
+  const A = r.a, B = r.b, C = r.counts;
+
+  // ---- 顶部：两侧并排摘要 ----
+  const col = (s, tag, cls) => `
+    <div style="flex:1; min-width:280px">
+      <div style="font-size:12px; letter-spacing:.08em; text-transform:uppercase; color:var(--fg3); margin-bottom:6px">方案 ${tag}</div>
+      <div style="font-size:13px; color:var(--fg2); line-height:1.7">
+        <div><b>${esc(s.plan_id)}</b></div>
+        <div>${esc(sideLabel(s))}</div>
+        <div>体检指纹：<span class="mono">${esc(s.physical_fingerprint)}</span></div>
+        <div style="margin-top:8px">
+          <span class="tier ${cls}" style="margin-right:6px">志愿 ${s.slots_actual}</span>
+          冲 <b style="color:var(--chase)">${s.n_chase}</b> /
+          稳 <b style="color:var(--steady)">${s.n_steady}</b> /
+          保 <b style="color:var(--safe)">${s.n_safe}</b>
+          · ${s.n_schools} 所院校
+        </div>
+        <div>概率 ${Math.round((s.prob_min||0)*100)}–${Math.round((s.prob_max||0)*100)}% ·
+          预测位次 ${fmt(s.pred_min)}–${fmt(s.pred_max)}</div>
+        <div>体检受限 ${s.physical_block} 个 · 体检提示 ${s.physical_warn} 个</div>
+      </div>
+    </div>`;
+
+  const drivers = r.drivers.length
+    ? r.drivers.map(d => `<span class="flag info">${esc(d)}</span>`).join(' ')
+    : '<span class="muted">两个方案的输入条件完全相同</span>';
+
+  // ---- 归因小表：差异到底是因为什么 ----
+  // 顺序由后端按频次给（r.attribution.order）——
+  // 「竞争挤出」占 98% 时必须排第一，否则整张表会误导家长。
+  const attrRows = (r.attribution.order || Object.keys(r.attribution.labels)).map(k => {
+    const na = r.attribution.only_a[k] || 0;
+    const nb = r.attribution.only_b[k] || 0;
+    if (!na && !nb) return '';
+    const tile = ATTR_STYLE[k] || { cls: 'info', tip: '' };
+    return `<tr>
+      <td><span class="flag ${tile.cls}">${esc(r.attribution.labels[k] || k)}</span>
+        <div class="muted" style="font-size:12px; margin-top:2px">${esc(tile.tip)}</div></td>
+      <td class="num">${na || '—'}</td>
+      <td class="num">${nb || '—'}</td>
+    </tr>`;
+  }).join('');
+
+  const crowdTotal = (r.attribution.only_a.CROWDED || 0) + (r.attribution.only_b.CROWDED || 0);
+  const gateTotal = (r.attribution.only_a.GATE || 0) + (r.attribution.only_b.GATE || 0);
+  const crowdNote = (crowdTotal > gateTotal)
+    ? `<div class="banner info"><b>主要原因是槽位竞争</b><span>${crowdTotal} 个差异是「够资格但没抢到 80 个位置」，只有 ${gateTotal} 个是真正的资格不符。这些专业你仍然可以报，只是换方案后排序位置不同。</span></div>`
+    : '';
+
+  const head = `
+    <div class="card">
+      <h2>两侧摘要</h2>
+      <div class="hint">输入条件的差异：${drivers}</div>
+      <div style="display:flex; gap:24px; flex-wrap:wrap; margin-top:12px">
+        ${col(A, 'A', 'chase')}
+        ${col(B, 'B', 'steady')}
+      </div>
+      <div class="stats" style="margin-top:18px">
+        <div class="stat"><div class="v" style="color:var(--safe)">${C.shared}</div><div class="l">共同志愿</div></div>
+        <div class="stat"><div class="v" style="color:var(--chase)">${C.only_a}</div><div class="l">仅 A 有</div></div>
+        <div class="stat"><div class="v" style="color:var(--steady)">${C.only_b}</div><div class="l">仅 B 有</div></div>
+        <div class="stat"><div class="v">${C.tier_shifted}</div><div class="l">档位变了</div></div>
+        <div class="stat"><div class="v">${C.physical_annotation_changed}</div><div class="l">体检标注变了</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>差异归因</h2>
+      <div class="hint">归因是真跑一遍对方候选池得出的，不是按条件差异推断的。</div>
+      <div class="wrap"><table>
+        <thead><tr><th>原因</th><th class="num">仅 A 有（在 B 里为什么没有）</th><th class="num">仅 B 有（在 A 里为什么没有）</th></tr></thead>
+        <tbody>${attrRows}</tbody>
+      </table></div>
+      ${crowdNote}
+    </div>`;
+
+  // ---- 差异明细 ----
+  const diffRows = r.rows_diff.map(x => {
+    const att = x.attribution || {};
+    const tile = ATTR_STYLE[att.kind] || { cls: 'info' };
+    return `<tr>
+      <td><span class="tier ${x.side === 'only_a' ? 'chase' : 'steady'}">${x.side === 'only_a' ? '仅A' : '仅B'}</span></td>
+      <td class="num muted">${x.slot_a ?? '—'}</td>
+      <td class="num muted">${x.slot_b ?? '—'}</td>
+      <td><span class="tier ${esc(x.tier || '')}">${esc(x.tier || '—')}</span></td>
+      <td><b>${esc(x.school_name)}</b></td>
+      <td>${esc(x.enroll_name)}</td>
+      <td class="num">${x.plan_count ?? '—'}</td>
+      <td class="num mono">${fmt(x.predicted_rank)}</td>
+      <td class="num">${Math.round((x.admit_prob||0)*100)}%</td>
+      <td><span class="flag ${tile.cls}">${esc(att.label || '')}</span>
+        <div class="muted" style="font-size:12px">${esc(att.detail || '')}</div></td>
+    </tr>`;
+  }).join('');
+
+  const diffTable = r.rows_diff.length ? `
+    <div class="card">
+      <h2>差异明细（${r.rows_diff.length} 项）</h2>
+      <div class="hint">「仅A」= 只出现在方案 A 的志愿。「在对方里为什么没有」这一列才是关键 —— 多数情况下答案是「没抢到位置」而不是「不能报」。</div>
+      <div class="wrap"><table>
+        <thead><tr>
+          <th>侧</th><th class="num">A#</th><th class="num">B#</th><th>档</th>
+          <th>院校</th><th>专业</th><th class="num">计划</th>
+          <th class="num">预测位次</th><th class="num">概率</th><th>在对方里为什么没有</th>
+        </tr></thead>
+        <tbody>${diffRows}</tbody>
+      </table></div>
+    </div>` : `<div class="card"><h2>差异明细</h2><div class="empty">两个方案的志愿完全相同</div></div>`;
+
+  // ---- 共用槽位的漂移 ----
+  // 只列真的变了的行。80 行里往往只有十几行有变化，
+  // 把没变的也铺出来会让「变的是哪些」这件事彻底看不见。
+  const moved = r.rows_shared.filter(x =>
+    x.tier_changed || x.physical_changed || Math.abs(x.slot_shift) > 0);
+  const shiftRows = moved.map(x => `<tr>
+      <td class="num muted">${x.slot_a}</td>
+      <td class="num muted">${x.slot_b}</td>
+      <td class="num ${x.slot_shift < 0 ? '' : 'muted'}">${x.slot_shift > 0 ? '+' + x.slot_shift : x.slot_shift}</td>
+      <td><b>${esc(x.school_name)}</b><div class="muted" style="font-size:12px">${esc(x.enroll_name)}</div></td>
+      <td>${x.tier_a === x.tier_b ? `<span class="tier ${esc(x.tier_a||'')}">${esc(x.tier_a||'—')}</span>`
+            : `<span class="tier ${esc(x.tier_a||'')}">${esc(x.tier_a||'—')}</span> → <span class="tier ${esc(x.tier_b||'')}">${esc(x.tier_b||'—')}</span>`}</td>
+      <td class="num">${Math.round((x.prob_a||0)*100)}% → ${Math.round((x.prob_b||0)*100)}%</td>
+      <td class="num mono">${fmt(x.pred_a)} → ${fmt(x.pred_b)}</td>
+      <td>${x.physical_changed
+            ? `<span class="flag bad">${esc(x.physical_a)} → ${esc(x.physical_b)}</span>
+               <div class="muted" style="font-size:12px">${esc(x.physical_condition || '')}</div>`
+            : '<span class="muted">—</span>'}</td>
+    </tr>`).join('');
+
+  const shiftTable = `
+    <div class="card">
+      <h2>共同志愿的漂移（${moved.length} 项变动 / 共 ${C.shared} 项）</h2>
+      <div class="hint">两个方案都有的志愿，但排序、档位、概率或体检标注变了。体检标注变化不等于被排除 —— 体检只降级不排除，1:1 投档是否退档要看具体条款。</div>
+      ${moved.length ? `<div class="wrap"><table>
+        <thead><tr><th class="num">A#</th><th class="num">B#</th><th class="num">位移</th>
+          <th>院校 / 专业</th><th>档位</th><th class="num">概率</th>
+          <th class="num">预测位次</th><th>体检标注</th></tr></thead>
+        <tbody>${shiftRows}</tbody>
+      </table></div>` : '<div class="empty">共同志愿的排序与标注都没有变化</div>'}
+    </div>`;
+
+  $('#cmp-result').innerHTML = head + diffTable + shiftTable;
+}
+
+/* ---------- 专业查询 ---------- */
+async function doSearch() {
+  const kw = $('#kw').value.trim();
+  if (!kw) return;
+  const el = $('#search-result');
+  el.innerHTML = '<div class="empty">搜索中…</div>';
+  const d = await api('/api/reference/search?keyword=' + encodeURIComponent(kw) + '&limit=50');
+  if (!d.results.length) { el.innerHTML = '<div class="empty">没有找到匹配的招生单元</div>'; return; }
+  el.innerHTML = `
+    <div class="wrap"><table>
+      <thead><tr><th>院校</th><th>专业</th><th class="num">最低分</th>
+        <th class="num">位次</th><th class="num">计划</th><th>选考</th><th></th></tr></thead>
+      <tbody>${d.results.map(r => `
+        <tr>
+          <td><b>${esc(r.school_name)}</b></td>
+          <td>${esc(r.enroll_name)}</td>
+          <td class="num">${r.min_score ?? '—'}</td>
+          <td class="num mono">${fmt(r.min_rank)}</td>
+          <td class="num">${r.plan_count ?? '—'}</td>
+          <td class="muted" style="font-size:12px">${esc(r.subject_req || '')}</td>
+          <td><button class="btn ghost sm" data-pid="${esc(r.program_id)}">详情</button></td>
+        </tr>`).join('')}</tbody>
+    </table></div>`;
+  el.querySelectorAll('[data-pid]').forEach(b => b.onclick = () => showProgram(b.dataset.pid));
+}
+
+async function showProgram(pid) {
+  const el = $('#prog-detail');
+  el.innerHTML = '<div class="card"><div class="empty">加载中…</div></div>';
+  const d = await api('/api/reference/program/' + encodeURIComponent(pid));
+  const hist = d.history || [];
+  const fc = d.forecast;
+  const emp = d.employment || [];
+
+  const risk = [];
+  if (d.subject_min) risk.push(['单科要求', d.subject_min]);
+  // ★ 专业级限制必须**标明只针对本专业**。
+  //   「语种限制=英语」若是校级，读起来像「该校只招英语考生」；
+  //   实际它是「英语专业限英语语种」，别的专业不受限 ——
+  //   不标清楚会让家长误判整个学校，或反过来误判这个专业不受限。
+  if (d.program_language_limit) risk.push(['语种限制（仅本专业）', d.program_language_limit]);
+  else if (d.language_limit) risk.push(['语种限制（全校）', d.language_limit]);
+  if (d.program_gender_lock) risk.push(['性别限制（仅本专业）', d.program_gender_lock]);
+  else if (d.gender_limit) risk.push(['性别限制（全校）', d.gender_limit]);
+  if (d.physical_limit) risk.push(['体检条款', d.physical_limit]);
+  // 校级学费区间用清洗后的 school_fee_range（不含奖学金/住宿费）；
+  // 章程原始串只作备查，不作为「学费」展示。
+  if (d.tuition_lo != null) {
+    const span = (d.tuition_lo === d.tuition_hi) ? d.tuition_lo : `${d.tuition_lo}–${d.tuition_hi}`;
+    risk.push(['校级学费', `${span} 元/学年（一校多档，非本专业）`]);
+  }
+  if (d.city || d.campus_name) {
+    const loc = [d.province && d.city && d.province !== d.city ? `${d.province}·${d.city}` : (d.city || d.province), d.campus_name]
+      .filter(Boolean).join(' ');
+    risk.push(['办学地点', loc]);
+  }
+
+  el.innerHTML = `
+    <div class="card">
+      <h2>${esc(d.school_name)} · ${esc(d.enroll_name)}</h2>
+      <div class="hint">${esc(d.program_id)} · ${d.year} ${esc(d.batch)}</div>
+
+      <div class="stats" style="margin-bottom:18px">
+        <div class="stat"><div class="v">${d.min_score ?? '—'}</div><div class="l">2026 投档最低分</div></div>
+        <div class="stat"><div class="v">${fmt(d.min_rank)}</div><div class="l">2026 投档位次</div></div>
+        <div class="stat"><div class="v">${d.plan_count ?? '—'}</div><div class="l">2026 计划数</div></div>
+        ${fc ? `<div class="stat"><div class="v">${fmt(fc.pred_rank)}</div><div class="l">预测位次</div></div>
+        <div class="stat"><div class="v">${fmt(fc.band_lo)}–${fmt(fc.band_hi)}</div><div class="l">预测波动带</div></div>` : ''}
+      </div>
+
+      <h2 style="font-size:14px; margin-bottom:8px">历年投档线</h2>
+      ${hist.length ? `<div class="wrap" style="max-height:none"><table>
+        <thead><tr><th>年份</th><th>批次</th><th class="num">最低分</th><th class="num">位次</th>
+          <th class="num">平均分</th><th class="num">计划</th><th class="num">录取</th></tr></thead>
+        <tbody>${hist.map(h => `<tr>
+          <td>${h.year}</td><td>${esc(h.batch||'')}</td>
+          <td class="num">${h.min_score ?? '—'}</td>
+          <td class="num mono">${fmt(h.min_rank)}</td>
+          <td class="num">${h.avg_score ?? '—'}</td>
+          <td class="num">${h.plan_count ?? '—'}</td>
+          <td class="num">${h.admit_count ?? '—'}</td>
+        </tr>`).join('')}</tbody></table></div>` : '<div class="muted">无历史投档线</div>'}
+
+      <h2 style="font-size:14px; margin:20px 0 8px">章程风控</h2>
+      ${risk.length ? `<table>${risk.map(([k,v]) =>
+        `<tr><td style="width:110px; color:var(--fg3)">${esc(k)}</td><td>${esc(v)}</td></tr>`).join('')}</table>`
+        : '<div class="muted">未采集到章程条款</div>'}
+      ${d.charter_url ? `<div style="margin-top:10px"><a href="${esc(d.charter_url)}" target="_blank" rel="noopener">查看章程原文 ↗</a></div>` : ''}
+
+      ${emp.length ? `<h2 style="font-size:14px; margin:20px 0 8px">就业指标</h2>
+        <div class="wrap" style="max-height:none"><table>
+        <thead><tr><th>指标</th><th class="num">数值</th><th>单位</th></tr></thead>
+        <tbody>${emp.map(e => `<tr><td>${esc(e.metric_code)}</td>
+          <td class="num">${e.value_num ?? '—'}</td><td class="muted">${esc(e.unit||'')}</td></tr>`).join('')}
+        </tbody></table></div>` : ''}
+    </div>`;
+}
+
+/* ---------- 统计 ---------- */
+async function loadStats() {
+  const s = await api('/api/meta/stats');
+  $('#stats').innerHTML = `
+    <div class="stat"><div class="v">${fmt(s.schools)}</div><div class="l">院校</div></div>
+    <div class="stat"><div class="v">${fmt(s.programs)}</div><div class="l">招生单元</div></div>
+    <div class="stat"><div class="v">${fmt(s.admit_records)}</div><div class="l">录取记录</div></div>
+    <div class="stat"><div class="v">${fmt(s.charters)}</div><div class="l">招生章程</div></div>
+    <div class="stat"><div class="v">${fmt(s.forecasts)}</div><div class="l">2026 位次预测</div></div>
+    <div class="stat"><div class="v">${fmt(s.plans)}</div><div class="l">已生成方案</div></div>
+    <div class="stat"><div class="v">${(s.years||[]).length}</div><div class="l">覆盖年份</div></div>`;
+}
+
+init().catch(e => {
+  document.body.insertAdjacentHTML('afterbegin',
+    `<div class="banner err" style="margin:20px">初始化失败：${esc(e.message)}</div>`);
+});
+</script>
+</body>
+</html>

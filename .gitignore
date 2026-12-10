@@ -1,38 +1,48 @@
 # Python
 __pycache__/
 *.py[cod]
-*$py.class
 *.so
-.Python
+.venv/
 venv/
-env/
 .env
 
-# IDE
+# IDE / OS
 .vscode/
 .idea/
-*.swp
-*.swo
-
-# Database files (keep small test files only)
-*.db
-!sample*.db
-# Except integrated db tracked by LFS
-!gaokao_system/data/*.db
-
-# OS
 .DS_Store
 Thumbs.db
 
-# Logs
+# Large data and generated artifacts (source repo keeps only listed exceptions)
+data/*
+!data/schema.sql
+!data/employment_report_seed.json
+!data/employment_seed.json
+!data/physical_rules.json
+!data/special_rules.json
+!data/civil_servant_rules.json
+!data/school_renames.json
+!data/admit_detail_stats.json
+!data/employment/
+data/employment/*
+!data/employment/official_urls.json
+*.db
+*.db.bak
+*.bak
 *.log
+raw/
+pdf_images/
+tmp_ocr/
+.tmp/
+out/
+snapshots/
+.workbuddy-ai/
+.playwright-cli/
+.claude/
 
-# Temporary files
-*.tmp
-.cache/
-
-# Excel exports (too large)
+# Excel / images from analysis, not source
 *.xlsx
-!gaokao_system/data/*.xlsx
-!在浙招生高校名单*.xlsx
-universities.db.baiduyun.uuring.cfg
+*.xls
+*.png
+*.jpg
+*.jpeg
+*.webp

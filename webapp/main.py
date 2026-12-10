@@ -1,0 +1,304 @@
+"""浙江高考志愿系统 · Web API。
+
+对外提供三组能力：
+  /api/plan/*     —— 生成与读取 80 志愿方案（核心）
+  /api/reference/* —— 分数位次换算、招生单元详情、搜索
+  /api/meta/*     —— 选项与数据概览
+
+**概率与档位一律取引擎落库的快照**，API 不做任何重算。
+前端展示的每一个数字都能在 vol_plan_slot 里找到对应行。
+"""
+from __future__ import annotations
+
+import json
+import sys
+import urllib.parse
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, HTTPException, Query
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "webapp"))
+
+import service  # noqa: E402
+from volunteer_pool import Profile  # noqa: E402
+
+app = FastAPI(
+    title="浙江高考志愿系统",
+    description="80 志愿方案生成与查询（数据源：历年投档录取 + 章程风控 + 位次预测）",
+    version="1.0.0",
+)
+
+STATIC = ROOT / "webapp" / "static"
+if STATIC.exists():
+    app.mount("/static", StaticFiles(directory=str(STATIC)), name="static")
+
+
+def _attachment(plan_id: str, ext: str) -> dict[str, str]:
+    """构造 Content-Disposition 头。
+
+    这里踩过一个坑：HTTP 头只能是 latin-1，而 plan_id 里带中文
+    （web-2026-一段-34105-物理化学生物），直接塞进头里 starlette 会抛
+    UnicodeEncodeError → 导出接口 500。
+
+    正确做法是 RFC 5987：
+      - filename 放一个纯 ASCII 的安全名（给老客户端兜底）
+      - filename* 用 UTF-8 百分号编码（现代浏览器优先用这个）
+    """
+    safe = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "-_.") else "_"
+                   for ch in plan_id) or "plan"
+    quoted = urllib.parse.quote(f"{safe}.{ext}")
+    return {
+        "Content-Disposition": (
+            f'attachment; filename="{safe}.{ext}"; '
+            f"filename*=UTF-8''{quoted}"
+        )
+    }
+
+
+# --------------------------------------------------------------------------
+# 请求 / 响应模型
+# --------------------------------------------------------------------------
+class PlanRequest(BaseModel):
+    """生成方案的请求。
+
+    分数与位次二选一：给 score 就按一分一段表换算位次；
+    两个都给时以 rank 为准（位次是引擎真正吃的口径）。
+    """
+    year: int = Field(2026, ge=2021, le=2030, description="目标年度")
+    segment: str = Field("一段", description="一段 / 二段")
+    score: int | None = Field(None, ge=0, le=750, description="高考总分")
+    rank: int | None = Field(None, ge=1, le=500000, description="全省位次（优先于分数）")
+    subjects: list[str] = Field(default_factory=list, description="选考三门")
+    physical: dict[str, Any] = Field(default_factory=dict, description="体检条件键值")
+    prefer_majors: list[str] = Field(default_factory=list)
+    avoid_majors: list[str] = Field(default_factory=list)
+    prefer_schools: list[str] = Field(default_factory=list)
+    avoid_schools: list[str] = Field(default_factory=list)
+    levels: list[str] = Field(default_factory=lambda: ["本科"])
+    plan_id: str | None = Field(None, description="自定义方案 ID（缺省自动生成）")
+
+
+class PhysicalOption(BaseModel):
+    key: str
+    label: str
+    value: float | None = None
+
+
+# --------------------------------------------------------------------------
+# 页面
+# --------------------------------------------------------------------------
+@app.get("/", response_class=HTMLResponse)
+async def index() -> HTMLResponse:
+    page = STATIC / "index.html"
+    if not page.exists():
+        return HTMLResponse("<h1>前端文件缺失：webapp/static/index.html</h1>", status_code=500)
+    # 家长端是零构建单文件 SPA，页面本身就是全部代码。
+    # 不加 no-store 的话，浏览器会把旧版 index.html 缓存住，
+    # 家长看到的界面和后端实际口径可能对不上 —— 这类「看着正常但内容是旧的」
+    # 是最难排查的一类故障，必须从响应头层面掐掉。
+    return HTMLResponse(
+        page.read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store, must-revalidate"},
+    )
+
+
+# --------------------------------------------------------------------------
+# 元数据
+# --------------------------------------------------------------------------
+@app.get("/api/meta/options")
+async def meta_options() -> dict[str, Any]:
+    """前端表单的可选项。"""
+    return {
+        "years": [2026, 2025, 2024, 2023, 2022, 2021],
+        "segments": ["一段", "二段"],
+        "subjects": service.SUBJECT_OPTIONS,
+        "physical": service.PHYSICAL_OPTIONS,
+        "levels": ["本科", "高职（专科）", "本科预科"],
+    }
+
+
+@app.get("/api/meta/stats")
+async def meta_stats() -> dict[str, Any]:
+    """数据资产概览。"""
+    return service.data_stats()
+
+
+# --------------------------------------------------------------------------
+# 参考查询
+# --------------------------------------------------------------------------
+@app.get("/api/reference/score-rank")
+async def score_rank(year: int = 2026, score: int | None = None,
+                     rank: int | None = None) -> dict[str, Any]:
+    """分数 ↔ 位次换算（用一分一段表）。"""
+    con = service.connect()
+    try:
+        if score is not None:
+            return service.score_to_rank(con, year, score)
+        if rank is not None:
+            return service.rank_to_score(con, year, rank)
+        raise HTTPException(status_code=400, detail="需要 score 或 rank 其中之一")
+    finally:
+        con.close()
+
+
+@app.get("/api/reference/program/{program_id}")
+async def program_detail(program_id: str) -> dict[str, Any]:
+    """招生单元详情：历年投档线 + 章程风控 + 位次预测 + 就业画像。"""
+    detail = service.program_detail(program_id)
+    if detail is None:
+        raise HTTPException(status_code=404, detail="招生单元不存在")
+    return detail
+
+
+@app.get("/api/reference/search")
+async def search(keyword: str, year: int = 2026, batch: str = "一段",
+                 limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
+    """按院校名 / 专业名搜索招生单元。"""
+    rows = service.search_programs(keyword, year=year, batch=batch, limit=limit)
+    return {"keyword": keyword, "total": len(rows), "results": rows}
+
+
+# --------------------------------------------------------------------------
+# 方案
+# --------------------------------------------------------------------------
+@app.post("/api/plan/generate")
+async def generate_plan(req: PlanRequest) -> dict[str, Any]:
+    """生成 80 志愿方案并落库。
+
+    分数会先按一分一段表换算成位次 —— 引擎吃的是位次口径
+    （位次越小越好，跨年可比；分数不可比）。
+    """
+    if req.segment not in ("一段", "二段"):
+        raise HTTPException(status_code=400, detail="段位只能是「一段」或「二段」")
+
+    con = service.connect()
+    try:
+        rank = req.rank
+        notes: list[str] = []
+        if rank is None and req.score is not None:
+            conv = service.score_to_rank(con, req.year, req.score)
+            if conv.get("rank") is None:
+                raise HTTPException(status_code=400,
+                                    detail=conv.get("message") or "无法换算位次")
+            rank = conv["rank"]
+            if conv.get("message"):
+                notes.append(conv["message"])
+        if rank is None:
+            raise HTTPException(status_code=400, detail="需要提供分数或位次")
+
+        subjects = [s.strip() for s in req.subjects if s.strip()]
+        if len(subjects) != 3:
+            raise HTTPException(status_code=400, detail="必须提供 3 门选考科目")
+
+        profile = Profile(
+            year=req.year,
+            segment=req.segment,
+            score=req.score,
+            rank_c=rank,
+            subjects=tuple(subjects),
+            physical=dict(req.physical or {}),
+            prefer_majors=tuple(req.prefer_majors or ()),
+            avoid_majors=tuple(req.avoid_majors or ()),
+            prefer_schools=tuple(req.prefer_schools or ()),
+            avoid_schools=tuple(req.avoid_schools or ()),
+            levels=tuple(req.levels or ("本科",)),
+        )
+    finally:
+        con.close()
+
+    head = service.build_and_save(profile, plan_id=req.plan_id)
+    if not head:
+        raise HTTPException(status_code=500, detail="方案生成失败")
+    if notes:
+        head["notes"] = notes
+    return head
+
+
+@app.get("/api/plan/list")
+async def plan_list(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
+    rows = service.list_plans(limit=limit)
+    return {"total": len(rows), "plans": rows}
+
+
+# ⚠️ 路由顺序：/api/plan/compare 必须声明在 /api/plan/{plan_id} **之前**。
+# 否则 "compare" 会被当成 plan_id 吃掉，请求永远打到详情接口，
+# 而且不报 404 —— 家长看到的是「方案不存在：compare」，找不到原因。
+@app.get("/api/plan/compare")
+async def plan_compare(a: str, b: str) -> dict[str, Any]:
+    """对比两个方案：差异清单 + 归因 + 共用槽位的数值/标注漂移。
+
+    归因是**真跑一遍对方候选池**得出的（见 service.compare_plans 顶部注释），
+    不是根据条件差异推断 —— 实测按条件推断会把 98% 的差异解释错。
+    """
+    return service.compare_plans(a, b)
+
+
+@app.get("/api/plan/{plan_id}")
+async def plan_detail(plan_id: str) -> dict[str, Any]:
+    """方案详情 = 概要 + 全部槽位。"""
+    head = service.plan_overview(plan_id)
+    if head is None:
+        raise HTTPException(status_code=404, detail="方案不存在")
+    slots = service.plan_slots(plan_id)
+    return {"plan": head, "slots": slots}
+
+
+@app.get("/api/plan/{plan_id}/gates")
+async def plan_gates(plan_id: str) -> dict[str, Any]:
+    """方案的闸门台账：每个原因码挡掉了多少招生单元（含样例）。
+
+    回答的是家长最常问的那句「为什么这所学校不在我的方案里」。
+    """
+    ledger = service.gate_ledger(plan_id)
+    if ledger is None:
+        raise HTTPException(status_code=404, detail="方案不存在")
+    return ledger
+
+
+@app.get("/api/plan/{plan_id}/export")
+async def plan_export(plan_id: str, fmt: str = Query("csv", pattern="^(csv|md|json)$")):
+    """导出方案。
+
+    CSV / MD 的渲染复用 tools/plan_export.py 的纯文本版本，
+    保证「网页看到的」与「下载下来的文件」是同一套格式化逻辑，
+    不会出现两套口径。
+    """
+    sys.path.insert(0, str(ROOT / "tools"))
+    import plan_export  # noqa: E402
+
+    con = service.connect()
+    try:
+        (head, rows), prof = plan_export.fetch(con, plan_id)
+    finally:
+        con.close()
+
+    if fmt == "json":
+        payload = {"plan": head, "profile": prof, "slots": rows}
+        return Response(
+            json.dumps(payload, ensure_ascii=False, indent=2),
+            media_type="application/json; charset=utf-8",
+            headers=_attachment(plan_id, "json"),
+        )
+
+    if fmt == "csv":
+        # 带 BOM，Excel 双击不乱码
+        body = "﻿" + plan_export.to_csv_text(head, rows)
+        media = "text/csv; charset=utf-8"
+        ext = "csv"
+    else:
+        body = plan_export.to_md_text(head, rows, prof)
+        media = "text/markdown; charset=utf-8"
+        ext = "md"
+
+    return Response(body, media_type=media, headers=_attachment(plan_id, ext))
+
+
+@app.get("/api/health")
+async def health() -> dict[str, Any]:
+    """存活检查 + 数据规模自检。"""
+    return {"ok": True, "stats": service.data_stats()}

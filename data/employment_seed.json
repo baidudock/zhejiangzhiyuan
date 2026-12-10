@@ -1,0 +1,89 @@
+{
+  "meta": {
+    "version": "1.0",
+    "compiled_at": "2026-12-05",
+    "principle": "只录入能在可访问原文中逐字核对的数字；来源类型与置信度必须显式标注。"
+  },
+  "sources": {
+    "ZJ_EDU_2023": {
+      "title": "浙江日报：浙江多所高校发布2023届毕业生就业质量年度报告——毕业去哪儿，数据里看风向",
+      "publisher": "浙江省教育厅（转载浙江日报）",
+      "date": "2024-02-29",
+      "url": "https://jyt.zj.gov.cn/art/2024/2/29/art_1532836_58941824.html",
+      "type": "official_edu"
+    },
+    "HDU_2024": {
+      "title": "深造&就业丨杭州电子科技大学2024年毕业生就业质量报告",
+      "publisher": "微信公众号转载（原报告为校方发布）",
+      "date": "2025-04-03",
+      "url": "https://mp.weixin.qq.com/s?__biz=MzAxMDIwMTczNA==&mid=2247513087&idx=1&sn=f5124089b6bdee42b2676c37cd8cafeb",
+      "type": "media_quote"
+    },
+    "MYCOS_2025": {
+      "title": "毕业即月薪过万的本科生不足10%，哪些职业起薪高？（引麦可思《2025年中国本科生就业报告》）",
+      "publisher": "央广网转第一财经",
+      "date": "2025-07-19",
+      "url": "https://www.cnr.cn/jy/sy/sytjB/20250719/t20250719_527271526.shtml",
+      "type": "media_quote"
+    },
+    "SALARY_2024": {
+      "title": "2024综合类大学毕业生薪酬百强排名出炉（引中国薪酬网《2024年综合类大学平均薪酬榜》）",
+      "publisher": "上观新闻·长三角日报",
+      "date": "2025-03-04",
+      "url": "https://www.jfdaily.com/wx/detail.do?id=869922",
+      "type": "third_party"
+    }
+  },
+  "employment_metrics": [
+    {"school": "浙江农林大学", "metric_code": "further_study_rate", "grad_year": 2021, "level_scope": "本科生", "value": 25.36, "unit": "%", "source": "ZJ_EDU_2023", "confidence": "high", "note": "就业指导中心主任提供，2021/2022/2023 连续三年数据"},
+    {"school": "浙江农林大学", "metric_code": "further_study_rate", "grad_year": 2022, "level_scope": "本科生", "value": 27.14, "unit": "%", "source": "ZJ_EDU_2023", "confidence": "high", "note": ""},
+    {"school": "浙江农林大学", "metric_code": "further_study_rate", "grad_year": 2023, "level_scope": "本科生", "value": 31.72, "unit": "%", "source": "ZJ_EDU_2023", "confidence": "high", "note": "其中约90%选择国内深造"},
+    {"school": "浙江理工大学", "metric_code": "industry_manufacturing_share", "grad_year": 2022, "level_scope": "全体", "value": 24.02, "unit": "%", "source": "ZJ_EDU_2023", "confidence": "high", "note": ""},
+    {"school": "浙江理工大学", "metric_code": "industry_manufacturing_share", "grad_year": 2023, "level_scope": "全体", "value": 29.19, "unit": "%", "source": "ZJ_EDU_2023", "confidence": "high", "note": "制造业为流向最多行业"},
+    {"school": "中国计量大学", "metric_code": "overseas_study_rate", "grad_year": 2022, "level_scope": "全体", "value": 2.97, "unit": "%", "source": "ZJ_EDU_2023", "confidence": "high", "note": ""},
+    {"school": "中国计量大学", "metric_code": "overseas_study_rate", "grad_year": 2023, "level_scope": "全体", "value": 11.18, "unit": "%", "source": "ZJ_EDU_2023", "confidence": "high", "note": ""},
+    {"school": "杭州师范大学", "metric_code": "overseas_study_count", "grad_year": 2023, "level_scope": "全体", "value": 177, "unit": "人", "source": "ZJ_EDU_2023", "confidence": "high", "note": "较前一年增加75人"},
+    {"school": "温州肯恩大学", "metric_code": "further_study_yoy", "grad_year": 2023, "level_scope": "本科生", "value": 8.34, "unit": "%", "source": "ZJ_EDU_2023", "confidence": "high", "note": "继续升学人数同比增长8.34%，非升学率本身"},
+    {"school": "杭州电子科技大学", "metric_code": "further_study_rate", "grad_year": 2024, "level_scope": "本科生", "value": 40.99, "unit": "%", "source": "HDU_2024", "confidence": "medium", "note": "1679人，总体深造率"},
+    {"school": "杭州电子科技大学", "metric_code": "further_study_rate", "grad_year": 2024, "level_scope": "硕士生", "value": 3.74, "unit": "%", "source": "HDU_2024", "confidence": "medium", "note": "84人"},
+    {"school": "杭州电子科技大学", "metric_code": "direct_employment_rate", "grad_year": 2024, "level_scope": "本科生", "value": 53.1, "unit": "%", "source": "HDU_2024", "confidence": "medium", "note": "2175人；原文写“总体就业率”，但语义为直接就业率，不能与毕业去向落实率混用"},
+    {"school": "杭州电子科技大学", "metric_code": "direct_employment_rate", "grad_year": 2024, "level_scope": "硕士生", "value": 92.26, "unit": "%", "source": "HDU_2024", "confidence": "medium", "note": "2074人"},
+    {"school": "杭州电子科技大学", "metric_code": "region_zhejiang_share", "grad_year": 2024, "level_scope": "全体", "value": 66.11, "unit": "%", "source": "HDU_2024", "confidence": "medium", "note": "国内就业地区第一为浙江省"},
+    {"school": "", "metric_code": "avg_monthly_salary", "grad_year": 2024, "level_scope": "本科生", "value": 6199, "unit": "元/月", "source": "MYCOS_2025", "confidence": "high", "note": "全国本科毕业生毕业半年后平均月收入"},
+    {"school": "", "metric_code": "salary_le_6000_share", "grad_year": 2024, "level_scope": "本科生", "value": 57.8, "unit": "%", "source": "MYCOS_2025", "confidence": "high", "note": "全国起薪分布"},
+    {"school": "", "metric_code": "salary_6000_8000_share", "grad_year": 2024, "level_scope": "本科生", "value": 23.2, "unit": "%", "source": "MYCOS_2025", "confidence": "high", "note": ""},
+    {"school": "", "metric_code": "salary_8000_10000_share", "grad_year": 2024, "level_scope": "本科生", "value": 9.3, "unit": "%", "source": "MYCOS_2025", "confidence": "high", "note": ""},
+    {"school": "", "metric_code": "salary_gt_10000_share", "grad_year": 2024, "level_scope": "本科生", "value": 9.7, "unit": "%", "source": "MYCOS_2025", "confidence": "high", "note": "破万比例不足一成"},
+    {"school": "浙江大学", "metric_code": "avg_monthly_salary", "grad_year": 2024, "level_scope": "全体", "value": 9464.43, "unit": "元/月", "source": "SALARY_2024", "confidence": "low", "note": "中国薪酬网商业榜单口径，非学校官方就业质量报告；不可与麦可思全国基准直接相减"}
+  ],
+  "occupation_salaries": [
+    {"occupation": "集成电路工程技术人员", "salary": 8459, "grad_year": 2024, "source": "MYCOS_2025", "note": "本科高薪职业榜第1"},
+    {"occupation": "互联网开发人员", "salary": 8245, "grad_year": 2024, "source": "MYCOS_2025", "note": "第2"},
+    {"occupation": "工业互联网工程技术人员", "salary": 8030, "grad_year": 2024, "source": "MYCOS_2025", "note": "第3"},
+    {"occupation": "游戏策划人员", "salary": 7799, "grad_year": 2024, "source": "MYCOS_2025", "note": ""},
+    {"occupation": "销售工程师", "salary": 7675, "grad_year": 2024, "source": "MYCOS_2025", "note": ""},
+    {"occupation": "软件质量保证和测试工程技术人员", "salary": 7638, "grad_year": 2024, "source": "MYCOS_2025", "note": ""},
+    {"occupation": "半导体加工人员", "salary": 7628, "grad_year": 2024, "source": "MYCOS_2025", "note": ""},
+    {"occupation": "项目经理", "salary": 7556, "grad_year": 2024, "source": "MYCOS_2025", "note": ""},
+    {"occupation": "软件开发人员", "salary": 7528, "grad_year": 2024, "source": "MYCOS_2025", "note": "专业相关度93%"},
+    {"occupation": "大数据工程技术人员", "salary": 7411, "grad_year": 2024, "source": "MYCOS_2025", "note": "人社部新职业"},
+    {"occupation": "智能制造工程技术人员", "salary": 7309, "grad_year": 2024, "source": "MYCOS_2025", "note": "人社部新职业"}
+  ],
+  "major_outlooks": [
+    {"major": "电子信息工程", "occupation": "集成电路工程技术人员"},
+    {"major": "微电子科学与工程", "occupation": "集成电路工程技术人员"},
+    {"major": "自动化", "occupation": "集成电路工程技术人员", "relation": "secondary"},
+    {"major": "软件工程", "occupation": "互联网开发人员"},
+    {"major": "计算机科学与技术", "occupation": "互联网开发人员"},
+    {"major": "物联网工程", "occupation": "互联网开发人员", "relation": "secondary"},
+    {"major": "软件工程", "occupation": "软件开发人员", "relation": "secondary"},
+    {"major": "计算机科学与技术", "occupation": "软件开发人员", "relation": "secondary"},
+    {"major": "物联网工程", "occupation": "工业互联网工程技术人员", "relation": "secondary"},
+    {"major": "微电子科学与工程", "occupation": "半导体加工人员", "relation": "secondary"},
+    {"major": "电子信息工程", "occupation": "半导体加工人员", "relation": "secondary"},
+    {"major": "计算机科学与技术", "occupation": "大数据工程技术人员", "relation": "secondary"},
+    {"major": "软件工程", "occupation": "大数据工程技术人员", "relation": "secondary"},
+    {"major": "自动化", "occupation": "智能制造工程技术人员"},
+    {"major": "智能制造工程", "occupation": "智能制造工程技术人员"}
+  ]
+}

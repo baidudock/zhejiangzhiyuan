@@ -1,0 +1,1837 @@
+{
+ "note": "更名/转设院校映射：old_id 的历史招生单元应归并到 new_id。判据为年份集合不相交且旧校早于新校，见 tools/diag/_probe_g03e_accept.py。 ｜ 2026-12-06 G-12 批量：新增 7 组年份不相交归并 + 28 组同年重复单元去重（stray）。判据见 tools/diag/_probe_rename_batch.py；旧名 2021 单元与新名 2021 单元专业名逐一相同的为重复，不是两校并存。",
+ "accepted": [
+  {
+   "old_id": "SX00061",
+   "old_name": "北京工商大学嘉华学院",
+   "new_id": "S4111013630",
+   "new_name": "北京金融科技学院",
+   "old_years": [
+    2021,
+    2022,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 24,
+   "new_programs": 49,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00064",
+   "old_name": "北京社会管理职业学院",
+   "new_id": "S4111014139",
+   "new_name": "民政职业大学",
+   "old_years": [
+    2021,
+    2022,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 8,
+   "new_programs": 29,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00009",
+   "old_name": "天津市职业大学",
+   "new_id": "S4112011032",
+   "new_name": "天津职业大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "new_years": [
+    2026
+   ],
+   "old_programs": 90,
+   "new_programs": 31,
+   "miss_years": [
+    2023,
+    2024,
+    2025
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00063",
+   "old_name": "天津公安警官职业学院",
+   "new_id": "S4112012723",
+   "new_name": "天津警察学院",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024
+   ],
+   "new_years": [
+    2025,
+    2026
+   ],
+   "old_programs": 8,
+   "new_programs": 4,
+   "miss_years": [
+    2023,
+    2024
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00013",
+   "old_name": "华北科技学院",
+   "new_id": "S4113011104",
+   "new_name": "应急管理大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "new_years": [
+    2026
+   ],
+   "old_programs": 94,
+   "new_programs": 22,
+   "miss_years": [
+    2023,
+    2024,
+    2025
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00065",
+   "old_name": "邢台医学高等专科学校",
+   "new_id": "S4113012884",
+   "new_name": "邢台医学院",
+   "old_years": [
+    2021,
+    2022,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 13,
+   "new_programs": 16,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00015",
+   "old_name": "大连理工大学城市学院",
+   "new_id": "S4121013198",
+   "new_name": "大连工程学院",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "new_years": [
+    2026
+   ],
+   "old_programs": 136,
+   "new_programs": 18,
+   "miss_years": [
+    2023,
+    2024,
+    2025
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00069",
+   "old_name": "牡丹江医学院",
+   "new_id": "S4123010229",
+   "new_name": "牡丹江医科大学",
+   "old_years": [
+    2021,
+    2022,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 42,
+   "new_programs": 45,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00115",
+   "old_name": "黑龙江建筑职业技术学院",
+   "new_id": "S4123012053",
+   "new_name": "哈尔滨建筑科技职业大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "new_years": [
+    2026
+   ],
+   "old_programs": 59,
+   "new_programs": 19,
+   "miss_years": [
+    2023,
+    2024,
+    2025
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00071",
+   "old_name": "常熟理工学院",
+   "new_id": "S4132010333",
+   "new_name": "苏州工学院",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024
+   ],
+   "new_years": [
+    2025,
+    2026
+   ],
+   "old_programs": 33,
+   "new_programs": 20,
+   "miss_years": [
+    2023,
+    2024
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00021",
+   "old_name": "淮阴工学院",
+   "new_id": "S4132011049",
+   "new_name": "淮安大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "new_years": [
+    2026
+   ],
+   "old_programs": 7,
+   "new_programs": 4,
+   "miss_years": [
+    2024,
+    2025
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00072",
+   "old_name": "苏州职业大学",
+   "new_id": "S4132011054",
+   "new_name": "苏州职业技术大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024
+   ],
+   "new_years": [
+    2025,
+    2026
+   ],
+   "old_programs": 60,
+   "new_programs": 35,
+   "miss_years": [
+    2023,
+    2024
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00073",
+   "old_name": "扬州市职业大学",
+   "new_id": "S4132011462",
+   "new_name": "扬州职业技术大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024
+   ],
+   "new_years": [
+    2025,
+    2026
+   ],
+   "old_programs": 58,
+   "new_programs": 35,
+   "miss_years": [
+    2023,
+    2024
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00058",
+   "old_name": "绍兴文理学院元培学院",
+   "new_id": "S4133013288",
+   "new_name": "绍兴理工学院",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024
+   ],
+   "new_years": [
+    2025,
+    2026
+   ],
+   "old_programs": 75,
+   "new_programs": 44,
+   "miss_years": [
+    2023,
+    2024
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00078",
+   "old_name": "蚌埠医学院",
+   "new_id": "S4134010367",
+   "new_name": "蚌埠医科大学",
+   "old_years": [
+    2021,
+    2022,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 9,
+   "new_programs": 9,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00025",
+   "old_name": "皖南医学院",
+   "new_id": "S4134010368",
+   "new_name": "皖南医科大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "new_years": [
+    2026
+   ],
+   "old_programs": 55,
+   "new_programs": 11,
+   "miss_years": [
+    2023,
+    2024,
+    2025
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00024",
+   "old_name": "安徽科技学院",
+   "new_id": "S4134010879",
+   "new_name": "安徽科技工程大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "new_years": [
+    2026
+   ],
+   "old_programs": 70,
+   "new_programs": 14,
+   "miss_years": [
+    2023,
+    2024,
+    2025
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00117",
+   "old_name": "安徽商贸职业技术学院",
+   "new_id": "S4134012072",
+   "new_name": "安徽应用技术职业大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "new_years": [
+    2026
+   ],
+   "old_programs": 35,
+   "new_programs": 7,
+   "miss_years": [
+    2023,
+    2024,
+    2025
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00076",
+   "old_name": "安徽医学高等专科学校",
+   "new_id": "S4134012925",
+   "new_name": "安徽第二医学院",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024
+   ],
+   "new_years": [
+    2025,
+    2026
+   ],
+   "old_programs": 68,
+   "new_programs": 41,
+   "miss_years": [
+    2023,
+    2024
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00075",
+   "old_name": "安徽师范大学皖江学院",
+   "new_id": "S4134013617",
+   "new_name": "芜湖学院",
+   "old_years": [
+    2021,
+    2022,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 6,
+   "new_programs": 6,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00111",
+   "old_name": "阜阳师范大学信息工程学院",
+   "new_id": "S4134013619",
+   "new_name": "阜阳理工学院",
+   "old_years": [
+    2021,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 2,
+   "new_programs": 3,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00083",
+   "old_name": "赣南医学院",
+   "new_id": "S4136010413",
+   "new_name": "赣南医科大学",
+   "old_years": [
+    2021,
+    2022,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 60,
+   "new_programs": 71,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00086",
+   "old_name": "南昌工程学院",
+   "new_id": "S4136011319",
+   "new_name": "江西水利电力大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024
+   ],
+   "new_years": [
+    2025,
+    2026
+   ],
+   "old_programs": 111,
+   "new_programs": 47,
+   "miss_years": [
+    2023,
+    2024
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00085",
+   "old_name": "九江职业技术学院",
+   "new_id": "S4136011785",
+   "new_name": "江西职业技术大学",
+   "old_years": [
+    2021,
+    2022,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 54,
+   "new_programs": 62,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00030",
+   "old_name": "江西外语外贸职业学院",
+   "new_id": "S4136013422",
+   "new_name": "江西外语外贸职业大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "new_years": [
+    2026
+   ],
+   "old_programs": 43,
+   "new_programs": 7,
+   "miss_years": [
+    2023,
+    2024,
+    2025
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00084",
+   "old_name": "江西中医药高等专科学校",
+   "new_id": "S4136013775",
+   "new_name": "抚州医药学院",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024
+   ],
+   "new_years": [
+    2025,
+    2026
+   ],
+   "old_programs": 23,
+   "new_programs": 20,
+   "miss_years": [
+    2023,
+    2024
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00089",
+   "old_name": "潍坊医学院",
+   "new_id": "S4137010438",
+   "new_name": "山东第二医科大学",
+   "old_years": [
+    2021,
+    2022,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 39,
+   "new_programs": 39,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00031",
+   "old_name": "滨州医学院",
+   "new_id": "S4137010440",
+   "new_name": "山东医药大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "new_years": [
+    2026
+   ],
+   "old_programs": 25,
+   "new_programs": 4,
+   "miss_years": [
+    2023,
+    2024,
+    2025
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00087",
+   "old_name": "滨州学院",
+   "new_id": "S4137010449",
+   "new_name": "山东航空学院",
+   "old_years": [
+    2021,
+    2022,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 24,
+   "new_programs": 21,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00092",
+   "old_name": "新乡医学院",
+   "new_id": "S4141010472",
+   "new_name": "河南医药大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024
+   ],
+   "new_years": [
+    2025,
+    2026
+   ],
+   "old_programs": 8,
+   "new_programs": 10,
+   "miss_years": [
+    2023,
+    2024
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00095",
+   "old_name": "湖南文理学院芙蓉学院",
+   "new_id": "S4143012657",
+   "new_name": "常德学院",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024
+   ],
+   "new_years": [
+    2025,
+    2026
+   ],
+   "old_programs": 12,
+   "new_programs": 14,
+   "miss_years": [
+    2023,
+    2024
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00094",
+   "old_name": "湖南理工学院南湖学院",
+   "new_id": "S4143012658",
+   "new_name": "岳阳学院",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024
+   ],
+   "new_years": [
+    2025,
+    2026
+   ],
+   "old_programs": 24,
+   "new_programs": 33,
+   "miss_years": [
+    2023,
+    2024
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00096",
+   "old_name": "吉首大学张家界学院",
+   "new_id": "S4143012662",
+   "new_name": "张家界学院",
+   "old_years": [
+    2021,
+    2022,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 9,
+   "new_programs": 30,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00098",
+   "old_name": "北京师范大学-香港浸会大学联合国际学院",
+   "new_id": "S4144016401",
+   "new_name": "北师香港浸会大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024
+   ],
+   "new_years": [
+    2025,
+    2026
+   ],
+   "old_programs": 50,
+   "new_programs": 28,
+   "miss_years": [
+    2023,
+    2024
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00100",
+   "old_name": "桂林医学院",
+   "new_id": "S4145010601",
+   "new_name": "桂林医科大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024
+   ],
+   "new_years": [
+    2025,
+    2026
+   ],
+   "old_programs": 30,
+   "new_programs": 16,
+   "miss_years": [
+    2023,
+    2024
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00102",
+   "old_name": "海南医学院",
+   "new_id": "S4146011810",
+   "new_name": "海南医科大学",
+   "old_years": [
+    2021,
+    2022,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 64,
+   "new_programs": 56,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00043",
+   "old_name": "重庆三峡学院",
+   "new_id": "S4150010643",
+   "new_name": "重庆三峡科技大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "new_years": [
+    2026
+   ],
+   "old_programs": 112,
+   "new_programs": 27,
+   "miss_years": [
+    2023,
+    2024,
+    2025
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00104",
+   "old_name": "重庆电子工程职业学院",
+   "new_id": "S4150012609",
+   "new_name": "重庆电子科技职业大学",
+   "old_years": [
+    2022,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 10,
+   "new_programs": 14,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00041",
+   "old_name": "重庆城市管理职业学院",
+   "new_id": "S4150012758",
+   "new_name": "重庆城市管理职业大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "new_years": [
+    2026
+   ],
+   "old_programs": 9,
+   "new_programs": 6,
+   "miss_years": [
+    2024,
+    2025
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00107",
+   "old_name": "四川外国语大学成都学院",
+   "new_id": "S4151013673",
+   "new_name": "成都外国语学院",
+   "old_years": [
+    2021,
+    2022,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 78,
+   "new_programs": 93,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00048",
+   "old_name": "昆明冶金高等专科学校",
+   "new_id": "S4153011557",
+   "new_name": "昆明冶金职业大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025
+   ],
+   "new_years": [
+    2026
+   ],
+   "old_programs": 26,
+   "new_programs": 15,
+   "miss_years": [
+    2023,
+    2024,
+    2025
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00108",
+   "old_name": "云南大学滇池学院",
+   "new_id": "S4153013326",
+   "new_name": "滇池学院",
+   "old_years": [
+    2021,
+    2022,
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 61,
+   "new_programs": 60,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "old_id": "SX00112",
+   "old_name": "和田师范专科学校",
+   "new_id": "S4165010765",
+   "new_name": "新疆和田学院",
+   "old_years": [
+    2023
+   ],
+   "new_years": [
+    2024,
+    2025,
+    2026
+   ],
+   "old_programs": 5,
+   "new_programs": 69,
+   "miss_years": [
+    2023
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00028",
+   "old_id": "SX00054",
+   "old_name": "闽江学院",
+   "new_id": "S4135010395",
+   "new_name": "闽江大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00039",
+   "old_id": "SX00080",
+   "old_name": "湖南理工学院",
+   "new_id": "S4143010543",
+   "new_name": "湖南理工大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00070",
+   "old_id": "SX00038",
+   "old_name": "上海体育学院",
+   "new_id": "S4131010277",
+   "new_name": "上海体育大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00079",
+   "old_id": "SX00046",
+   "old_name": "合肥学院",
+   "new_id": "S4134011059",
+   "new_name": "合肥大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00093",
+   "old_id": "SX00077",
+   "old_name": "信阳师范学院",
+   "new_id": "S4141010477",
+   "new_name": "信阳师范大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00103",
+   "old_id": "SX00091",
+   "old_name": "重庆科技学院",
+   "new_id": "S4150011551",
+   "new_name": "重庆科技大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00109",
+   "old_id": "SX00105",
+   "old_name": "天水师范学院",
+   "new_id": "S4162010739",
+   "new_name": "天水师范大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  }
+ ],
+ "rejected": [
+  {
+   "old_id": "S4135010385",
+   "old_name": "华侨大学",
+   "new_id": "S4111010040",
+   "new_name": "外交学院",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "new_years": [],
+   "old_programs": 285,
+   "new_programs": 0,
+   "miss_years": [
+    2024,
+    2025
+   ],
+   "reject": "有一方无招生单元"
+  },
+  {
+   "old_id": "S4150010652",
+   "old_name": "西南政法大学",
+   "new_id": "S4111010040",
+   "new_name": "外交学院",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "new_years": [],
+   "old_programs": 125,
+   "new_programs": 0,
+   "miss_years": [
+    2023
+   ],
+   "reject": "有一方无招生单元"
+  },
+  {
+   "old_id": "S4131012499",
+   "old_name": "上海电子信息职业技术学院",
+   "new_id": "S4111010858",
+   "new_name": "北京科技职业大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "new_years": [
+    2025,
+    2026
+   ],
+   "old_programs": 152,
+   "new_programs": 5,
+   "miss_years": [
+    2023,
+    2024
+   ],
+   "reject": "年份重叠 [2025, 2026]"
+  },
+  {
+   "old_id": "S4150010652",
+   "old_name": "西南政法大学",
+   "new_id": "S4113011903",
+   "new_name": "中央司法警官学院",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "new_years": [],
+   "old_programs": 125,
+   "new_programs": 0,
+   "miss_years": [
+    2023
+   ],
+   "reject": "有一方无招生单元"
+  },
+  {
+   "old_id": "S4122011726",
+   "old_name": "长春大学",
+   "new_id": "S4132011049",
+   "new_name": "淮安大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "new_years": [
+    2026
+   ],
+   "old_programs": 249,
+   "new_programs": 4,
+   "miss_years": [
+    2023
+   ],
+   "reject": "年份重叠 [2026]"
+  },
+  {
+   "old_id": "S4112014022",
+   "old_name": "天津海运职业学院",
+   "new_id": "S4144011106",
+   "new_name": "广州航海学院",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "new_years": [
+    2022,
+    2023,
+    2025,
+    2026
+   ],
+   "old_programs": 58,
+   "new_programs": 10,
+   "miss_years": [
+    2024
+   ],
+   "reject": "年份重叠 [2022, 2023, 2025, 2026]"
+  },
+  {
+   "old_id": "S4131012915",
+   "old_name": "上海中侨职业技术大学",
+   "new_id": "S4150012758",
+   "new_name": "重庆城市管理职业大学",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "new_years": [
+    2026
+   ],
+   "old_programs": 246,
+   "new_programs": 6,
+   "miss_years": [
+    2023
+   ],
+   "reject": "年份重叠 [2026]"
+  },
+  {
+   "old_id": "S4137010832",
+   "old_name": "山东商业职业技术大学",
+   "new_id": "SX00056",
+   "new_name": "山东商业职业技术学院",
+   "old_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "new_years": [
+    2021
+   ],
+   "old_programs": 39,
+   "new_programs": 1,
+   "miss_years": [
+    2023,
+    2024,
+    2025
+   ],
+   "reject": "年份重叠 [2021]"
+  }
+ ],
+ "stray": [
+  {
+   "old_id": "SX00056",
+   "old_name": "山东商业职业技术学院",
+   "new_id": "S4137010832",
+   "new_name": "山东商业职业技术大学",
+   "note": "旧记录仅 2021「软件技术」1 条（一段 official），新记录 2021 同名专业是二段 legacy。同一学校同一专业同一年被拆成两条记录，应按批次合并成一个招生单元。年份有重叠，故不进 accepted 的更名判据，单列为「残留重复记录」。"
+  },
+  {
+   "issue": "I-RENAME-SX00001",
+   "old_id": "SX00003",
+   "old_name": "湖州师范学院",
+   "new_id": "S4133010347",
+   "new_name": "湖州师范大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00002",
+   "old_id": "SX00020",
+   "old_name": "绍兴文理学院",
+   "new_id": "S4133010349",
+   "new_name": "绍兴大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00003",
+   "old_id": "SX00035",
+   "old_name": "温州职业技术学院",
+   "new_id": "S4133010864",
+   "new_name": "温州职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00020",
+   "old_id": "SX00039",
+   "old_name": "常州信息职业技术学院",
+   "new_id": "S4132012317",
+   "new_name": "常州信息职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00022",
+   "old_id": "SX00042",
+   "old_name": "江苏建筑职业技术学院",
+   "new_id": "S4132010849",
+   "new_name": "江苏建筑职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00027",
+   "old_id": "SX00053",
+   "old_name": "福州职业技术学院",
+   "new_id": "S4135011502",
+   "new_name": "福州职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00032",
+   "old_id": "SX00055",
+   "old_name": "日照职业技术学院",
+   "new_id": "S4137012062",
+   "new_name": "日照职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00035",
+   "old_id": "SX00057",
+   "old_name": "湖北三峡职业技术学院",
+   "new_id": "S4142012979",
+   "new_name": "湖北三峡职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00036",
+   "old_id": "SX00067",
+   "old_name": "黄冈职业技术学院",
+   "new_id": "S4142010955",
+   "new_name": "黄冈职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00037",
+   "old_id": "SX00070",
+   "old_name": "襄阳职业技术学院",
+   "new_id": "S4142012354",
+   "new_name": "襄阳职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00038",
+   "old_id": "SX00079",
+   "old_name": "郑州铁路职业技术学院",
+   "new_id": "S4141010843",
+   "new_name": "郑州铁路职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00042",
+   "old_id": "SX00090",
+   "old_name": "重庆工程职业技术学院",
+   "new_id": "S4150012759",
+   "new_name": "重庆工程职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00045",
+   "old_id": "SX00099",
+   "old_name": "四川建筑职业技术学院",
+   "new_id": "S4151012764",
+   "new_name": "四川建筑职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00046",
+   "old_id": "SX00103",
+   "old_name": "四川交通职业技术学院",
+   "new_id": "S4151012761",
+   "new_name": "四川交通职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00052",
+   "old_id": "SX00001",
+   "old_name": "浙江科技学院",
+   "new_id": "S4133011057",
+   "new_name": "浙江科技大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00053",
+   "old_id": "SX00002",
+   "old_name": "嘉兴学院",
+   "new_id": "S4133010354",
+   "new_name": "嘉兴大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00054",
+   "old_id": "SX00022",
+   "old_name": "浙江机电职业技术学院",
+   "new_id": "S4133012861",
+   "new_name": "浙江机电职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00055",
+   "old_id": "SX00027",
+   "old_name": "杭州职业技术学院",
+   "new_id": "S4133012872",
+   "new_name": "杭州职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00056",
+   "old_id": "SX00028",
+   "old_name": "金华职业技术学院",
+   "new_id": "S4133012061",
+   "new_name": "金华职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00057",
+   "old_id": "SX00032",
+   "old_name": "宁波职业技术学院",
+   "new_id": "S4133010863",
+   "new_name": "宁波职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00067",
+   "old_id": "SX00036",
+   "old_name": "吉林化工学院",
+   "new_id": "S4122010192",
+   "new_name": "吉林化工大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00068",
+   "old_id": "SX00037",
+   "old_name": "吉林铁道职业技术学院",
+   "new_id": "S4122014052",
+   "new_name": "吉林铁道职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00074",
+   "old_id": "SX00045",
+   "old_name": "连云港师范高等专科学校",
+   "new_id": "S4132011585",
+   "new_name": "连云港师范学院",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00080",
+   "old_id": "SX00052",
+   "old_name": "芜湖职业技术学院",
+   "new_id": "S4134011061",
+   "new_name": "芜湖职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00090",
+   "old_id": "SX00068",
+   "old_name": "武汉职业技术学院",
+   "new_id": "S4142010834",
+   "new_name": "武汉职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00091",
+   "old_id": "SX00074",
+   "old_name": "黄河水利职业技术学院",
+   "new_id": "S4141012058",
+   "new_name": "黄河水利职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00099",
+   "old_id": "SX00088",
+   "old_name": "广东轻工职业技术学院",
+   "new_id": "S4144010833",
+   "new_name": "广东轻工职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  },
+  {
+   "issue": "I-RENAME-SX00105",
+   "old_id": "SX00093",
+   "old_name": "成都航空职业技术学院",
+   "new_id": "S4151012064",
+   "new_name": "成都航空职业技术大学",
+   "old_years": [
+    2021
+   ],
+   "new_years": [
+    2021,
+    2022,
+    2023,
+    2024,
+    2025,
+    2026
+   ],
+   "confidence": "high"
+  }
+ ]
+}

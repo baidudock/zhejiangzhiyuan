@@ -1,0 +1,750 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>浙江省高考志愿智能决策平台 · 总体架构</title>
+<style>
+  :root{
+    --ink:#0f172a; --ink-2:#1e293b; --muted:#64748b; --muted-2:#94a3b8;
+    --line:#e2e8f0; --line-2:#cbd5e1;
+    --bg:#f6f8fb; --card:#ffffff;
+    --brand:#1d4ed8; --brand-soft:#eff4ff;
+    --teal:#0f766e; --teal-soft:#ecfdf5;
+    --amber:#b45309; --amber-soft:#fffbeb;
+    --red:#b91c1c; --red-soft:#fef2f2;
+    --violet:#6d28d9; --violet-soft:#f5f3ff;
+    --shadow:0 1px 2px rgba(15,23,42,.04),0 8px 24px -12px rgba(15,23,42,.10);
+    --radius:14px;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{
+    background:var(--bg); color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei","Segoe UI",Roboto,sans-serif;
+    font-size:15px; line-height:1.75; -webkit-font-smoothing:antialiased;
+  }
+  .wrap{max-width:1180px;margin:0 auto;padding:0 28px}
+
+  /* ---------- header ---------- */
+  header{background:linear-gradient(160deg,#0f172a 0%,#1e293b 55%,#1d4ed8 160%);color:#fff;padding:64px 0 56px;position:relative;overflow:hidden}
+  header::after{content:"";position:absolute;inset:0;background:
+    radial-gradient(700px 300px at 85% 10%,rgba(56,189,248,.20),transparent 70%),
+    radial-gradient(500px 260px at 10% 90%,rgba(99,102,241,.18),transparent 70%);pointer-events:none}
+  header .wrap{position:relative;z-index:1}
+  .eyebrow{display:inline-flex;align-items:center;gap:8px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#93c5fd;font-weight:600;margin-bottom:18px}
+  .eyebrow span{display:block;width:22px;height:1px;background:#60a5fa}
+  h1{font-size:34px;line-height:1.3;font-weight:700;letter-spacing:-.01em}
+  h1 small{display:block;font-size:15px;font-weight:400;color:#cbd5e1;margin-top:12px;letter-spacing:0}
+  .meta{display:flex;flex-wrap:wrap;gap:10px;margin-top:26px}
+  .meta div{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.14);border-radius:8px;padding:7px 13px;font-size:12.5px;color:#e2e8f0}
+  .meta b{color:#fff;font-weight:600}
+
+  /* ---------- nav ---------- */
+  nav{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.88);backdrop-filter:blur(12px);border-bottom:1px solid var(--line)}
+  nav .wrap{display:flex;gap:4px;overflow-x:auto;padding:0 28px;scrollbar-width:none}
+  nav .wrap::-webkit-scrollbar{display:none}
+  nav a{flex:0 0 auto;padding:14px 12px;font-size:13px;color:var(--muted);text-decoration:none;border-bottom:2px solid transparent;white-space:nowrap;font-weight:500}
+  nav a:hover{color:var(--brand);border-bottom-color:var(--line-2)}
+  nav a.on{color:var(--brand);border-bottom-color:var(--brand)}
+
+  /* ---------- section ---------- */
+  section{padding:52px 0 8px}
+  .sec-head{display:flex;align-items:baseline;gap:14px;margin-bottom:8px}
+  .num{font-size:12px;font-weight:700;color:var(--brand);letter-spacing:.1em;padding-top:4px}
+  h2{font-size:23px;font-weight:700;letter-spacing:-.01em}
+  .lede{color:var(--muted);font-size:14px;max-width:820px;margin-bottom:26px}
+
+  /* ---------- cards ---------- */
+  .grid{display:grid;gap:16px}
+  .g5{grid-template-columns:repeat(5,1fr)}
+  .g4{grid-template-columns:repeat(4,1fr)}
+  .g3{grid-template-columns:repeat(3,1fr)}
+  .g2{grid-template-columns:repeat(2,1fr)}
+  @media(max-width:980px){.g5,.g4,.g3,.g2{grid-template-columns:1fr 1fr}}
+  @media(max-width:640px){.g5,.g4,.g3,.g2{grid-template-columns:1fr}}
+
+  .card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:20px 20px 18px;box-shadow:var(--shadow)}
+  .card .k{font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--brand);margin-bottom:8px}
+  .card h3{font-size:15px;font-weight:700;margin-bottom:8px;line-height:1.5}
+  .card p{font-size:13px;color:var(--muted);line-height:1.7}
+  .card p b{color:var(--ink-2);font-weight:600}
+
+  /* ---------- layered architecture ---------- */
+  .stack{display:flex;flex-direction:column;gap:10px;margin-top:8px}
+  .layer{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 18px;box-shadow:var(--shadow);border-left:3px solid var(--line-2)}
+  .layer .lh{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+  .layer .lh b{font-size:13px;font-weight:700}
+  .layer .lh span{font-size:11.5px;color:var(--muted-2)}
+  .layer .lh em{margin-left:auto;font-style:normal;font-size:11px;color:var(--muted);background:var(--bg);border:1px solid var(--line);border-radius:20px;padding:2px 10px}
+  .boxes{display:flex;flex-wrap:wrap;gap:8px}
+  .box{flex:1 1 auto;min-width:110px;text-align:center;font-size:12.5px;font-weight:600;padding:9px 8px;border-radius:8px;background:var(--bg);border:1px solid var(--line);color:var(--ink-2)}
+  .box small{display:block;font-size:10.5px;font-weight:400;color:var(--muted-2);margin-top:2px}
+  .layer.access{border-left-color:var(--muted-2)}
+  .layer.edge{border-left-color:var(--brand)}
+  .layer.edge .box{background:var(--brand-soft);border-color:#dbeafe;color:#1e40af}
+  .layer.biz{border-left-color:var(--teal)}
+  .layer.biz .box{background:var(--teal-soft);border-color:#d1fae5;color:#065f46}
+  .layer.svc{border-left-color:var(--violet)}
+  .layer.svc .box{background:var(--violet-soft);border-color:#ede9fe;color:#5b21b6}
+  .layer.data{border-left-color:var(--amber)}
+  .layer.data .box{background:var(--amber-soft);border-color:#fef3c7;color:#92400e}
+
+  /* ---------- pipeline ---------- */
+  .pipe{display:flex;gap:0;align-items:stretch;overflow-x:auto;padding-bottom:6px}
+  .stage{flex:1 1 0;min-width:158px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px 14px;box-shadow:var(--shadow);position:relative}
+  .stage+.stage{margin-left:26px}
+  .stage+.stage::before{content:"";position:absolute;left:-20px;top:50%;width:12px;height:1.5px;background:var(--line-2)}
+  .stage+.stage::after{content:"";position:absolute;left:-10px;top:50%;transform:translateY(-50%) rotate(45deg);width:6px;height:6px;border-top:1.5px solid var(--line-2);border-right:1.5px solid var(--line-2)}
+  .stage h4{font-size:12.5px;font-weight:700;margin-bottom:8px;color:var(--ink)}
+  .stage h4 i{display:inline-block;width:6px;height:6px;border-radius:2px;background:var(--brand);margin-right:7px;vertical-align:middle}
+  .stage ul{list-style:none;font-size:11.5px;color:var(--muted);line-height:1.9}
+  .stage ul li::before{content:"·";margin-right:6px;color:var(--muted-2)}
+
+  /* ---------- table ---------- */
+  table{width:100%;border-collapse:collapse;background:var(--card);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:var(--shadow);font-size:13px}
+  thead th{background:#f8fafc;text-align:left;padding:12px 14px;font-weight:700;font-size:12px;color:var(--ink-2);border-bottom:1px solid var(--line);white-space:nowrap}
+  tbody td{padding:11px 14px;border-bottom:1px solid #f1f5f9;color:var(--ink-2);vertical-align:top}
+  tbody tr:last-child td{border-bottom:none}
+  tbody tr:hover{background:#fbfcfe}
+  .tag{display:inline-block;font-size:11px;font-weight:600;padding:1px 8px;border-radius:20px;white-space:nowrap}
+  .tag.no{background:var(--red-soft);color:var(--red)}
+  .tag.yes{background:var(--teal-soft);color:var(--teal)}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px}
+
+  /* ---------- stat ---------- */
+  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+  @media(max-width:820px){.stats{grid-template-columns:1fr 1fr}}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px 18px;box-shadow:var(--shadow)}
+  .stat .v{font-size:26px;font-weight:700;letter-spacing:-.02em;line-height:1.2}
+  .stat .v small{font-size:13px;font-weight:600;color:var(--muted);margin-left:3px}
+  .stat .l{font-size:12px;color:var(--muted);margin-top:4px}
+
+  /* ---------- timeline ---------- */
+  .tl{position:relative;margin-top:10px;padding-left:0}
+  .tl-row{display:grid;grid-template-columns:96px 1fr;gap:18px;position:relative;padding-bottom:22px}
+  .tl-row::before{content:"";position:absolute;left:87px;top:8px;bottom:-4px;width:1.5px;background:var(--line)}
+  .tl-row:last-child::before{display:none}
+  .tl-when{font-size:12px;color:var(--muted);text-align:right;padding-top:2px;font-variant-numeric:tabular-nums;line-height:1.5}
+  .tl-body{position:relative;padding-left:18px}
+  .tl-body::before{content:"";position:absolute;left:-5px;top:7px;width:10px;height:10px;border-radius:50%;background:#fff;border:2px solid var(--line-2)}
+  .tl-row.hot .tl-body::before{border-color:var(--red);background:var(--red)}
+  .tl-row.now .tl-body::before{border-color:var(--brand);background:var(--brand);box-shadow:0 0 0 4px var(--brand-soft)}
+  .tl-body h4{font-size:14px;font-weight:700;margin-bottom:3px}
+  .tl-body h4 em{font-style:normal;font-size:11px;font-weight:600;color:var(--brand);background:var(--brand-soft);border-radius:4px;padding:1px 6px;margin-left:8px}
+  .tl-body p{font-size:12.5px;color:var(--muted);line-height:1.7}
+
+  /* ---------- callout ---------- */
+  .callout{border-radius:12px;padding:18px 20px;font-size:13.5px;line-height:1.8;border:1px solid}
+  .callout b{font-weight:700}
+  .co-warn{background:var(--amber-soft);border-color:#fde68a;color:#78350f}
+  .co-info{background:var(--brand-soft);border-color:#dbeafe;color:#1e3a8a}
+  .co-danger{background:var(--red-soft);border-color:#fecaca;color:#7f1d1d}
+
+  footer{margin-top:64px;padding:28px 0 48px;border-top:1px solid var(--line);color:var(--muted-2);font-size:12px}
+  footer .wrap{display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
+  svg{display:block;max-width:100%;height:auto}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="eyebrow"><span></span>Architecture Baseline · v1.0</div>
+    <h1>浙江省高考志愿智能决策平台
+      <small>总体架构设计与演进规划 — 数据地基 · 决策内核 · AI 协同 · 峰值工程</small>
+    </h1>
+    <div class="meta">
+      <div>编制 <b>2026-12-03</b></div>
+      <div>首个填报季 <b>2027-06-25</b></div>
+      <div>核心数据量 <b>&lt; 200 MB</b></div>
+      <div>峰值目标 <b>15,000 QPS</b></div>
+      <div>架构风格 <b>模块化单体 + 3 个独立算法面</b></div>
+    </div>
+  </div>
+</header>
+
+<nav>
+  <div class="wrap">
+    <a href="#d" class="on">关键判断</a>
+    <a href="#c">领域约束</a>
+    <a href="#a">分层架构</a>
+    <a href="#p">数据流水线</a>
+    <a href="#e">核心模型</a>
+    <a href="#s">峰值工程</a>
+    <a href="#r">演进路线</a>
+    <a href="#t">技术选型</a>
+    <a href="#risk">风险</a>
+  </div>
+</nav>
+
+<!-- ============ 1 关键判断 ============ -->
+<section id="d">
+  <div class="wrap">
+    <div class="sec-head"><div class="num">01</div><h2>五个关键架构判断</h2></div>
+    <p class="lede">如果只读一段，读这一段。这五条决定了后面所有设计的方向，也是本文档最需要被挑战和确认的部分。</p>
+
+    <div class="grid g5">
+      <div class="card">
+        <div class="k">D1 · 架构风格</div>
+        <h3>模块化单体<br>不上微服务</h3>
+        <p>核心结构化数据不足 <b>100 万行</b>，业务复杂度远高于技术复杂度。微服务的分布式事务与排障成本在此为净亏损。仅把资源特征迥异的三块独立部署。</p>
+      </div>
+      <div class="card">
+        <div class="k">D2 · 数据地基</div>
+        <h3>以「招生单元」<br>为原子</h3>
+        <p>浙江是「1 校 1 专业 = 1 志愿」。原子不是院校、不是专业，而是<b>年度 × 院校 × 招生专业（含方向/校区）</b>。字符串关联必须彻底废弃。</p>
+      </div>
+      <div class="card">
+        <div class="k">D3 · 决策内核</div>
+        <h3>位次是唯一<br>可比货币</h3>
+        <p>跨年比分数毫无意义。投档线是全省博弈结果，<b>不可精确预测</b>。模型目标是可靠排序 + 风险区间，不是算准一个数。</p>
+      </div>
+      <div class="card">
+        <div class="k">D4 · AI 边界</div>
+        <h3>数字不上模型</h3>
+        <p>分数、位次、计划、概率全部来自确定性服务。大模型只做意图理解、工具编排、自然语言表达，并接受<b>后置数字校验</b>。</p>
+      </div>
+      <div class="card">
+        <div class="k">D5 · 峰值策略</div>
+        <h3>预计算替代<br>堆机器</h3>
+        <p>出分后 72 小时峰值可达日常 30–50 倍。按「位次桶 × 选科组合」预生成 2.1 万个缓存键，让 90% 查询变成一次 Redis 读取。</p>
+      </div>
+    </div>
+
+    <div style="height:18px"></div>
+    <div class="callout co-warn">
+      <b>最需要被质疑的一条：</b>如果业务方预期「三年内做到千万级用户、多省并行、对外开放平台」，那 D1 的单体判断需要重新评估。本文档的架构假设是：<b>先在一个省、一个填报季把正确性做到极致</b>，再谈规模。
+    </div>
+  </div>
+</section>
+
+<!-- ============ 2 领域约束 ============ -->
+<section id="c">
+  <div class="wrap">
+    <div class="sec-head"><div class="num">02</div><h2>领域约束：架构的「宪法」</h2></div>
+    <p class="lede">浙江招录规则不是背景知识，而是硬性架构约束。任何一条理解错，数据模型就会错，上层全部返工。</p>
+
+    <table>
+      <thead><tr><th style="width:74px">编号</th><th style="width:150px">规则</th><th>具体内容</th><th style="width:38%">架构含义</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">R1</td><td><b>志愿单位</b></td><td>1 所院校的 1 个专业（类）= 1 个独立志愿单位</td><td>数据原子必须是「招生单元」，院校与专业只是它的属性</td></tr>
+        <tr><td class="mono">R2</td><td><b>志愿数量</b></td><td>普通类每段最多 80 个</td><td>方案生成是 80 元有序序列优化，不是简单推荐列表</td></tr>
+        <tr><td class="mono">R3</td><td><b>分段机制</b></td><td>一段线 60%、二段线 90%、特控线 20% 划定</td><td>位次区间决定可报集合，必须按段建模</td></tr>
+        <tr><td class="mono">R4</td><td><b>投档规则</b></td><td>专业平行志愿、位次优先、比例 1:1、一轮投档</td><td>概率 ≈ P(专业投档位次 ≥ 我的位次)；一旦命中后续全部失效</td></tr>
+        <tr><td class="mono">R5</td><td><b>同分排序</b></td><td>文化总分 → 语数总分 → 语/数单科 → 外语 → 选考单科</td><td>分数不唯一、位次唯一，<b>一切以位次为准</b></td></tr>
+        <tr><td class="mono">R6</td><td><b>选考科目</b></td><td>7 选 3 共 35 种组合；要求分「均须选考」「任选其一」「不限」</td><td>硬约束，必须 DSL 化 + 位图匹配，禁止文本模糊匹配</td></tr>
+        <tr><td class="mono">R7</td><td><b>年度变化</b></td><td>计划、专业名、选科要求、学费每年可变</td><td>必须年度版本化，禁止跨年覆盖写</td></tr>
+        <tr><td class="mono">R8</td><td><b>时效窗口</b></td><td>6/25 出分，6/29–30 填报，逾期不可补</td><td>这 6 天可用性要求 99.99%；6/20 后代码冻结</td></tr>
+      </tbody>
+    </table>
+
+    <div style="height:16px"></div>
+    <div class="callout co-info">
+      <b>R6 的隐藏陷阱：</b>2024 年起执行教育部《选考科目要求指引（通用版）》，理工农医类普遍要求「物理 + 化学」均须选考。这直接改变了可报集合规模，也让 2023 年之前的部分历史位次失去可比性 —— 模型必须能识别这种<b>「口径断裂点」</b>并主动下调历史权重。
+    </div>
+  </div>
+</section>
+
+<!-- ============ 3 分层架构 ============ -->
+<section id="a">
+  <div class="wrap">
+    <div class="sec-head"><div class="num">03</div><h2>分层架构</h2></div>
+    <p class="lede">业务侧是一个按限界上下文分包的模块化单体；只有三块资源特征完全不同的能力被独立部署。</p>
+
+    <div class="stack">
+      <div class="layer access">
+        <div class="lh"><b>接入层</b><span>CDN → WAF → 负载均衡 → API 网关</span><em>鉴权 / 限流 / 灰度 / 防爬</em></div>
+      </div>
+
+      <div class="layer edge">
+        <div class="lh"><b>端侧</b><span>按端聚合的 BFF，避免客户端拼装</span><em>5 个入口</em></div>
+        <div class="boxes">
+          <div class="box">微信小程序<small>主入口</small></div>
+          <div class="box">H5 / PC<small>SSG + SEO</small></div>
+          <div class="box">规划师工作台<small>人工服务</small></div>
+          <div class="box">运营后台<small>数据与内容</small></div>
+          <div class="box">开放 API<small>B 端</small></div>
+        </div>
+      </div>
+
+      <div class="layer biz">
+        <div class="lh"><b>业务应用层</b><span>模块化单体 · 按限界上下文分包 · 跨上下文禁止直接读表</span><em>8 个上下文</em></div>
+        <div class="boxes">
+          <div class="box">主数据<small>院校/专业/招生单元</small></div>
+          <div class="box">招生数据<small>计划/投档/一分一段</small></div>
+          <div class="box">定位<small>位次换算</small></div>
+          <div class="box">决策<small>方案编排</small></div>
+          <div class="box">咨询<small>会话与转人工</small></div>
+          <div class="box">账户<small>用户与权益</small></div>
+          <div class="box">内容<small>政策与文章</small></div>
+          <div class="box">运营<small>质量与审核</small></div>
+        </div>
+      </div>
+
+      <div class="layer svc">
+        <div class="lh"><b>独立算法面</b><span>资源特征不同，独立扩缩容</span><em>3 个服务</em></div>
+        <div class="boxes">
+          <div class="box">推荐计算服务<small>CPU 密集 · 概率/组合优化</small></div>
+          <div class="box">AI 编排服务<small>IO 等待 · RAG/Agent/流式</small></div>
+          <div class="box">数据管道 Worker<small>批处理 · 采集/清洗/校验</small></div>
+        </div>
+      </div>
+
+      <div class="layer data">
+        <div class="lh"><b>数据层</b><span>刻意收敛的技术栈</span><em>不引入 ES / Kafka / ClickHouse</em></div>
+        <div class="boxes">
+          <div class="box">PostgreSQL 16<small>主库 + 分区 + 全文 + 向量</small></div>
+          <div class="box">Redis 7<small>预计算与缓存</small></div>
+          <div class="box">pgvector<small>RAG 索引</small></div>
+          <div class="box">OSS<small>原件与导出</small></div>
+          <div class="box">DuckDB<small>离线分析</small></div>
+        </div>
+      </div>
+    </div>
+
+    <div style="height:20px"></div>
+    <div class="grid g3">
+      <div class="card">
+        <div class="k">为什么不是微服务</div>
+        <p>数据规模小、团队 15–18 人、上线窗口硬、流量极端脉冲。<b>模块化单体</b>用三条纪律换取未来可拆：只暴露 api 包、跨上下文走事件不共享事务、按 schema 隔离。</p>
+      </div>
+      <div class="card">
+        <div class="k">为什么这三块要独立</div>
+        <p>数据管道会拖垮在线请求；概率计算是 CPU 密集且需独立扩缩容；AI 编排是 IO 等待型且必须单独核算成本与限流。<b>同进程会互相伤害</b>。</p>
+      </div>
+      <div class="card">
+        <div class="k">为什么技术栈这么窄</div>
+        <p>5 年核心数据不足 200 MB。上 Elasticsearch、Kafka、ClickHouse 的运维成本远大于收益。<b>选型的成本大头往往不是选了什么，而是选多了什么。</b></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 4 数据流水线 ============ -->
+<section id="p">
+  <div class="wrap">
+    <div class="sec-head"><div class="num">04</div><h2>数据流水线</h2></div>
+    <p class="lede">数据是这个系统唯一的护城河。流水线的关键不是「能采到」，而是「能证明采到的对」。</p>
+
+    <div class="pipe">
+      <div class="stage">
+        <h4><i></i>官方源</h4>
+        <ul>
+          <li>省考试院 XLS/PDF</li>
+          <li>阳光高考</li>
+          <li>院校招生章程</li>
+          <li>学科评估结果</li>
+        </ul>
+      </div>
+      <div class="stage">
+        <h4><i></i>采集层</h4>
+        <ul>
+          <li>文件导入（人工+脚本）</li>
+          <li>结构化爬取</li>
+          <li>PDF 抓取与 OCR</li>
+          <li>原件存 OSS + 哈希</li>
+        </ul>
+      </div>
+      <div class="stage">
+        <h4><i></i>清洗层</h4>
+        <ul>
+          <li>字段映射</li>
+          <li>院校 ID 对齐</li>
+          <li>专业 ID 对齐</li>
+          <li>名称归一 / 曾用名</li>
+        </ul>
+      </div>
+      <div class="stage">
+        <h4><i></i>质量层</h4>
+        <ul>
+          <li>计划总数守恒</li>
+          <li>投档线单调性</li>
+          <li>同比异常检测</li>
+          <li>引用完整性</li>
+        </ul>
+      </div>
+      <div class="stage">
+        <h4><i></i>服务层</h4>
+        <ul>
+          <li>core / admit schema</li>
+          <li>物化视图</li>
+          <li>特征宽表</li>
+          <li>RAG 索引</li>
+        </ul>
+      </div>
+    </div>
+
+    <div style="height:22px"></div>
+    <div class="grid g2">
+      <div class="card">
+        <div class="k">质量门禁（自动阻断发布）</div>
+        <p style="margin-bottom:8px">计划总数偏差 &gt; 0.5% · 引用完整性失败 · 选科要求缺失 · 分段线与一分一段累计人数不匹配 —— 任一触发即阻断。</p>
+        <p>投档线同比波动 &gt; 15,000 位且计划未变 → 强制人工复核。所有规则可配置，不写死在代码里。</p>
+      </div>
+      <div class="card">
+        <div class="k">数据可信度分级（信任的基础设施）</div>
+        <p><span class="tag yes">官方 1.00</span> 官方发布 · <span class="tag yes">解析 0.95</span> 官方文件解析 · <span class="tag no">推算 0.70</span> 第三方推算 · <span class="tag no">估算 0.50</span> 模型估算</p>
+        <p style="margin-top:8px">前端必须用不同标识区分「官方发布」与「我们推算」。用户有权知道一条数据有多可信。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 5 核心模型 ============ -->
+<section id="e">
+  <div class="wrap">
+    <div class="sec-head"><div class="num">05</div><h2>核心数据模型</h2></div>
+    <p class="lede">一张图看清骨架：院校 → 招生单元（原子）→ 计划 / 投档 / 选科要求；一分一段是横向的标尺。</p>
+
+    <div class="card" style="padding:26px 22px">
+      <svg viewBox="0 0 1080 400" role="img" aria-label="核心实体关系图">
+        <defs>
+          <marker id="ar" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto">
+            <path d="M0,0 L0,6 L7,3 z" fill="#94a3b8"/>
+          </marker>
+          <style>
+            .ent{fill:#fff;stroke:#cbd5e1;stroke-width:1.4}
+            .ent-core{fill:#eff4ff;stroke:#1d4ed8;stroke-width:2}
+            .ttl{font:700 14px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;fill:#0f172a}
+            .sub{font:400 11.5px -apple-system,"PingFang SC","Microsoft YaHei",sans-serif;fill:#64748b}
+            .ln{stroke:#94a3b8;stroke-width:1.4;fill:none;marker-end:url(#ar)}
+            .card-lbl{font:600 10.5px -apple-system,sans-serif;fill:#94a3b8}
+          </style>
+        </defs>
+
+        <!-- school -->
+        <rect class="ent" x="30" y="150" width="170" height="86" rx="10"/>
+        <text class="ttl" x="46" y="180">school 院校</text>
+        <text class="sub" x="46" y="200">school_id (教育部代码)</text>
+        <text class="sub" x="46" y="218">层次 / 类型 / 标签</text>
+
+        <!-- major -->
+        <rect class="ent" x="30" y="30" width="170" height="80" rx="10"/>
+        <text class="ttl" x="46" y="60">major 专业目录</text>
+        <text class="sub" x="46" y="80">major_id (080901)</text>
+        <text class="sub" x="46" y="98">门类 / 专业类 / 学位</text>
+
+        <!-- program -->
+        <rect class="ent-core" x="380" y="140" width="210" height="106" rx="10"/>
+        <text class="ttl" x="398" y="170">program 招生单元 ★</text>
+        <text class="sub" x="398" y="192">year + school + 专业名</text>
+        <text class="sub" x="398" y="210">+ 方向 / 校区 / 类型</text>
+        <text class="sub" x="398" y="228">= 志愿填报的最小单位</text>
+
+        <!-- plan -->
+        <rect class="ent" x="760" y="30" width="180" height="80" rx="10"/>
+        <text class="ttl" x="776" y="60">plan 招生计划</text>
+        <text class="sub" x="776" y="80">批次 / 段 / 计划数</text>
+        <text class="sub" x="776" y="98">学费 / 备注</text>
+
+        <!-- admit -->
+        <rect class="ent" x="760" y="150" width="180" height="86" rx="10"/>
+        <text class="ttl" x="776" y="180">admit_record</text>
+        <text class="sub" x="776" y="200">投档线 / 最低位次</text>
+        <text class="sub" x="776" y="218">录取数 / 来源 / 置信度</text>
+
+        <!-- subject req -->
+        <rect class="ent" x="760" y="276" width="180" height="86" rx="10"/>
+        <text class="ttl" x="776" y="306">subject_req</text>
+        <text class="sub" x="776" y="326">req_mode + req_bitmap</text>
+        <text class="sub" x="776" y="344">7 位位图，O(1) 判定</text>
+
+        <!-- score rank -->
+        <rect class="ent" x="380" y="300" width="210" height="80" rx="10" style="fill:#fffbeb;stroke:#b45309"/>
+        <text class="ttl" x="398" y="330">score_rank 一分一段 ★</text>
+        <text class="sub" x="398" y="350">分数 / 本段人数 / 累计位次</text>
+        <text class="sub" x="398" y="368">跨年换算的唯一标尺</text>
+
+        <!-- lines -->
+        <path class="ln" d="M200,190 L378,190"/>
+        <text class="card-lbl" x="248" y="182">1 : N</text>
+
+        <path class="ln" d="M200,80 L280,80 L280,150 L378,150"/>
+        <text class="card-lbl" x="288" y="120">N : 1</text>
+
+        <path class="ln" d="M590,168 L758,168"/>
+        <text class="card-lbl" x="640" y="160">1 : N</text>
+
+        <path class="ln" d="M590,150 L680,150 L680,90 L758,90"/>
+        <text class="card-lbl" x="640" y="112">1 : N</text>
+
+        <path class="ln" d="M590,225 L680,225 L680,310 L758,310"/>
+        <text class="card-lbl" x="632" y="270">1 : 1</text>
+
+        <path d="M485,300 L485,250" stroke="#b45309" stroke-width="1.4" stroke-dasharray="4 3" fill="none"/>
+        <text class="card-lbl" x="495" y="278" style="fill:#b45309">标尺</text>
+      </svg>
+    </div>
+
+    <div style="height:18px"></div>
+    <div class="grid g3">
+      <div class="card">
+        <div class="k">三级 ID 体系</div>
+        <p><b>school_id</b> 用教育部 5 位代码，极高稳定；<b>major_id</b> 用专业目录代码；<b>program_id</b> 为年度内稳定。跨年对比时用「院校 + 专业 + 方向指纹」归并，而非 program_id。</p>
+      </div>
+      <div class="card">
+        <div class="k">选科用位图，不用字符串</div>
+        <p class="mono" style="font-size:11.5px;color:#334155;line-height:1.9">物1 化2 生4 政8 史16 地32 技64<br>all_of: (m &amp; req) == req<br>any_of: (m &amp; req) != 0</p>
+        <p style="margin-top:6px">35 组合 × 3 万单元 = 105 万次判定，位运算毫秒级完成。</p>
+      </div>
+      <div class="card">
+        <div class="k">专业沿革表（program_lineage）</div>
+        <p>专业拆分、合并、更名必须显式记录。否则「计算机类」拆成两个专业后，历史趋势线就断了 —— 而趋势恰恰是决策的核心依据。</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 6 峰值工程 ============ -->
+<section id="s">
+  <div class="wrap">
+    <div class="sec-head"><div class="num">06</div><h2>峰值工程</h2></div>
+    <p class="lede">一年只尖峰 6 天，峰值是日常的 30–50 倍。靠扩容扛峰值既贵又不可靠，正确做法是把复杂查询变成 O(1) 命中。</p>
+
+    <div class="card" style="padding:24px 20px 12px">
+      <svg viewBox="0 0 1000 330" role="img" aria-label="填报季 QPS 流量曲线">
+        <defs>
+          <linearGradient id="g1" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stop-color="#1d4ed8" stop-opacity=".22"/>
+            <stop offset="100%" stop-color="#1d4ed8" stop-opacity="0"/>
+          </linearGradient>
+          <style>
+            .ax{stroke:#e2e8f0;stroke-width:1}
+            .axl{font:400 11px -apple-system,"PingFang SC",sans-serif;fill:#94a3b8}
+            .an{font:600 11.5px -apple-system,"PingFang SC",sans-serif;fill:#1e293b}
+            .ans{font:400 10.5px -apple-system,"PingFang SC",sans-serif;fill:#64748b}
+          </style>
+        </defs>
+
+        <!-- grid -->
+        <line class="ax" x1="60" y1="260" x2="960" y2="260"/>
+        <line class="ax" x1="60" y1="197" x2="960" y2="197" stroke-dasharray="3 4"/>
+        <line class="ax" x1="60" y1="134" x2="960" y2="134" stroke-dasharray="3 4"/>
+        <line class="ax" x1="60" y1="71"  x2="960" y2="71"  stroke-dasharray="3 4"/>
+        <text class="axl" x="16" y="264">0</text>
+        <text class="axl" x="16" y="201">5k</text>
+        <text class="axl" x="10" y="138">10k</text>
+        <text class="axl" x="10" y="75">15k</text>
+
+        <!-- area -->
+        <path fill="url(#g1)" d="M60,253 L300,250 C350,248 380,200 405,110 C415,80 425,66 435,63 C450,70 470,130 500,150 L620,160 C660,168 690,175 720,165 C745,155 750,130 762,129 C775,128 790,150 810,190 C840,240 870,253 900,255 L950,257 L950,260 L60,260 Z"/>
+        <!-- line -->
+        <path fill="none" stroke="#1d4ed8" stroke-width="2.4" stroke-linejoin="round"
+              d="M60,253 L300,250 C350,248 380,200 405,110 C415,80 425,66 435,63 C450,70 470,130 500,150 L620,160 C660,168 690,175 720,165 C745,155 750,130 762,129 C775,128 790,150 810,190 C840,240 870,253 900,255 L950,257"/>
+
+        <!-- peak marker -->
+        <circle cx="435" cy="63" r="5" fill="#b91c1c"/>
+        <circle cx="435" cy="63" r="11" fill="#b91c1c" opacity=".14"/>
+        <text class="an" x="435" y="42" text-anchor="middle" fill="#b91c1c">12k–15k</text>
+        <text class="ans" x="435" y="30" text-anchor="middle">出分 20:00 · 4 小时</text>
+
+        <!-- tail peak -->
+        <circle cx="762" cy="129" r="4.5" fill="#b45309"/>
+        <text class="an" x="762" y="115" text-anchor="middle" fill="#b45309">10k</text>
+        <text class="ans" x="762" y="103" text-anchor="middle">6/30 截止尾峰</text>
+
+        <!-- plateau -->
+        <text class="ans" x="640" y="192" text-anchor="middle">填报期 6k–8k 持续 4 天</text>
+
+        <!-- x labels -->
+        <text class="axl" x="60"  y="284" text-anchor="middle">3 月</text>
+        <text class="axl" x="300" y="284" text-anchor="middle">6/18</text>
+        <text class="axl" x="435" y="284" text-anchor="middle">6/25</text>
+        <text class="axl" x="620" y="284" text-anchor="middle">6/26–29</text>
+        <text class="axl" x="762" y="284" text-anchor="middle">6/30</text>
+        <text class="axl" x="930" y="284" text-anchor="middle">7 月</text>
+
+        <!-- phase bands -->
+        <rect x="60" y="296" width="240" height="4" rx="2" fill="#cbd5e1"/>
+        <rect x="306" y="296" width="128" height="4" rx="2" fill="#fca5a5"/>
+        <rect x="440" y="296" width="180" height="4" rx="2" fill="#93c5fd"/>
+        <rect x="626" y="296" width="130" height="4" rx="2" fill="#fdba74"/>
+        <rect x="762" y="296" width="188" height="4" rx="2" fill="#cbd5e1"/>
+        <text class="ans" x="60" y="318">预热期 · 可发布</text>
+        <text class="ans" x="330" y="318" fill="#b91c1c">洪峰 · 只读预案</text>
+        <text class="ans" x="450" y="318" fill="#1d4ed8">高位 · 禁止发版</text>
+        <text class="ans" x="640" y="318" fill="#b45309">尾峰 · 最危险</text>
+        <text class="ans" x="800" y="318">衰减</text>
+      </svg>
+    </div>
+
+    <div style="height:20px"></div>
+    <div class="stats">
+      <div class="stat"><div class="v">600<small>桶</small></div><div class="l">位次桶，每 500 位一桶</div></div>
+      <div class="stat"><div class="v">35<small>种</small></div><div class="l">选科组合 C(7,3)</div></div>
+      <div class="stat"><div class="v">21,000<small>键</small></div><div class="l">预计算缓存键总数</div></div>
+      <div class="stat"><div class="v">1.26<small>GB</small></div><div class="l">Redis 内存占用（Top 300/键）</div></div>
+    </div>
+
+    <div style="height:20px"></div>
+    <table>
+      <thead><tr><th style="width:60px">级别</th><th style="width:210px">手段</th><th>覆盖场景</th><th style="width:130px">预期命中率</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">L1</td><td>CDN + 静态化（SSG）</td><td>院校介绍、专业介绍、政策文章</td><td>60% 页面浏览</td></tr>
+        <tr><td class="mono">L2</td><td>网关缓存（公共字典）</td><td>院校列表、专业目录、控制线</td><td>30% API 调用</td></tr>
+        <tr><td class="mono">L3</td><td><b>预计算候选集（Redis）</b></td><td>位次 + 选科 → 候选列表</td><td><b>90% 查询请求</b></td></tr>
+        <tr><td class="mono">L4</td><td>本地缓存 + Redis</td><td>详情页、概率结果</td><td>70% 详情请求</td></tr>
+        <tr><td class="mono">L5</td><td>异步队列</td><td>方案生成、AI 对话</td><td>削峰 3–5 倍</td></tr>
+        <tr><td class="mono">L6</td><td>降级开关</td><td>AI 关闭、概率返回缓存、只读模式</td><td>保命</td></tr>
+      </tbody>
+    </table>
+
+    <div style="height:18px"></div>
+    <div class="callout co-danger">
+      <b>运维日历上的硬节点：</b>云数据库升配需要重启，<b>必须提前 7 天完成</b>，不能等到出分当天。3 倍峰值全链路压测、主库故障切换、缓存雪崩、AI 全挂、截止日尾峰 —— 五项演练必须在 6 月 20 日前全部通过。
+    </div>
+  </div>
+</section>
+
+<!-- ============ 7 路线图 ============ -->
+<section id="r">
+  <div class="wrap">
+    <div class="sec-head"><div class="num">07</div><h2>演进路线</h2></div>
+    <p class="lede">倒排自 2027 年 6 月 25 日。P0/P1 的范围必须收敛到「能查、能筛、不出错」，方案生成与 AI 可以延后 —— 但不能延后数据地基。</p>
+
+    <div class="tl">
+      <div class="tl-row now">
+        <div class="tl-when">2026.12<br>— 2027.02</div>
+        <div class="tl-body">
+          <h4>P0 · 数据地基 <em>当前</em></h4>
+          <p>三级 ID 体系与归并规则 · 2021–2026 全量入库 · <b>补齐 2026 届数据</b> · 6 条自动校验规则 · 规则配置化。<br>
+          验收：跨年关联抽样准确率 ≥ 99%，计划总数守恒偏差 ≤ 0.5%。</p>
+        </div>
+      </div>
+      <div class="tl-row">
+        <div class="tl-when">2027.03<br>— 2027.04</div>
+        <div class="tl-body">
+          <h4>P1 · 查询与定位</h4>
+          <p>位次换算服务 · 冲稳保筛选 · 小程序 MVP · 预计算管道。<br>
+          验收：3 万条记录筛选 P99 &lt; 200ms，全量预热 &lt; 30 min。</p>
+        </div>
+      </div>
+      <div class="tl-row hot">
+        <div class="tl-when">2027.05<br>— 2027.06</div>
+        <div class="tl-body">
+          <h4>P2 · 压测与上线</h4>
+          <p>3 倍峰值压测 · 6 级降级开关 · 6/20 代码冻结 · 值班大屏。<br>
+          验收：P99 ≤ 400ms，错误率 &lt; 0.1%，五项演练全通过。</p>
+        </div>
+      </div>
+      <div class="tl-row hot">
+        <div class="tl-when">2027.06.25</div>
+        <div class="tl-body">
+          <h4>★ 首个填报季</h4>
+          <p>能力边界：查询 + 筛选 + 历年线 + 收藏。不含方案生成、不含 AI 对话 —— 先把「查得准」做到零投诉。</p>
+        </div>
+      </div>
+      <div class="tl-row">
+        <div class="tl-when">2027.07<br>— 2027.10</div>
+        <div class="tl-body">
+          <h4>P3 · 决策内核</h4>
+          <p>概率模型 v1（L1 基线 + L2 LightGBM + 校准）· 80 志愿方案生成 · 10 条硬约束校验器双实现 · <b>2027 真实结果回测复盘</b>。<br>
+          验收：区间覆盖率 75%–85%，ECE ≤ 0.05。</p>
+        </div>
+      </div>
+      <div class="tl-row">
+        <div class="tl-when">2027.11<br>— 2028.03</div>
+        <div class="tl-body">
+          <h4>P4 · AI 顾问</h4>
+          <p>RAG 知识库 · 12 工具 Agent 编排 · 后置数字校验器 · 500 条标注 + 100 条对抗评测集 · 规划师工作台。<br>
+          验收：事实准确率 ≥ 99%，数字溯源率 100%，引用准确率 ≥ 95%。</p>
+        </div>
+      </div>
+      <div class="tl-row hot">
+        <div class="tl-when">2028.06</div>
+        <div class="tl-body">
+          <h4>★ 第二个填报季 · 全量能力</h4>
+          <p>目标：日活 30 万，AI 使用率 8%，付费转化可度量。</p>
+        </div>
+      </div>
+      <div class="tl-row">
+        <div class="tl-when">2028.07<br>起</div>
+        <div class="tl-body">
+          <h4>P6 · 平台化</h4>
+          <p>多省扩展（规则引擎抽象化）· 开放 API · 数据产品（院校生源质量报告、专业热度指数）。</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 8 选型 ============ -->
+<section id="t">
+  <div class="wrap">
+    <div class="sec-head"><div class="num">08</div><h2>技术选型</h2></div>
+    <p class="lede">每一行都标注了「为什么」和「明确不选什么」—— 后者往往比前者更重要。</p>
+
+    <table>
+      <thead><tr><th style="width:110px">层</th><th style="width:250px">选型</th><th>理由</th><th style="width:170px">明确不选</th></tr></thead>
+      <tbody>
+        <tr><td>业务后端</td><td>Java 21 + Spring Boot 3<br><span class="mono" style="color:#94a3b8">虚拟线程</span></td><td>高并发 IO 成本低、生态成熟、易招聘</td><td>—</td></tr>
+        <tr><td>数据 / 算法</td><td>Python 3.12 + Polars + LightGBM</td><td>数据处理与建模生态无可替代</td><td>—</td></tr>
+        <tr><td>数据库</td><td>PostgreSQL 16</td><td>关系 + JSONB + 分区 + 全文 + 向量一体</td><td>—</td></tr>
+        <tr><td>缓存</td><td>Redis 7</td><td>预计算候选集、会话、限流</td><td>—</td></tr>
+        <tr><td>全文检索</td><td>PG <span class="mono">tsvector</span> + <span class="mono">pg_trgm</span></td><td>文档仅数千篇，PG 完全够</td><td><span class="tag no">Elasticsearch</span></td></tr>
+        <tr><td>向量</td><td>pgvector（HNSW）</td><td>与主库同源，零额外运维</td><td><span class="tag no">Milvus</span></td></tr>
+        <tr><td>OLAP</td><td>DuckDB + 物化视图</td><td>离线批处理，无需常驻集群</td><td><span class="tag no">ClickHouse</span></td></tr>
+        <tr><td>消息</td><td>PG <span class="mono">SKIP LOCKED</span> + Redis Stream</td><td>峰值任务 &lt; 10 万/天</td><td><span class="tag no">Kafka</span></td></tr>
+        <tr><td>前端</td><td>Next.js 15 + TypeScript</td><td>SSG/ISR 同时解决 SEO 与峰值</td><td>—</td></tr>
+        <tr><td>小程序</td><td>Taro 3</td><td>一套代码多端</td><td>—</td></tr>
+        <tr><td>部署</td><td>Docker + ACK(K8s)</td><td>填报季弹性伸缩、滚动发布</td><td>—</td></tr>
+        <tr><td>模型</td><td>通义千问 / DeepSeek 双活</td><td>成本与能力平衡，避免单点</td><td><span class="tag no">单一供应商</span></td></tr>
+      </tbody>
+    </table>
+
+    <div style="height:16px"></div>
+    <div class="callout co-info">
+      <b>双语言边界：</b>Java 负责在线业务 API（高并发、强一致），Python 负责离线计算与模型推理。两者通过 <b>OpenAPI 契约</b>通信并纳入 CI 校验；<b>禁止 Python 侧直连业务库写数据</b>。这条纪律是避免「两套后端各自为政」的唯一保障。
+    </div>
+  </div>
+</section>
+
+<!-- ============ 9 风险 ============ -->
+<section id="risk">
+  <div class="wrap">
+    <div class="sec-head"><div class="num">09</div><h2>风险登记册</h2></div>
+    <p class="lede">按「概率 × 影响」排序。前三条是决定项目成败的，其余是可管理的。</p>
+
+    <table>
+      <thead><tr><th style="width:52px">编号</th><th style="width:34%">风险</th><th style="width:70px">概率</th><th style="width:70px">影响</th><th>应对</th></tr></thead>
+      <tbody>
+        <tr><td class="mono">R2</td><td><b>数据录入错误导致错误推荐</b></td><td><span class="tag no">中</span></td><td><span class="tag no">极高</span></td><td>双人核对 + 6 条自动校验 + 抽样回测 + 一键回滚 + 保留原件哈希</td></tr>
+        <tr><td class="mono">R4</td><td><b>出分日系统崩溃</b></td><td><span class="tag yes">低</span></td><td><span class="tag no">极高</span></td><td>3 倍压测 + 6 级降级 + 只读预案 + 15 分钟响应值班</td></tr>
+        <tr><td class="mono">R1</td><td><b>数据来源合规争议</b></td><td><span class="tag no">中</span></td><td><span class="tag no">高</span></td><td>只用官方公开数据；章程仅摘要引用；法务预审</td></tr>
+        <tr><td class="mono">R5</td><td>AI 幻觉引发投诉 / 舆情</td><td><span class="tag no">中</span></td><td><span class="tag no">高</span></td><td>数字不上模型 + 后置校验 + 拒答机制 + 免责标识</td></tr>
+        <tr><td class="mono">R3</td><td>政策突变导致模型失效</td><td><span class="tag no">中</span></td><td><span class="tag no">高</span></td><td>规则引擎配置化 + 年度重新校准 + 口径断裂标记</td></tr>
+        <tr><td class="mono">R7</td><td>团队规模不足导致延期</td><td><span class="tag no">中</span></td><td><span class="tag no">高</span></td><td>P0/P1 范围收敛到「能查能筛」，方案生成可延后</td></tr>
+        <tr><td class="mono">R8</td><td>商业合规（承诺录取、广告法）</td><td><span class="tag no">中</span></td><td><span class="tag no">高</span></td><td>话术白名单 + 全站审核 + AI 拒答训练</td></tr>
+        <tr><td class="mono">R6</td><td>概率模型校准失效</td><td><span class="tag no">高</span></td><td><span class="tag yes">中</span></td><td>输出区间不输出点值；高不确定性专业显式标注</td></tr>
+      </tbody>
+    </table>
+
+    <div style="height:18px"></div>
+    <div class="callout co-warn">
+      <b>待业务方确认的五个问题：</b>① 是否做付费人工咨询（决定是否建订单/履约域）② 是否对外提供 B 端 API（决定多租户）③ 是否覆盖艺术类/体育类（决定数据模型维度）④ 是否做「志愿表代提交」（<b>强烈建议不做</b>，法律风险极高）⑤ 首个填报季的商业目标（决定容量与预算）。
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <div>浙江省高考志愿智能决策平台 · 总体架构设计 v1.0 · 待架构评审</div>
+    <div>详细设计见 <span class="mono">docs/架构设计/01-总体架构设计.md</span></div>
+  </div>
+</footer>
+
+<script>
+  const links = [...document.querySelectorAll('nav a')];
+  const secs = links.map(a => document.querySelector(a.getAttribute('href')));
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(e => {
+      if (e.isIntersecting) {
+        links.forEach(l => l.classList.toggle('on', l.getAttribute('href') === '#' + e.target.id));
+      }
+    });
+  }, { rootMargin: '-45% 0px -50% 0px' });
+  secs.forEach(s => s && io.observe(s));
+</script>
+</body>
+</html>

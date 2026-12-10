@@ -1,0 +1,124 @@
+[
+ {
+  "school": "嘉兴南湖学院",
+  "grad_year": 2025,
+  "url": "https://jyb.jxnhu.edu.cn/attachment/jxnhxy/ueditor/file/20251222/1766382282073263.pdf",
+  "found_by": "WebSearch 精确标题；jyb.jxnhu.edu.cn 为校方智慧就业平台官方域"
+ },
+ {
+  "school": "浙江工商大学",
+  "grad_year": 2024,
+  "url": "https://jyw.zjgsu.edu.cn/career/news/view/jygs/20165201982787584",
+  "found_by": "WebSearch 精确标题；官方就业网文章页"
+ },
+ {
+  "school": "浙江工商大学",
+  "grad_year": 2025,
+  "url": "https://jyw.zjgsu.edu.cn/career/news/view/jygs/20165201982787584",
+  "found_by": "待确认：同一就业网栏目页，需站内定位 2025 版本"
+ },
+ {
+  "school": "中国计量大学",
+  "grad_year": 2023,
+  "url": "https://jyb.cjlu.edu.cn/news/view/aid/28178/tag/tzgg",
+  "found_by": "WebSearch 精确标题；正文由 JS 动态加载，静态页只有空 section，待浏览器渲染"
+ },
+ {
+  "school": "浙江特殊教育职业学院",
+  "grad_year": 2024,
+  "url": "https://www.zcse.edu.cn/info/1305/44151.htm",
+  "found_by": "WebSearch 精确标题；学校官网信息公开页"
+ },
+ {
+  "school": "浙江艺术职业学院",
+  "grad_year": 2025,
+  "url": "https://jiuye.zjvaa.edu.cn/news/view/aid/593223/tag/xwkd",
+  "found_by": "华禹索引页二跳到校方就业网（edu.cn）"
+ },
+ {
+  "school": "湖州学院",
+  "grad_year": 2025,
+  "url": "https://zjhzu.jysd.com/news/view/aid/752798/tag/tzgg",
+  "verify_via": "https://www.zjhzu.edu.cn/",
+  "found_by": "官网 www.zjhzu.edu.cn 首页「就业创业」链到 zjhzu.jysd.com；站内首页列出 2025 报告"
+ },
+ {
+  "school": "宁波职业技术大学",
+  "grad_year": 2025,
+  "url": "https://nbpu.jysd.com/news/view/aid/715953/tag/xwkd",
+  "verify_via": "https://www.nbpt.edu.cn/main.htm",
+  "found_by": "官网 www.nbpt.edu.cn 首页「就业网」链到 nbpu.jysd.com；站内首页列出 2025 报告"
+ },
+ {
+  "school": "温州理工学院",
+  "grad_year": 2025,
+  "url": "https://jy.wzut.edu.cn/news/view/aid/418791/tag/zlbg",
+  "found_by": "校方就业网 jy.wzut.edu.cn 质量报告栏目精确标题"
+ },
+ {
+  "school": "温州肯恩大学",
+  "grad_year": 2025,
+  "url": "https://career.wku.edu.cn/en/news/view/aid/716329/tag/zlbg",
+  "found_by": "校方就业网 career.wku.edu.cn 精确标题"
+ },
+ {
+  "school": "杭州电子科技大学",
+  "grad_year": 2024,
+  "index_url": "http://www.huaue.com/jy2025/2025125153314.htm",
+  "url": "https://www.hdu.edu.cn/news/2025/0103/c7511a274205/page.htm",
+  "found_by": "校方就业网旧链接跳转到的校方新闻正文；含 2024 届总体/分层落实率与升学率"
+ },
+ {
+  "school": "杭州电子科技大学",
+  "grad_year": 2025,
+  "index_url": "http://www.huaue.com/jy2026/202613184357.htm",
+  "url": "https://job.hdu.edu.cn/news/view/aid/373855/tag/xwsd",
+  "found_by": "校方就业数智平台精确标题"
+ },
+ {
+  "school": "浙江越秀外国语学院",
+  "grad_year": 2025,
+  "url": "https://job.zyufl.edu.cn/news/view/aid/373738/tag/xwkd",
+  "found_by": "校方就业网 job.zyufl.edu.cn 精确标题（简版）"
+ },
+ {
+  "school": "杭州电子科技大学信息工程学院",
+  "grad_year": 2024,
+  "url": "https://www.hziee.edu.cn/zs/2025/0507/c718a28521/page.htm",
+  "found_by": "WebSearch 精确标题；hziee.edu.cn 校方招生就业页"
+ },
+ {
+  "school": "浙江师范大学",
+  "grad_year": 2024,
+  "url": "https://career.zjnu.edu.cn/news/view/aid/420434/tag/tzgg",
+  "found_by": "检索结果给出的校方就业网原文地址；须实抓确认正文"
+ },
+ {
+  "school": "杭州职业技术学院",
+  "grad_year": 2023,
+  "index_url": "http://www.huaue.com/jy2024/202426152453.htm",
+  "url": "https://jy.hzvtc.edu.cn/news/view/aid/262251/tag/tzgg",
+  "found_by": "校方就业网 jy.hzvtc.edu.cn 精确标题，页面附 PDF"
+ },
+ {
+  "school": "杭州师范大学",
+  "grad_year": 2023,
+  "index_url": "http://www.huaue.com/jy2024/202421194903.htm",
+  "url": "https://www.hznu.edu.cn/c/2024-01-24/2919822.shtml",
+  "found_by": "校方新闻正文含 2023 届本科/研究生落实率；非完整报告，标注为官方新闻源"
+ },
+ {
+  "school": "温州医科大学",
+  "grad_year": 2024,
+  "index_url": "http://www.huaue.com/jy2025/2025411183508.htm",
+  "url": "https://xyw.wmu.edu.cn/info/1011/6366.htm",
+  "found_by": "校方校友网转载学生工作部「就业质量报告图鉴」"
+ },
+ {
+  "school": "浙江财经大学东方学院",
+  "grad_year": 2025,
+  "index_url": "http://www.huaue.com/jy2026/2026228112315.htm",
+  "url": "https://xg.zufedfc.edu.cn/info/1069/5317.htm",
+  "found_by": "校方学工部通知正文给出 2025 届初次就业率；非完整报告，标注为官方通知源"
+ }
+]
