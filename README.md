@@ -31,7 +31,9 @@
 
 ## 它解决什么问题
 
-浙江普通类是「**1 所院校的 1 个专业（类）= 1 个志愿**」，每段最多 80 个，**1:1 投档、投档即录取**——不存在「投进去又被分数刷掉」。真实退档只有三类：不服从调剂、单科成绩不达标、体检不合格。
+浙江普通类是「**1 所院校的 1 个专业（类）= 1 个志愿**」，每段最多 80 个，**1:1 投档**——按位次投进去，不会因为分数竞争力不够被刷掉。但投进去不等于万事大吉：招生章程里的硬条件——体检、单科成绩、外语语种、英语口试、学考等级、综合素质评价等——任一不符就会退档，而且**一轮一次的机会用完，不能补投到后面的志愿**。
+
+这里也**没有「专业服从调剂」**一说。浙江直接投档到「某校某专业（类）」，不会把你调到别的专业；「服从调剂」属于以院校为志愿单位的传统投档模式，不能和浙江普通类的专业平行志愿混用。依据见[浙江省教育考试院志愿填报热点问答](https://www.zjzs.net/art/2026/7/27/art_45_12576.html)。
 
 这意味着两件事，也是整个项目的出发点：
 
@@ -242,7 +244,7 @@ python tools/test_parent_perspective.py               # 表述诚实性（与数
 
 ## English
 
-A decision-support platform for Zhejiang's `gaokao` (college entrance exam) volunteer application. Zhejiang treats *one school × one major* as a single volunteer slot, 80 per segment, with 1:1 admission — once filed, you're in. So the real risk lives in admission charters (subject requirements, single-subject thresholds, physical-examination limits), not in score lines.
+A decision-support platform for Zhejiang's `gaokao` (college entrance exam) volunteer application. Zhejiang treats *one school × one major* as a single volunteer slot, 80 per segment, with 1:1 admission — once filed, you're in. So the real risk lives in admission charters (physical-examination rules, single-subject thresholds, foreign-language requirements, and more), not in score lines. Unlike school-based systems, Zhejiang's ordinary batch has no "major adjustment" option, and an applicant rejected after filing cannot be re-submitted to later choices.
 
 The system models rank (`位次`) as the only cross-year comparable currency, applies five hard-constraint gates to build an explainable candidate pool, predicts admission ranks, and assembles an 80-slot plan with chase/steady/safe tiers. Every number shown in the UI traces back to a database row; nothing is recomputed in the API layer.
 
