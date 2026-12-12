@@ -6,6 +6,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-1.x-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![SQLite](https://img.shields.io/badge/SQLite-single--file-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![Docs](https://img.shields.io/badge/设计文档-37%20篇-blue)](#文档索引)
+[![Free](https://img.shields.io/badge/收费-长期免费-brightgreen)](#关于收费)
 
 ---
 
@@ -183,6 +184,14 @@ python tools/test_parent_perspective.py               # 表述诚实性（与数
 
 ---
 
+## 关于收费
+
+这个项目暂时不做商业化，也没打算做。它长期免费——没有会员，没有付费解锁，不会把关键结论藏在付费墙后面。代码和文档都在这里，谁都可以拿去用、拿去改。
+
+哪天情况有变，我会在这一节里明说，而不是悄悄挂上一个价格标签。
+
+---
+
 ## 数据来源与免责声明
 
 **数据从哪来。** 本项目的全部数据收集自公开的互联网信息，绝大部分来自权威渠道：浙江省教育考试院（`zjzs.net`）、教育部及省级教育主管部门、各高校官网（`edu.cn`）。每条数据源的等级与核验方式都记录在 `data/registry/authority_sources.csv` 里，可逐条复核。
@@ -210,5 +219,7 @@ A decision-support platform for Zhejiang's `gaokao` (college entrance exam) volu
 The system models rank (`位次`) as the only cross-year comparable currency, applies five hard-constraint gates to build an explainable candidate pool, predicts admission ranks, and assembles an 80-slot plan with chase/steady/safe tiers. Every number shown in the UI traces back to a database row; nothing is recomputed in the API layer.
 
 Data is **not** included in this repository (≈2.2 GB of source documents, copyright held by the original publishers). Only the DDL, the directory conventions, and the source-authority ledger are tracked.
+
+**Pricing.** It's free, and it's meant to stay free — no membership, no paywall, no gated conclusions. If that ever changes, this section will say so plainly instead of quietly growing a price tag.
 
 **Disclaimer.** All data is collected from public web sources, predominantly official ones (Zhejiang Education Examination Authority, the Ministry of Education, university `edu.cn` sites). Even so, extraction, OCR, and manual transcription can leave gaps, delays, or misalignments. Always verify admission plans, charters, subject requirements, and physical-examination standards against the official documents published for the current year. This project is an unofficial aid, not advice; the author accepts no liability for any application decision or outcome based on it.
