@@ -6,7 +6,8 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-1.x-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![SQLite](https://img.shields.io/badge/SQLite-single--file-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
 [![Docs](https://img.shields.io/badge/设计文档-36%20篇-blue)](#文档索引)
-[![Free](https://img.shields.io/badge/收费-长期免费-brightgreen)](#关于收费)
+[![Free](https://img.shields.io/badge/收费-核心功能永久免费-brightgreen)](#关于收费)
+[![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
 
 ---
 
@@ -186,9 +187,15 @@ python tools/test_parent_perspective.py               # 表述诚实性（与数
 
 ## 关于收费
 
-这个项目暂时不做商业化，也没打算做。它长期免费——没有会员，没有付费解锁，不会把关键结论藏在付费墙后面。代码和文档都在这里，谁都可以拿去用、拿去改。
+**核心功能永久免费，结论不会藏在付费墙后面。** 冲稳保方案、风险提示、数据查询，谁都可以免费用；经济困难的家庭申请之后，连托管服务也一并免费。
 
-哪天情况有变，我会在这一节里明说，而不是悄悄挂上一个价格标签。
+**需要花钱的只有托管。** 服务器、数据更新、填报季的带宽，这些是真金白银。愿意为这部分付费的家庭，你们的钱会拿去补贴那些付不起的家庭。这不是生意，是分摊。
+
+**不接广告，不卖推荐位。** 不会因为谁付了钱，就把某个专业排到前面；也不会把关键结论锁起来，只给付费用户看。
+
+**代码按 [AGPL-3.0](LICENSE) 开源。** 自部署、修改、再分发都随你；但如果你把它作为网络服务对外提供，请公开你的改动。商业机构如不愿遵守 AGPL，可以联系我另行授权。
+
+哪天规则有变，我会在这一节里明说，而不是悄悄挂上一个价格标签。
 
 ---
 
@@ -229,7 +236,7 @@ python tools/test_parent_perspective.py               # 表述诚实性（与数
 - 系统输出的「相对把握度」是考生位次相对历年投档线波动带的位置，不是频率意义上的录取概率，也不构成填报建议。
 - 投档线由全体考生填报行为共同决定，任何模型都无法精确预测；本系统给的是排序与风险区间，不是承诺。
 - 数据版权归原发布机构，仓库内仅保留结构与台账，不含原始文件。
-- 未附开源许可证，默认保留所有权利。如需使用、引用或二次分发，请先联系作者。
+- 代码以 [AGPL-3.0](LICENSE) 发布。自部署、修改、再分发均无需授权；若作为网络服务对外提供，须公开你的改动。不愿遵守 AGPL 的商业使用，请联系作者获取商业授权。
 
 ---
 
@@ -241,7 +248,9 @@ The system models rank (`位次`) as the only cross-year comparable currency, ap
 
 Data is **not** included in this repository (≈2.2 GB of source documents, copyright held by the original publishers). Only the DDL, the directory conventions, and the source-authority ledger are tracked.
 
-**Pricing.** It's free, and it's meant to stay free — no membership, no paywall, no gated conclusions. If that ever changes, this section will say so plainly instead of quietly growing a price tag.
+**Pricing.** Core features stay free — the chase/steady/safe plan, risk flags and data queries are never paywalled, and hosting is waived for families who cannot afford it. Paid hosting exists only to cover servers, data updates and peak-season bandwidth, and that revenue subsidises the families who pay nothing. No ads, no paid placement. If the rules ever change, this section will say so plainly instead of quietly growing a price tag.
+
+**License.** AGPL-3.0 — see [`LICENSE`](LICENSE). Self-host, modify and redistribute freely; if you run it as a network service, publish your changes. Commercial use that cannot comply with AGPL requires a separate licence from the author.
 
 **Disclaimer.** All data is collected from public web sources, predominantly official ones (Zhejiang Education Examination Authority, the Ministry of Education, university `edu.cn` sites). Even so, extraction, OCR, and manual transcription can leave gaps, delays, or misalignments. Always verify admission plans, charters, subject requirements, and physical-examination standards against the official documents published for the current year. This project is an unofficial aid, not advice; the author accepts no liability for any application decision or outcome based on it.
 
