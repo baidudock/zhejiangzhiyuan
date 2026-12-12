@@ -1,0 +1,25 @@
+﻿source_id,organization,host_or_url_pattern,source_class,authority_level,data_types,allowed_in_engines,verification,notes,last_reviewed
+AUTH-ZJZS-001,浙江省教育考试院,www.zjzs.net,government_exam_authority,A,政策/志愿规则/招生计划/投档线/一分一段/院校章程索引/三位一体专题/热点问答,yes,域名白名单 + 发布日期 + 原文标题,浙江省普通类招生权威发布主体;计划查询需考生账号但公开专题可用,2026-12-10
+AUTH-ZJGOV-001,浙江省人民政府,www.zj.gov.cn,government_exam_authority,A,政策解读/志愿填报时间表/录取规则,yes,域名白名单 + 与 zjzs 原文一致,用于交叉验证考试院政策,2026-12-10
+AUTH-MOE-001,中华人民共和国教育部,www.moe.gov.cn,ministry,A,招生政策/阳光志愿系统说明/十问十答,yes,域名白名单 + 原文标题,不直接提供在浙分专业计划,2026-12-10
+AUTH-CHSI-001,教育部阳光高考平台,gaokao.chsi.com.cn; chsi.com.cn,ministry_platform,A,院校库/专业库/招生章程/浙江百问百答/咨询周,yes,域名白名单 + 章程发布主体为高校,章程索引首选源,2026-12-10
+AUTH-EDU-SCHOOL-001,浙江省内高校官方招生网,*.edu.cn,school_official_site,A,招生章程/三位一体计划/就业质量报告/学费/办学地点,yes,edu.cn 域名 + 页面自证校名年份 + 总量锚点,各校官网均适用;需按校名精确匹配而非模糊包含,2026-12-10
+AUTH-WECHAT-SCHOOL-001,校方官方微信公众号,mp.weixin.qq.com,school_official_wechat,B+,三位一体章程图片/招生计划/就业报告/通知,conditional,账号名 + 校名 + 年份 + 官方总量 + 图片 URL 在原文,仅校方自有账号可用;第三方公众号拒收,2026-12-10
+AUTH-JYSD-001,校方就业信息平台,*.jysd.com,school_employment_platform,B,就业质量报告/就业率/升学率/薪资,conditional,verify_via 指向 edu.cn 官网且页面真实出现该子域,用户裁定:允许但须校方官网可验证,2026-12-10
+AUTH-WKU-001,温州肯恩大学本科招生,admission.wku.edu.cn,school_official_site,A,三位一体章程/分专业计划,yes,校方站内导航 + 计划合计=官方总量,考试院专题落地页的官方替代源,2026-12-10
+AUTH-NOTT-001,宁波诺丁汉大学,www.nottingham.edu.cn,school_official_site,A,三位一体章程/录取规则,yes,域名白名单 + 年份自证,中外合作办学官方站,2026-12-10
+AUTH-ZJJC-001,浙江警察学院,www.zjjcxy.cn,school_official_site,A,三位一体章程/分专业计划/招生简章,yes,域名白名单 + 考试院专题链接 + 计划合计,考试院官方专题指向的校方官网,2026-12-10
+AUTH-ZJZSFZ-001,浙江省志愿填报辅助系统,www.zjzsfz.cn,government_service,A,考生本人过滤后的招生计划,conditional,需考生账号;本项目无账号,G-15 当前阻塞源,2026-12-10
+AUTH-EOL-001,中国教育在线浙江站,eol.cn; zhejiang.eol.cn,third_party_discovery,C,线索发现/转载章程/报道,no,只能发现线索;不得单独入库,发现官方源后必须回到校方/考试院核验,2026-12-10
+AUTH-HUAUE-001,华禹教育网,www.huaue.com,third_party_discovery,C,就业质量报告索引/转载 PDF,no,只能发现线索;PDF 须回校方官网或核验过的平台,历史就业指标仍挂此域，审计列为权威缺口,2026-12-10
+AUTH-ZIZZS-001,自主选拔在线,zizzs.com,third_party_discovery,C,转载章程/政策解读,no,不得作为权威源,仅用于定位官方原文,2026-12-10
+AUTH-BAIJIAHAO-001,百度百家号,baijiahao.baidu.com,third_party_discovery,C,解读文章/自媒体统计,no,一律拒收,不进入任何权威数据表,2026-12-10
+AUTH-SOHU-001,搜狐新闻,sohu.com,third_party_discovery,C,转载报道,no,一律拒收,不进入任何权威数据表,2026-12-10
+AUTH-GAOKAOQ-001,高考圈/高考直通车类站点,gaokaoq.com; gaokaozhitongche.com,third_party_discovery,C,转载章程与计划,no,一律拒收,曾出现计划数与官微图片不一致,2026-12-10
+AUTH-ZJEDU-001,浙江省教育厅,jyt.zj.gov.cn,government_department,A,就业质量年度报告转载/教育统计数据/政策发布,yes,域名白名单 + 原文标题 + 文中点名高校,省教育厅官网。2026-12-10 补登：9 条就业指标挂此域（浙江日报转载稿，含浙江农林大学/浙江理工大学/中国计量大学/杭州师范大学/温州肯恩大学点名数据）；转载稿数据需与校方报告一致方可作最终依据,2026-12-10
+AUTH-SCHOOL-ALT-001,高校自建非 edu.cn 域（校方主站/就业网/招生网）,zjyxxy.com.cn; guangshaxy.com; wzvtc.cn,school_official_site,A,就业质量报告/招生信息,conditional,校方主体自证（校名+年份+官网互链）+ 总量锚点,2026-12-10 补登：浙江宇翔职业技术学院 www.zjyxxy.com.cn ×2、浙江广厦建设职业技术大学 jy.guangshaxy.com ×1。民办/职业院校常不挂 edu.cn，按校方自有域条件采信，逐条核验后方可入库。2026-12-11 补登：温州职业技术大学 www.wzvtc.cn / jy.wzvtc.cn ×31（2023 届专业级指标）。该校 2023 届报告正文页无正文，PDF 由 pdf.js viewer 的 file= 参数给出；verify_via=https://www.wzvtc.cn/index.html 实测首页导航链出 jy.wzvtc.cn，collector 已核验通过。该校无 edu.cn 域（www.wzvtc.edu.cn 不解析）,2026-12-11
+AUTH-MEDIA-NATIONAL-001,中央/地方新闻媒体（就业统计报道）,cnr.cn; jfdaily.com,third_party_media,C,行业级就业统计报道/薪酬榜转载,conditional,仅可作行业级统计；不得作为任何单校指标的入库依据,2026-12-10 补登：cnr.cn 5 条（全国本科生起薪统计，school_id 为空）+ jfdaily.com 1 条（薪酬榜转载，挂浙江大学）。当前均只用于全行业背景，不参与院校对比,2026-12-10
+AUTH-ZJZS-LINKS-001,浙江省教育考试院友情链接目录,www.zjzs.net/col/col15/index.html,government_exam_authority_directory,A,权威源发现入口：部/省/市教育主管、省内本科/高职官网、阳光高考,yes,链接来自考试院首页 iframe 实录；逐条可达性见 data/registry/authority_links.json,目录本身为 A 级发现入口；其中高校官网仅作校方原件核验入口，不等于其内容自动权威；第三方转载不得顶替。2026-12-12 收录 128 条。,2026-12-12
+AUTH-CHSI-CATALOG-001,教育部本科专业目录（学信网）,xz.chsi.com.cn; t1.chei.com.cn,ministry_platform,A,本科专业目录/专业代码/门类/专业类/授予学位,yes,学信网「专业洞察」页面真实链接 + 附件 PDF SHA-256,2026-12-12 收录教育部《普通高等学校本科专业目录（2026年）》；PDF 31 页/883 条；列坐标解析后新增 core_major 224 行；代码映射见 data/registry/major_catalog_2026_import.json；不改既有行,2026-12-12
+AUTH-SHANGHAI-D,软科中国大学排名,www.shanghairanking.cn,third_party_ranking,D,社会评价标签（排名/口碑参考）,no,只写 ref_school_reputation；CHECK 约束禁入引擎,2026-12-12 收录 2025 主榜 392 所 / 匹配入库 389 所；payload SHA 见 reputation_sources.json；显著标注非官方，不参与投档预测或任何排序,2026-12-12
+AUTH-CUAA-D,校友会中国大学排名（艾瑞深）,cuaa.net; chinaxy.com,third_party_ranking,D,社会评价标签（排名/口碑参考）,no,只写 ref_school_reputation；禁入引擎,2026-12-12 探测：cuaa.net 仅 http 可达（GB2312），完整榜单为图片/专题页，未取到结构化全表；暂不入库，禁止据此推算排名,2026-12-12

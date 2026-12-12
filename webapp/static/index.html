@@ -139,6 +139,34 @@
   .flag.bad { background:#fef2f2; color:var(--danger); }
   .flag.warn{ background:#fffbeb; color:var(--warn); }
   .flag.info{ background:#f1f5f9; color:var(--fg2); }
+  .flag.ok  { background:#f0fdf4; color:var(--safe); }
+  /* ---------- 一页纸报告 ---------- */
+  .pill { display:inline-block; font-size:11px; padding:1px 7px; border-radius:999px;
+          background:#f1f5f9; color:var(--fg2); white-space:nowrap; }
+  .pill.warn { background:#fffbeb; color:var(--warn); }
+  .report-block { margin-bottom: 28px; }
+  .report-block h3 { font-size:14px; font-weight:600; margin-bottom:10px;
+                     padding-bottom:6px; border-bottom:1px solid var(--line); }
+  .rp-headline { font-size:15px; line-height:1.8; }
+  .rp-todo { margin:0; padding-left:20px; font-size:13px; line-height:2; }
+  .qa-card { border:1px solid var(--line); border-radius:10px; padding:12px 14px;
+             margin-bottom:10px; background:#fff; }
+  .qa-q { font-size:13px; font-weight:600; line-height:1.7; margin-bottom:6px; }
+  .qa-a { font-size:13px; color:var(--fg2); line-height:1.8; margin-bottom:6px; }
+  .qa-slots { font-size:12px; color:var(--fg2); margin:8px 0 6px; line-height:1.9; }
+  .slot-chip { display:inline-block; background:#f8fafc; border:1px solid var(--line);
+               border-radius:6px; padding:1px 7px; margin:2px 4px 2px 0; }
+  @media print {
+    header, .tabs, .row-actions, #rp-cards-card { display: none !important; }
+    /* 注意：不能隐藏全部 .hint —— 报告里「数据依据」的口径说明就是 .hint，
+       打印时删掉它等于把来源与口径一起抹掉，正好违反「每个数字都能追溯」。 */
+    #view-report .card > .hint { display: none !important; }
+    body { background:#fff; }
+    .card { box-shadow:none; border:none; padding:0; margin:0 0 16px; }
+    .wrap { max-height:none; overflow:visible; }
+    table { font-size:11px; }
+    .report-block { page-break-inside: avoid; }
+  }
   .muted { color: var(--fg3); }
   .mono { font-variant-numeric: tabular-nums; }
   .wrap { max-height: 70vh; overflow: auto; border: 1px solid var(--line); border-radius: 10px; }
@@ -181,6 +209,10 @@
     <div class="tab" data-view="history">方案历史</div>
     <div class="tab" data-view="compare">方案对比</div>
     <div class="tab" data-view="browse">专业查询</div>
+    <div class="tab" data-view="catalog">专业目录</div>
+    <div class="tab" data-view="analysis">数据分析</div>
+    <div class="tab" data-view="qa">家长问答</div>
+    <div class="tab" data-view="report">一页纸报告</div>
     <div class="tab" data-view="about">数据说明</div>
   </div>
 </header>
@@ -308,6 +340,84 @@
     <div id="prog-detail"></div>
   </section>
 
+  <!-- ========== 官方专业目录 ========== -->
+  <section class="view" id="view-catalog">
+    <div class="card">
+      <h2>教育部 2026 本科专业目录</h2>
+      <div class="hint">依据教育部 / 学信网官方附件（31 页、883 条）。专业代码按官方目录展示；core_major 无代码列，代码映射已单独留痕。</div>
+      <div class="row-actions" style="margin-bottom:16px">
+        <input type="text" id="cat-q" placeholder="例如：资源环境审计 / 020111T / 经济学" style="max-width:460px">
+        <button class="btn" id="cat-search">检索</button>
+      </div>
+      <div id="cat-result"></div>
+    </div>
+  </section>
+
+  <!-- ========== 数据分析 ========== -->
+  <section class="view" id="view-analysis">
+    <div class="card">
+      <h2>投档位次偏差扫描</h2>
+      <div class="hint">同一招生血缘、同一批次，比较两年最低位次。位次越小越好；正值表示门槛放松，负值表示门槛收紧。极端偏差多为口径或数据异常，<b>必须人工复核后再使用</b>。</div>
+      <div class="row-actions" style="margin-bottom:16px">
+        <select id="an-year"><option>2026</option><option selected>2025</option><option>2024</option><option>2023</option></select>
+        <select id="an-base"><option>2025</option><option selected>2024</option><option>2023</option><option>2022</option></select>
+        <input id="an-th" type="number" min="0" value="3000" style="max-width:130px">
+        <button class="btn" id="an-scan">扫描</button>
+      </div>
+      <div id="an-scan-result"></div>
+    </div>
+    <div class="card">
+      <h2>某校各专业就业画像</h2>
+      <div class="hint">只展示通过权威源核验的存活数据；同指标按最新届、最大样本取一条。无数据显示「未采集」而非「未就业」。</div>
+      <div class="row-actions" style="margin-bottom:16px">
+        <input type="text" id="an-school" placeholder="输入学校名称，例如 嘉兴南湖学院" style="max-width:320px">
+        <button class="btn" id="an-school-btn">查询</button>
+      </div>
+      <div id="an-school-result"></div>
+    </div>
+  </section>
+
+  <!-- ========== 家长问答 ========== -->
+  <section class="view" id="view-qa">
+    <div class="card">
+      <h2>常见问题</h2>
+      <div class="hint">先给结论，再给依据。只回答已收录、可核对的问题；未收录的直接说明，不编造。</div>
+      <div class="row-actions" style="margin-bottom:16px">
+        <input type="text" id="qa-q" placeholder="例如：退档后还能投到第二个志愿吗？" style="max-width:460px">
+        <button class="btn" id="qa-ask">提问</button>
+      </div>
+      <div id="qa-answer"></div>
+    </div>
+    <div class="card">
+      <h2>提交前核对清单</h2>
+      <div class="hint">从已生成方案里逐项核对：志愿数、风险标记、体检、章程可追溯、末五档位。</div>
+      <div class="row-actions" style="margin-bottom:16px">
+        <input type="text" id="qa-plan" placeholder="plan_id，可从「方案历史」复制" style="max-width:460px">
+        <button class="btn" id="qa-check">核对</button>
+      </div>
+      <div id="qa-check-result"></div>
+    </div>
+  </section>
+
+  <!-- ========== 一页纸报告（家长端） ========== -->
+  <section class="view" id="view-report">
+    <div class="card">
+      <h2>家长端一页纸报告</h2>
+      <div class="hint">先结论、后依据。每个数字都能追到来源与年份；本页不承诺录取，统一用「相对把握度」。</div>
+      <div class="row-actions" style="margin-bottom:16px">
+        <input type="text" id="rp-plan" placeholder="plan_id，可从「方案历史」复制" style="max-width:460px">
+        <button class="btn" id="rp-load">生成报告</button>
+        <button class="btn ghost" id="rp-print">打印 / 存 PDF</button>
+      </div>
+      <div id="rp-body"></div>
+    </div>
+    <div class="card" id="rp-cards-card" style="display:none">
+      <h2>24 个高频问题 · 风险卡片</h2>
+      <div class="hint">按出分前后 → 初筛 → 方案 → 提交四个阶段排列。标「可定位」的卡片会列出本方案里值得点开核对的志愿。</div>
+      <div id="rp-cards"></div>
+    </div>
+  </section>
+
   <!-- ========== 数据说明 ========== -->
   <section class="view" id="view-about">
     <div class="card">
@@ -319,7 +429,7 @@
       <h2>口径说明</h2>
       <div style="font-size:13px; color:var(--fg2); line-height:1.9">
         <p style="margin-bottom:12px"><b>分档</b>：考生位次落在单元的预测波动带内为「稳」，低于下沿为「保」，超过上沿为「冲」。波动带按历年投档位次的实际波动计算，并被当年实际考生规模夹紧。</p>
-        <p style="margin-bottom:12px"><b>录取概率</b>：以波动带中点为概率 50% 的锚点，按考生位次到中点的距离换算。稳档整体低于保档，两者不重叠。</p>
+        <p style="margin-bottom:12px"><b>相对把握度</b>：以波动带中点为 50% 的锚点（下沿 73%、上沿 27%），按考生位次到中点的距离换算，用于横向排序。<b>它不是录取概率</b> —— 录取是 1:1 投档的阈值判定，位次够就录，不是抽签。真实录取率的实测锚点（2026 年 11 个方案、871 个可与当年投档线比对的槽位）：冲档 <b>18.5%</b>、稳档 <b>58.7%</b>、保档 <b>99.1%</b>。也就是说：保档的实际含义是「几乎必录」，冲档才是真的要赌。</p>
         <p style="margin-bottom:12px"><b>顺序</b>：整表按预测位次从难到易排。1:1 投档按填报顺序检索，第 1 个够线的即投档并录取，后面全部作废 —— 所以顺序就是偏好优先级。</p>
         <p style="margin-bottom:12px"><b>末位安全网</b>：最后 5 个志愿不得带体检不达标 / 单科不达标 / 无章程这类会真退档的标记。</p>
         <p style="margin-bottom:12px"><b>体检</b>：只降级不排除。教学〔2003〕3号第三部分原文明确「学校不得以此为依据拒绝录取」，因此第三部分只做提示。方案里标出的体检受限是**专业级**匹配的结果，不是关键词粗判。</p>
@@ -346,6 +456,17 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c =>
 
 let OPTS = null;
 const state = { mode: 'score', subjects: new Set(), physical: new Set(), plan: null };
+
+/* 就业指标码 → 中文。直接显示 employment_rate 这类内部码，
+   家长看不懂，也容易被误读成「录取率」。 */
+const EMP_LABEL = {
+  graduation_rate:     '毕业率',
+  employment_rate:     '就业率',
+  further_study_rate:  '升学率',
+  region_zhejiang_share: '省内就业占比',
+  avg_monthly_salary:  '平均月薪',
+  major_relatedness:   '专业相关度',
+};
 
 /* ---------- 初始化 ---------- */
 async function init() {
@@ -505,7 +626,7 @@ async function renderPlan(planId) {
         <div class="stat"><div class="v" style="color:var(--steady)">${p.n_steady}</div><div class="l">稳</div></div>
         <div class="stat"><div class="v" style="color:var(--safe)">${p.n_safe}</div><div class="l">保</div></div>
         <div class="stat"><div class="v">${p.n_schools}</div><div class="l">覆盖院校</div></div>
-        <div class="stat"><div class="v">${Math.round((p.prob_min||0)*100)}–${Math.round((p.prob_max||0)*100)}%</div><div class="l">概率区间</div></div>
+        <div class="stat"><div class="v">${Math.round((p.prob_min||0)*100)}–${Math.round((p.prob_max||0)*100)}%</div><div class="l">把握度区间</div></div>
         <div class="stat"><div class="v">${fmt(p.pred_min)}</div><div class="l">最好预测位次</div></div>
         <div class="stat"><div class="v">${fmt(p.pred_max)}</div><div class="l">最差预测位次</div></div>
       </div>
@@ -540,7 +661,7 @@ async function renderPlan(planId) {
     return `<tr data-feelo="${feeLo}">
       <td class="num muted">${s.slot_no}</td>
       <td><span class="tier ${esc(s.tier)}">${esc(s.tier)}</span></td>
-      <td><b>${esc(s.school_name)}</b><div class="muted" style="font-size:12px">${esc(s.enroll_level||'')}</div></td>
+      <td><b>${esc(s.school_name)}</b> ${siteBadge(s.site_badge)}<div class="muted" style="font-size:12px">${esc(s.enroll_level||'')}</div></td>
       <td>${esc(s.enroll_name)}<div class="muted" style="font-size:12px">${esc(s.subject_req||'')}</div></td>
       <td class="muted" style="font-size:12px">${esc(loc || '—')}</td>
       <td class="num">${s.plan_count ?? '—'}</td>
@@ -571,7 +692,7 @@ async function renderPlan(planId) {
       <div class="wrap"><table>
         <thead><tr>
           <th>#</th><th>档</th><th>院校</th><th>专业</th><th>地点</th>
-          <th class="num">计划</th><th class="num">学费</th><th class="num">预测位次</th><th class="num">概率</th>
+          <th class="num">计划</th><th class="num">学费</th><th class="num">预测位次</th><th class="num">把握度</th>
           <th class="num">波动带</th><th>提示</th>
         </tr></thead>
         <tbody id="planBody">${rows}</tbody>
@@ -611,6 +732,13 @@ function fmt(v) {
   return Math.round(n).toLocaleString('en-US');
 }
 
+// G-WEB 轻量来源角标：与详情徽章同一套措辞，不把 pending 说成已核验。
+function siteBadge(badge) {
+  if (badge === 'verified') return '<span class="flag ok" title="校方站点已回源核对校名">站点已自证</span>';
+  if (badge === 'pending')  return '<span class="flag warn" title="网址线索尚未回源确认，不等于网址有误">线索待核验</span>';
+  return '<span class="flag info" title="未收录校方站点线索">未收录</span>';
+}
+
 function renderFlags(s) {
   const out = [];
   const dec = s.physical_decision;
@@ -642,7 +770,7 @@ async function loadHistory() {
         <div class="nm">${esc(p.plan_id)}</div>
         <div class="mt">${p.target_year} ${esc(p.segment)} · ${p.actual_slots} 个志愿 ·
           冲${p.n_chase}/稳${p.n_steady}/保${p.n_safe} · ${p.n_schools} 所院校 ·
-          概率 ${Math.round((p.prob_min||0)*100)}–${Math.round((p.prob_max||0)*100)}%</div>
+          把握度 ${Math.round((p.prob_min||0)*100)}–${Math.round((p.prob_max||0)*100)}%</div>
       </div>
       <div class="rt">
         <button class="btn sm" data-open="${esc(p.plan_id)}">查看</button>
@@ -707,7 +835,7 @@ async function loadHistory() {
 const ATTR_STYLE = {
   CROWDED: { cls: 'info', tip: '该单元在对方候选池内，只是没抢到 80 个槽位' },
   GATE:    { cls: 'bad',  tip: '该单元在对方方案里根本进不了池子' },
-  RANK:    { cls: 'warn', tip: '位次变化引起的档位/概率漂移' },
+  RANK:    { cls: 'warn', tip: '位次变化引起的档位/把握度漂移' },
 };
 
 async function loadCompare() {
@@ -793,7 +921,7 @@ function renderCompare(r) {
           保 <b style="color:var(--safe)">${s.n_safe}</b>
           · ${s.n_schools} 所院校
         </div>
-        <div>概率 ${Math.round((s.prob_min||0)*100)}–${Math.round((s.prob_max||0)*100)}% ·
+        <div>把握度 ${Math.round((s.prob_min||0)*100)}–${Math.round((s.prob_max||0)*100)}% ·
           预测位次 ${fmt(s.pred_min)}–${fmt(s.pred_max)}</div>
         <div>体检受限 ${s.physical_block} 个 · 体检提示 ${s.physical_warn} 个</div>
       </div>
@@ -879,7 +1007,7 @@ function renderCompare(r) {
         <thead><tr>
           <th>侧</th><th class="num">A#</th><th class="num">B#</th><th>档</th>
           <th>院校</th><th>专业</th><th class="num">计划</th>
-          <th class="num">预测位次</th><th class="num">概率</th><th>在对方里为什么没有</th>
+          <th class="num">预测位次</th><th class="num">把握度</th><th>在对方里为什么没有</th>
         </tr></thead>
         <tbody>${diffRows}</tbody>
       </table></div>
@@ -908,10 +1036,10 @@ function renderCompare(r) {
   const shiftTable = `
     <div class="card">
       <h2>共同志愿的漂移（${moved.length} 项变动 / 共 ${C.shared} 项）</h2>
-      <div class="hint">两个方案都有的志愿，但排序、档位、概率或体检标注变了。体检标注变化不等于被排除 —— 体检只降级不排除，1:1 投档是否退档要看具体条款。</div>
+      <div class="hint">两个方案都有的志愿，但排序、档位、把握度或体检标注变了。体检标注变化不等于被排除 —— 体检只降级不排除，1:1 投档是否退档要看具体条款。</div>
       ${moved.length ? `<div class="wrap"><table>
         <thead><tr><th class="num">A#</th><th class="num">B#</th><th class="num">位移</th>
-          <th>院校 / 专业</th><th>档位</th><th class="num">概率</th>
+          <th>院校 / 专业</th><th>档位</th><th class="num">把握度</th>
           <th class="num">预测位次</th><th>体检标注</th></tr></thead>
         <tbody>${shiftRows}</tbody>
       </table></div>` : '<div class="empty">共同志愿的排序与标注都没有变化</div>'}
@@ -934,7 +1062,7 @@ async function doSearch() {
         <th class="num">位次</th><th class="num">计划</th><th>选考</th><th></th></tr></thead>
       <tbody>${d.results.map(r => `
         <tr>
-          <td><b>${esc(r.school_name)}</b></td>
+          <td><b>${esc(r.school_name)}</b> ${siteBadge(r.site_badge)}</td>
           <td>${esc(r.enroll_name)}</td>
           <td class="num">${r.min_score ?? '—'}</td>
           <td class="num mono">${fmt(r.min_rank)}</td>
@@ -977,10 +1105,65 @@ async function showProgram(pid) {
     risk.push(['办学地点', loc]);
   }
 
+  // G-WEB 校方三入口。徽章措辞铁律：unverified = 「来源待核验」，
+  // 绝不能写成「已验证 / 官网已核验」，也不能把待核验解释成网址有误。
+  const site = d.school_site || {};
+  const siteItems = [
+    ['校方官网', site.website],
+    ['本科招生网', site.admission_url],
+    ['就业网', site.career_url],
+  ].filter(([, u]) => u && /^https?:\/\//i.test(u));
+  const siteVerified = site.website_verify === 'verified';
+  const siteBadge = siteVerified
+    ? '<span class="flag ok">校方站点已自证</span>'
+    : site.website_verify === 'unverified'
+      ? '<span class="flag warn">来源待核验</span>'
+      : site.website_verify === 'rejected'
+        ? '<span class="flag bad">已拒收</span>' : '';
+  const siteHtml = siteItems.length ? `
+      <div style="margin:10px 0 18px; padding:12px; border:1px solid var(--line); border-radius:10px">
+        <div style="font-size:12px; color:var(--fg3); margin-bottom:8px">
+          校方站点入口 ${siteBadge}
+        </div>
+        <div class="row-actions">
+          ${siteItems.map(([label, u]) => `<a class="btn ghost sm" href="${esc(u)}" target="_blank" rel="noopener noreferrer">${label} ↗</a>`).join('')}
+        </div>
+        <div class="muted" style="font-size:11px; margin-top:8px; line-height:1.7">
+          网址线索来自校方招生章程${d.charter_url ? `（<a href="${esc(d.charter_url)}" target="_blank" rel="noopener noreferrer">章程索引·第三方 ↗</a>）` : ''}。
+          ${siteVerified ? '已回校方站点核对校名。'
+            : '尚未回源确认，<b>不等于网址有误</b>，请自行核对。'}
+          ${site.website_checked_at ? `核验时间 ${esc(site.website_checked_at)}。` : ''}
+        </div>
+      </div>` : '';
+
+  // D 级社会评价：只展示，不参与任何排序/预测。措辞必须一眼看出「非官方」。
+  const reps = d.reputation_labels || [];
+  const repHtml = reps.length ? `
+      <div style="margin:10px 0 18px; padding:12px; border:1px dashed var(--warn); border-radius:10px; background:rgba(255,170,0,.06)">
+        <div style="font-size:12px; font-weight:700; color:var(--warn); margin-bottom:8px">
+          社会评价标签 · 非官方 · 仅供参考（不参与投档预测与任何排序）
+        </div>
+        <table><thead><tr><th>来源</th><th>口径</th><th class="num">名次/数值</th><th>年份</th><th>性质</th></tr></thead>
+        <tbody>${reps.map(r => `<tr>
+          <td>${esc(r.provider||'')}</td>
+          <td>${esc(r.label_type==='ranking' ? '第三方排名' : (r.label_type||''))}</td>
+          <td class="num">${r.rank_no != null ? '第 '+fmt(r.rank_no)+' 名' : (r.score != null ? fmt(r.score) : '—')}${r.score != null && r.rank_no != null ? '（'+fmt(r.score)+'分）' : ''}</td>
+          <td>${r.year ?? '—'}</td>
+          <td><span class="flag bad">D级·非官方</span></td>
+        </tr>`).join('')}</tbody></table>
+        <div class="muted" style="font-size:11px; margin-top:8px; line-height:1.7">
+          这些排名来自第三方机构，<b>不是</b>教育考试院或高校发布的招生依据；
+          投档位次、计划数与体检/选科要求仍以官方数据为准。
+          ${reps[0].source_url ? `<a href="${esc(reps[0].source_url)}" target="_blank" rel="noopener noreferrer">查看发布页 ↗</a>` : ''}
+        </div>
+      </div>` : '';
+
   el.innerHTML = `
     <div class="card">
       <h2>${esc(d.school_name)} · ${esc(d.enroll_name)}</h2>
       <div class="hint">${esc(d.program_id)} · ${d.year} ${esc(d.batch)}</div>
+      ${siteHtml}
+      ${repHtml}
 
       <div class="stats" style="margin-bottom:18px">
         <div class="stat"><div class="v">${d.min_score ?? '—'}</div><div class="l">2026 投档最低分</div></div>
@@ -1011,10 +1194,26 @@ async function showProgram(pid) {
 
       ${emp.length ? `<h2 style="font-size:14px; margin:20px 0 8px">就业指标</h2>
         <div class="wrap" style="max-height:none"><table>
-        <thead><tr><th>指标</th><th class="num">数值</th><th>单位</th></tr></thead>
-        <tbody>${emp.map(e => `<tr><td>${esc(e.metric_code)}</td>
-          <td class="num">${e.value_num ?? '—'}</td><td class="muted">${esc(e.unit||'')}</td></tr>`).join('')}
-        </tbody></table></div>` : ''}
+        <thead><tr><th>指标</th><th class="num">数值</th><th>层次</th><th>口径</th><th>来源</th></tr></thead>
+        <tbody>${emp.map(e => `<tr><td>${esc(EMP_LABEL[e.metric_code] || e.metric_code)}</td>
+          <td class="num">${e.value_num ?? '—'}${esc(e.unit||'')}</td>
+          <td class="muted">${esc(e.level_scope||'—')}</td>
+          <td class="muted">${esc(e.grad_year||'')} 届</td>
+          <td class="muted" style="font-size:12px">${e.source_type === 'media_quote'
+            ? '<span style="color:var(--warn)">第三方转载·待核验</span>'
+            : '校方报告'}</td></tr>`).join('')}
+        </tbody></table></div>
+        <div class="muted" style="margin-top:8px; font-size:12px">
+          数据来自该校毕业生就业质量年度报告，仅代表本专业、本层次。
+          <b>毕业率不等于就业率</b>，两者口径不同，不可互相替代。
+          ${d.employment_suppressed ? `另有 ${d.employment_suppressed} 项指标因全校样本过少未展示。` : ''}
+          ${emp.length === 1 ? '本专业仅 1 项指标，无交叉验证，请谨慎参考。' : ''}
+          ${emp.some(e => e.source_type === 'media_quote')
+            ? '标注「第三方转载·待核验」的数值取自第三方转载的报告副本，内容与校方原文一致但尚未逐份回链核验，请以学校官网发布的就业质量报告为准。' : ''}
+        </div>` : `<h2 style="font-size:14px; margin:20px 0 8px">就业指标</h2>
+        <div class="muted">${d.employment_state === 'program_missing'
+          ? '该校就业质量报告未单独公布本专业数据，可参考同校其他专业的整体情况。'
+          : '该校就业质量数据尚未采集完成，不是「该校没有就业数据」。'}</div>`}
     </div>`;
 }
 
@@ -1030,6 +1229,204 @@ async function loadStats() {
     <div class="stat"><div class="v">${fmt(s.plans)}</div><div class="l">已生成方案</div></div>
     <div class="stat"><div class="v">${(s.years||[]).length}</div><div class="l">覆盖年份</div></div>`;
 }
+
+/* ---------- 官方专业目录（catalog search） ---------- */
+async function runCatalogSearch() {
+  const box = $('#cat-result');
+  const q = ($('#cat-q').value || '').trim();
+  if (!q) { box.innerHTML = '<div class="hint">请输入专业名、专业代码、门类或专业类关键词</div>'; return; }
+  box.innerHTML = '<div class="muted">检索中…</div>';
+  try {
+    const r = await api('/api/catalog/search?keyword=' + encodeURIComponent(q) + '&limit=50');
+    if (!r.total) { box.innerHTML = '<div class="empty">官方目录中没有匹配项</div>'; return; }
+    box.innerHTML = `<div class="hint">命中 ${fmt(r.total)} 条，显示前 ${fmt(r.returned)} 条；来源：<a href="${esc(r.source)}" target="_blank" rel="noopener">学信网原文</a></div>
+      <div class="wrap"><table><thead><tr><th>代码</th><th>专业</th><th>门类</th><th>专业类</th>
+      <th>学位说明</th><th class="num">招生单元</th><th>目录状态</th></tr></thead><tbody>
+      ${r.results.map(x => `<tr><td>${esc(x.code)}</td><td>${esc(x.name)}</td>
+        <td>${esc(x.category || '')}</td><td>${esc(x.major_class || '')}</td>
+        <td>${esc(x.degree || '')}</td><td class="num">${fmt(x.program_count)}</td>
+        <td>${x.program_count ? '已挂接' : '目录新增'}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  } catch (e) { box.innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
+}
+
+$('#cat-search').onclick = runCatalogSearch;
+$('#cat-q').onkeydown = e => { if (e.key === 'Enter') runCatalogSearch(); };
+
+/* ---------- 数据分析（analysis_toolkit L1+L2） ---------- */
+async function runScan() {
+  const box = $('#an-scan-result');
+  box.innerHTML = '<div class="muted">扫描中…</div>';
+  try {
+    const q = new URLSearchParams({year: $('#an-year').value,
+      baseline_year: $('#an-base').value, threshold: $('#an-th').value});
+    const r = await api('/api/analysis/rank-deviation?' + q);
+    if (!r.total) { box.innerHTML = '<div class="empty">没有超过阈值的招生单元</div>'; return; }
+    box.innerHTML = `<div class="hint">命中 ${fmt(r.total)} 条，显示前 ${fmt(r.returned)} 条；极端值需人工复核。</div>
+      <div class="wrap"><table><thead><tr><th>院校</th><th>专业</th><th>批次</th>
+      <th class="num">基准位次</th><th class="num">目标位次</th><th class="num">偏差</th></tr></thead><tbody>
+      ${r.rows.map(x => `<tr><td>${esc(x.school)}</td><td>${esc(x.major)}</td><td>${esc(x.batch)}</td>
+        <td class="num">${fmt(x.base_rank)}</td><td class="num">${fmt(x.target_rank)}</td>
+        <td class="num">${x.delta > 0 ? '+' : ''}${fmt(x.delta)}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  } catch (e) { box.innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
+}
+
+async function runSchoolEmployment() {
+  const box = $('#an-school-result');
+  const kw = ($('#an-school').value || '').trim();
+  if (!kw) { box.innerHTML = '<div class="hint">请输入学校名称</div>'; return; }
+  box.innerHTML = '<div class="muted">查询中…</div>';
+  try {
+    const s = await api('/api/analysis/schools?keyword=' + encodeURIComponent(kw));
+    if (!s.results.length) { box.innerHTML = '<div class="empty">未找到该校</div>'; return; }
+    const sid = s.results[0].school_id;
+    const r = await api('/api/analysis/school/' + encodeURIComponent(sid) + '/employment');
+    if (!r.data.length) {
+      box.innerHTML = `<div class="hint">${esc(s.results[0].name)}：专业级就业数据尚未采集或待核验，不是「没有就业」。</div>`;
+      return;
+    }
+    box.innerHTML = `<div class="hint">${esc(s.results[0].name)}：${fmt(r.majors)} 个专业，${fmt(r.rows)} 条存活指标。</div>
+      <div class="wrap"><table><thead><tr><th>专业</th><th>层次</th><th>指标</th>
+      <th class="num">数值</th><th>届次</th><th class="num">样本</th></tr></thead><tbody>
+      ${r.data.flatMap(m => m.metrics.map(x => `<tr><td>${esc(m.major)}</td><td>${esc(m.level)}</td>
+        <td>${esc(EMP_LABEL[x.metric_code] || x.metric_code)}</td>
+        <td class="num">${fmt(x.value_num)}${esc(x.unit || '')}</td>
+        <td>${esc(x.grad_year)}</td><td class="num">${fmt(x.grad_count)}</td></tr>`)).join('')}
+      </tbody></table></div>`;
+  } catch (e) { box.innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
+}
+
+$('#an-scan').onclick = runScan;
+$('#an-school-btn').onclick = runSchoolEmployment;
+
+/* ---------- 家长问答 / 提交前清单 ---------- */
+async function askParent() {
+  const box = $('#qa-answer');
+  const q = ($('#qa-q').value || '').trim();
+  if (!q) { box.innerHTML = '<div class="hint">请输入问题</div>'; return; }
+  box.innerHTML = '<div class="muted">查询中…</div>';
+  try {
+    const r = await api('/api/parent/qa', {method:'POST',
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({question:q})});
+    box.innerHTML = `<div class="card"><div style="font-size:14px">${esc(r.answer)}</div>
+      <div class="hint" style="margin-top:12px">${r.matched ? '已收录问题' : '未收录问题'} ·
+      依据：${(r.sources||[]).map(s => esc(s)).join('；')}</div>
+      ${r.plan ? `<div class="hint">方案 ${esc(r.plan.plan_id)}：${fmt(r.plan.actual_slots)} 个志愿，
+        冲 ${fmt(r.plan.n_chase)} / 稳 ${fmt(r.plan.n_steady)} / 保 ${fmt(r.plan.n_safe)}</div>` : ''}</div>`;
+  } catch (e) { box.innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
+}
+
+async function runChecklist() {
+  const box = $('#qa-check-result');
+  const pid = ($('#qa-plan').value || '').trim();
+  if (!pid) { box.innerHTML = '<div class="hint">请输入 plan_id</div>'; return; }
+  box.innerHTML = '<div class="muted">核对中…</div>';
+  try {
+    const r = await api('/api/parent/checklist/' + encodeURIComponent(pid));
+    if (r.error) { box.innerHTML = `<div class="banner err">${esc(r.error)}</div>`; return; }
+    box.innerHTML = `<div class="wrap"><table><thead><tr><th>核对项</th><th>状态</th><th>说明</th></tr></thead><tbody>
+      ${r.checks.map(c => `<tr><td>${esc(c.name)}</td>
+        <td>${c.status === 'ok' ? '通过' : '需复核'}</td><td>${esc(c.detail)}</td></tr>`).join('')}
+      </tbody></table></div>
+      <div class="hint">口径：系统使用「相对把握度」，不是频率概率；清单只反映已落库快照。</div>`;
+  } catch (e) { box.innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
+}
+
+$('#qa-ask').onclick = askParent;
+$('#qa-check').onclick = runChecklist;
+
+/* ---------- 一页纸报告（家长端） ---------- */
+const LEVEL_CN = {high:'必须处理', medium:'建议核对', ok:'无问题'};
+const KIND_CN = {answer:'直接回答', check:'可定位', todo:'需人工动作'};
+
+async function loadReport() {
+  const box = $('#rp-body');
+  const pid = ($('#rp-plan').value || '').trim();
+  if (!pid) { box.innerHTML = '<div class="hint">请输入 plan_id</div>'; return; }
+  box.innerHTML = '<div class="muted">生成中…</div>';
+  try {
+    const r = await api('/api/parent/report/' + encodeURIComponent(pid));
+    if (r.error) { box.innerHTML = `<div class="banner err">${esc(r.error)}</div>`; return; }
+
+    const watch = (r.must_watch || []).map(m => `
+      <tr><td><span class="pill ${m.level === 'ok' ? '' : 'warn'}">${esc(LEVEL_CN[m.level] || m.level)}</span></td>
+        <td><b>${esc(m.title)}</b><div class="hint" style="margin-top:4px">${esc(m.detail)}</div></td></tr>`).join('');
+
+    const tiers = (r.tiers || []).map(t => `
+      <tr><td><b>${esc(t.tier)}</b></td><td>${fmt(t.count)} 条</td>
+        <td>${esc(t.pred_rank_from)} – ${esc(t.pred_rank_to)}</td>
+        <td>${esc(t.meaning)}</td></tr>`).join('');
+
+    const sn = r.safety_net || {};
+    const snItems = (sn.items || []).map(i => `
+      <tr><td>${i.slot_no}</td><td>${esc(i.school)}</td><td>${esc(i.major)}</td>
+        <td>${esc(i.tier)}</td><td>${esc(i.predicted_rank)}</td><td>${esc(i.band)}</td></tr>`).join('');
+
+    const ev = r.evidence || {};
+    const evRows = (ev.sources || []).map(s => `
+      <tr><td>${esc(s.name)}</td><td>${esc(s.level)}</td>
+        <td>${s.url && s.url.startsWith('http') ? `<a href="${esc(s.url)}" target="_blank" rel="noopener">打开</a>` : esc(s.url)}</td></tr>`).join('');
+
+    box.innerHTML = `
+      <div class="report-block">
+        <h3>一句话结论</h3>
+        <p class="rp-headline">${esc(r.headline)}</p>
+      </div>
+      <div class="report-block">
+        <h3>必须盯住的三件事</h3>
+        <div class="wrap"><table><thead><tr><th>级别</th><th>事项</th></tr></thead>
+          <tbody>${watch}</tbody></table></div>
+      </div>
+      <div class="report-block">
+        <h3>冲 / 稳 / 保 怎么理解</h3>
+        <div class="hint" style="margin-bottom:8px">档位按「你的位次相对该条预测波动带的位置」判定，<b>不是按槽位顺序连续排列</b>：同一段位次里，波动带宽窄不同就会判出不同档，所以中间出现交替属正常。</div>
+        <div class="wrap"><table><thead><tr><th>档</th><th>条数</th><th>预测位次范围</th><th>含义</th></tr></thead>
+          <tbody>${tiers}</tbody></table></div>
+      </div>
+      <div class="report-block">
+        <h3>末位安全网（第 ${(sn.slots||[]).join(' / ')} 位）</h3>
+        <p>${esc(sn.detail || '')}</p>
+        <div class="wrap"><table><thead><tr><th>槽位</th><th>院校</th><th>专业</th><th>档</th><th>预测位次</th><th>波动带</th></tr></thead>
+          <tbody>${snItems}</tbody></table></div>
+      </div>
+      <div class="report-block">
+        <h3>数据依据</h3>
+        <div class="hint" style="margin-bottom:8px">候选池 ${esc(ev.pool_year ?? '—')} 年 · 目标 ${esc(ev.target_year ?? '—')} 年 · ${esc(ev.segment ?? '—')}；
+          院校官网已自证 ${fmt(ev.school_site_verified)} / ${fmt(ev.school_site_total)} 条。</div>
+        <div class="wrap"><table><thead><tr><th>来源</th><th>等级</th><th>入口</th></tr></thead>
+          <tbody>${evRows}</tbody></table></div>
+        <div class="hint" style="margin-top:10px">${esc(ev.note || '')}</div>
+      </div>
+      <div class="report-block">
+        <h3>接下来要做的事</h3>
+        <ol class="rp-todo">${(r.todo || []).map(t => `<li>${esc(t)}</li>`).join('')}</ol>
+      </div>`;
+
+    // 24 问卡片
+    const c = await api('/api/parent/cards?plan_id=' + encodeURIComponent(pid));
+    const cardBox = $('#rp-cards');
+    const groups = {};
+    (c.cards || []).forEach(x => { (groups[x.stage] = groups[x.stage] || []).push(x); });
+    cardBox.innerHTML = Object.entries(groups).map(([stage, list]) => `
+      <div class="report-block">
+        <h3>${esc(stage)}（${list.length}）</h3>
+        ${list.map(x => `
+          <div class="qa-card">
+            <div class="qa-q"><span class="pill">${esc(x.id)}</span> ${esc(x.q)}
+              <span class="pill ${x.kind === 'check' ? 'warn' : ''}">${esc(KIND_CN[x.kind] || x.kind)}</span></div>
+            <div class="qa-a">${esc(x.answer)}</div>
+            ${(x.slots && x.slots.length) ? `<div class="qa-slots">本方案可点开核对：
+              ${x.slots.map(s => `<span class="slot-chip">第${s.slot_no}位 ${esc(s.school)} · ${esc(s.major)}${s.value ? ' · ' + esc(s.value) : ''}</span>`).join('')}</div>` : ''}
+            <div class="hint">依据：${esc(x.source)}</div>
+          </div>`).join('')}
+      </div>`).join('');
+    $('#rp-cards-card').style.display = '';
+  } catch (e) { box.innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
+}
+
+$('#rp-load').onclick = loadReport;
+$('#rp-print').onclick = () => window.print();
 
 init().catch(e => {
   document.body.insertAdjacentHTML('afterbegin',

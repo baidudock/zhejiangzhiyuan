@@ -18,7 +18,7 @@ year = int(sys.argv[1]) if len(sys.argv) > 1 else 2025
 
 con = sqlite3.connect(DB_PATH)
 smap = _load_school_map(con)
-rows, st = sources.read_admit_detail_pdf(ROOT / "raw" / "plan" / f"rec{year}_new.pdf", year)
+rows, st = sources.read_admit_detail_pdf(ROOT / "data" / "raw" / "plan" / f"rec{year}_new.pdf", year)
 cache: dict = {}
 pairs = []      # (admit, plan)
 sample = []

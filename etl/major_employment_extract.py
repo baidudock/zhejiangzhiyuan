@@ -59,6 +59,13 @@ OUT_NUM_UNMATCH = ROOT / "data" / "major_employment_unmatched.json"
 OUT_TXT_UNMATCH = ROOT / "data" / "major_target_unmatched.json"
 
 CAPTION_RE = re.compile(r"^表\s*\d+\s*[-–]\s*\d+")
+# ★ 表号独占一行、表题落到下一行，是 PDF 文本层的常见断行：
+#     `表1- 3` / `2023 届各学院及专业毕业生毕业去向落实率分布`
+#   只认表号那一行会把整张表判成「无关表」直接丢掉。
+CAPTION_NUM_ONLY = re.compile(r"^表\s*\d+\s*[-–]\s*\d+\s*$")
+# NOISE_RE 把 `20\d{2}\s*届.*` 当页眉噪声，但表题本身也长这样
+# （`2023 届各学院及专业毕业生毕业去向落实率分布`）。拼表题时必须放行。
+YEAR_TITLE_RE = re.compile(r"^20\d{2}\s*届")
 TOC_RE = re.compile(r"\.{4,}\s*\d+\s*$")
 
 BLOCK_END_RESETS = [
@@ -75,6 +82,24 @@ BLOCK_END_RESETS = [
     re.compile(r"^单位[:：]"),
 ]
 
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def is_block_end(s: str) -> bool:
+    """本行是否标志「上一张表到此结束」。
+
+    ★ 必须排除「纯数字/纯百分比」行。`^\\s*\\d+\\s*[、.]` 这条章节号规则
+    会把 `66.67%` 当成「66. 第67条」，于是整张表被提前关闭 ——
+    温州大学 2023 表3-2（专业相关度）就只抽出了前 10 行，
+    后面 24 行全部丢失，这正是「官方原件在手却替换不掉」的根因。
+
+    判据：章节号后面一定跟着汉字标题（`1. 就业基本情况`、`二、就业质量`），
+    而图表数据标签（`66.67%`）、坐标轴刻度（`100.00%`）不含汉字。
+    """
+    if not any(p.match(s) for p in BLOCK_END_RESETS):
+        return False
+    return bool(_CJK_RE.search(s))
+
 # —— 表画像：按表题关键字判定 ——
 # 值类型：pct = 百分比；num = 金额/数值；text = 文本去向
 CAPTION_PROFILE = [
@@ -86,6 +111,12 @@ CAPTION_PROFILE = [
     ("相关度", ("pct", "major_relatedness")),
     ("升学率", ("pct", "further_study_rate")),
     ("深造率", ("pct", "further_study_rate")),
+    # 「升学情况」不带「率」字，但表内最后一列就是升学率。
+    # 中国计量大学 表1-9/1-10 写的是「国内外升学情况统计（按专业）」，
+    # 只认「升学率」会让整表退化成 num 口径 → 每行被 1000≤v≤200000 过滤掉，
+    # 58 行官方数据全丢。带「专业」的升学情况表必然是分专业的率表；
+    # 不带「专业」的（如「升学情况分析」）在 is_caption 就被拦下。
+    ("升学情况", ("pct", "further_study_rate")),
     # 「落实率 / 毕业去向」比「就业率」更具体，必须先匹配
     ("落实率", ("pct", "graduation_rate")),
     ("毕业去向", ("pct", "graduation_rate")),
@@ -123,6 +154,16 @@ HEADER_VOCAB = {
     "主要行业", "主要职业", "要行业", "专业", "学院", "合计", "总计",
     "毕业去向落实率(%)", "就业率(%)", "毕业去向落实率（%）", "就业率（%）",
     "比例", "占比", "情况", "分布", "总数", "要职业",
+    # ★ 「毕业人数」漏收过一次，代价是整校人数列反了。
+    #   纵排 PDF 的表头是
+    #       专业 / 就业人数 / 毕业人数 / 毕业去向落实率
+    #   一行一个词。`毕业人数` 不在词表里 → 该行不算表头 → 被当成
+    #   「折行专业名」的续行丢掉，tbl.header 只剩 `专业 就业人数 毕业去向落实率`。
+    #   于是 count_role() 只看得到就业侧列，按「毕业人数在前」兜底，
+    #   把 35（就业）写进 grad_count、36（毕业）写进 employed_count，
+    #   出现「落实人数 > 毕业人数」。嘉兴南湖学院 2023 表1-6 整表 34 行如此，
+    #   AV06 一次报 27 条。数据源本身是对的，错在列映射。
+    "毕业人数", "毕业生数", "分专业毕业人数",
 }
 
 # 表头续行（如「要行业」「要职业」）：整行只有一个表头词的后缀
@@ -187,6 +228,12 @@ def is_header_line(s: str, kind: str = "num") -> bool:
         hits = sum(1 for t in toks if any(k in t for k in HEADER_KEYWORDS))
         if hits >= 2:
             return True
+    # ★ 纵向堆叠的表头：PDF 把 `专业` / `相关度` 拆成 4 行，每行只有 1 个词。
+    #   旧实现要求 ≥2 个词条，于是整张表被判成「无表头」。
+    #   温州大学 2023 表3-2/3-5（专业相关度分布）、表1-1 系列都是这个版式，
+    #   共 29 张表被判 no_profile，该校 2023 届因此整届抽不出来。
+    if len(toks) == 1 and toks[0] in HEADER_VOCAB:
+        return True
     return False
 
 
@@ -213,6 +260,28 @@ def is_frag_line(s: str) -> bool:
 
 def is_college_tail(name: str) -> bool:
     return any(name.endswith(s) for s in COLLEGE_TAIL)
+
+
+# —— 散文行守卫 ——
+# 报告正文里「…落实率均在92.00%以上。其中，人工智能技术服务、物联网应用技术、
+# 电子商务…」这类叙述句，按空格切分后整段就是一个「名字」，而它里面**没有
+# 人数、只有后面的百分比**。表体行的特征是「名 + 人数 + 率」或「名 + 率」，
+# 但从 PDF 抽出来的行常常丢掉人数列；于是「名字后面跟着率」不足以判定是表体行。
+# 下面三条只在**缺少人数**时生效，所以「旅游管理（中外合作办学） 33 100.00%」
+# 这类带人数的真行不受影响。
+PROSE_HINTS = ("其中", "均在", "均以", "以上", "以下", "所有", "分别",
+               "相对", "比例", "说明", "注：", "其次是", "主要为")
+PROSE_SEP_RE = re.compile(r"[、；。，]")
+
+
+def is_prose_line(s: str) -> bool:
+    """叙述性句子（不是表格行）。仅用于「该组缺人数」时的兜底判定。"""
+    if not s:
+        return False
+    if any(w in s for w in PROSE_HINTS):
+        return True
+    # 「A、B、C」这种顿号串联：表格行里不会用顿号分隔列
+    return bool(PROSE_SEP_RE.search(s))
 
 
 def detect_level(text: str) -> str:
@@ -309,13 +378,35 @@ def split_groups(tokens: list[str]) -> list[tuple[list[str], list[str], list[flo
     return groups
 
 
+def _unbalanced_brackets(s: str) -> bool:
+    """括号是否没闭合（`服装与服饰设计(服装设计、服装` 就是半截）。"""
+    opens = s.count("(") + s.count("（")
+    closes = s.count(")") + s.count("）")
+    return opens > closes
+
+
 def merge_split_names(parts: list[str]) -> list[str]:
+    """把 PDF 折行切碎的专业名拼回去。
+
+    两种切法都要处理：
+      1. 括号段被切到下一列：`机械工程` + `（中外合作）`；
+      2. **名字内部被空格切断**：`服装与服饰设计(服装设计、服装` + `展示设计、鞋靴设计)`。
+         第 2 种以前漏了，后果不只是「少一行」——前半截没数字被丢弃，
+         后半截 `展示设计、鞋靴设计)` 带着数字被当成一个新专业入库，
+         **凭空造出一条不存在的专业指标**（温州大学 2023 就出了这条）。
+    """
     out: list[str] = []
     for p in parts:
-        if out and (p.startswith("（") or p.startswith("(")) and len(p) <= 14:
+        if out and (p.startswith("（") or p.startswith("(")) and len(p) <= 20:
+            # 14 太窄：`（工艺装备自动化技术-高职合作）` 16 字，
+            # 拆开后会凭空造出一个 `(工艺装备自动化技术-高职合作)` 专业。
             out[-1] = out[-1] + p
-        else:
-            out.append(p)
+            continue
+        if out and _unbalanced_brackets(out[-1]) and len(p) <= 20 \
+                and not p[:1].isdigit():
+            out[-1] = out[-1] + p
+            continue
+        out.append(p)
     return out
 
 
@@ -330,6 +421,7 @@ class Table:
         self.lines: list[str] = []      # 文本表原始行，flush 时统一解析
         self.row_level = ""       # 行内学历前缀（纵向合并单元格，全表生效）
         self.marker_level = ""    # 本校本科平均/本校专科平均 之类分段标记
+        self.dist = False         # 分布表（多列构成），整表不可当率表
 
 
 def count_role(header: str) -> str:
@@ -593,13 +685,137 @@ def major_is_first(header: str) -> bool:
     return i_maj < i_col
 
 
+def is_caption(s: str) -> bool:
+    """表题识别：`表1-6 …` 或 `表5 …`。
+
+    单编号表题必须同时含「专业」和指标词才认，避免把「表3 各学院人数」
+    这类无关表当成分专业表——那会凭空造出指标行。
+    """
+    if CAPTION_RE.match(s):
+        return True
+    if not re.match(r"^表\s*\d+(?![\d\-–])\s", s):
+        return False
+    return "专业" in s and any(k in s for k in
+                              ("落实率", "就业率", "去向", "深造", "升学",
+                               "薪资", "薪酬", "收入", "相关度", "满意度"))
+
+
+DIST_HEADER_WORDS = ("协议和合同", "升学", "自主", "创业", "灵活",
+                     "暂不", "待就业", "签约", "出国", "深造")
+
+
+def is_distribution_table(lines: list[str], start: int, span: int = 14) -> bool:
+    """表头里出现「构成类」词表时，判定为分布表（多列构成），整表不可当率表。
+
+    ★ 这类表不是率表。典型是「毕业去向分布」：
+        专业 | 协议和合同就业 | 升学 | 自主创业 | 灵活就业 | 暂不就业 | 待就业
+      抽成文本后变成
+        软件技术 48.86% / 49.62% / 0.00% / 0.00% / 0.00% / 0.00%
+      第一个百分比只是「协议和合同就业」占比，**不是落实率**。
+      按率表读会把 52.10% 当成落实率入库 —— BB54 值域检查抓的就是它
+      （杭州职业技术学院 2023 整表如此，67 行全错）。
+
+    为什么不用「后面跟着一串裸百分比」来判：温州大学 2023 表3-2（专业相关度）
+    是正常率表，但表尾跟着一段**图表数据标签**（`66.67%` `72.86%` …），
+    按裸百分比判会把整张率表误杀（实测 relatedness 126→81 行）。
+    词表判据只认「同一行里出现 ≥3 个构成类词」，图表标签和率表都不会命中。
+    """
+    # 表题里写了「落实率」= 这张表带率列，不能整表丢弃。
+    # 嘉兴大学 表1-9「各专业毕业去向及落实率分布」就是「6 个分项 + 落实率」
+    # 的合并版式，按分布表整表跳过会把整校归零（实测 56 行 → 0）。
+    if "落实率" in lines[start]:
+        return False
+    for s in lines[start:start + span]:
+        hits = sum(1 for w in DIST_HEADER_WORDS if w in s)
+        # 必须是「表头行」而不是叙述句：正文里也常写
+        # 「协议和合同就业、升学、自主创业、灵活就业、暂不就业、待就业六类」，
+        # 按词表一判就会把紧跟其后的正常率表误杀（嘉兴大学 2023 整校归零）。
+        looks_header = (hits >= 3 and len(s) <= 60
+                        and not re.search(r"[。，、；：]", s)
+                        and len(s.split()) <= 14)
+        if looks_header:
+            return True
+        if is_caption(s) and s != lines[start]:
+            break          # 已进入下一张表
+    return False
+
+
+def looks_columnar(lines: list[str]) -> bool:
+    """判断 PDF 文本层是不是「一格一行」的纵排表格。
+
+    同一份就业质量报告，huaue 托管的 PDF 抽出的是
+        `美术学(师范) 73 73 100.00%`（一行一条）；
+    校方原件抽出的是
+        `美术与设计学院` / `美术学(师范)` / `73` / `73` / `100.00%`（一格一行）。
+    两种排版必须用不同预处理，否则校方原件会整表解析出 0 行。
+    """
+    only_cell = sum(1 for s in lines if re.fullmatch(
+        r"\d+(?:\.\d+)?%?", s.strip()))
+    inline = sum(1 for s in lines
+                 if re.search(r"\d+\.\d{1,2}\s*%", s) and len(s.split()) >= 3)
+    return only_cell >= 10 and only_cell > inline * 2
+
+
+def collapse_columnar(lines: list[str]) -> list[str]:
+    """把纵排单元格拼回「一行一条」，再交给既有解析器。
+
+    只在表格内部拼接；表题、表头、页码、噪声行都作为边界 flush，
+    避免把跨页内容粘成一条假记录。**不修改任何数字**，只加空格。
+    """
+    out: list[str] = []
+    buf: list[str] = []
+    in_text_table = False   # 文本去向表的折行有专门解析器，绝不能先拼行
+
+    def flush() -> None:
+        if buf:
+            out.append(" ".join(buf))
+            buf.clear()
+
+    for raw in lines:
+        s = raw.strip()
+        if not s:
+            continue
+        if is_caption(s):
+            flush()
+            prof = caption_profile(s)
+            in_text_table = bool(prof and prof[0] == "text")
+            out.append(s)
+            continue
+        if in_text_table:
+            if is_block_end(s):
+                in_text_table = False
+            out.append(s)
+            continue
+        pct = bool(re.search(r"\d+\.\d{1,2}\s*%", s))
+        # ★ 单元格本身就是纯数字/百分比，不能当成页码噪声或章节分隔符。
+        #   反例：`100.00%` 会命中 BLOCK_END_RESETS 的 `^\d+\.`，
+        #   `73` 会命中 NOISE_RE 的 `^\d{1,4}$`，一格一行就全被 flush 掉。
+        cell = bool(re.fullmatch(r"\d+(?:\.\d+)?%?", s))
+        boundary = ((is_noise(s) and not cell) or TOC_RE.search(s)
+                    or is_caption(s)
+                    or (not cell and any(p.match(s) for p in BLOCK_END_RESETS))
+                    or is_header_line(s) or s in HEADER_VOCAB
+                    or bool(HEADER_TAIL_RE.match(s)))
+        if boundary:
+            flush()
+            out.append(s)
+            continue
+        buf.append(s)
+        if pct:
+            flush()
+    flush()
+    return out
+
+
 def parse_file(txt: str) -> tuple[list[dict], list[dict], dict]:
     num_rows: list[dict] = []
     txt_rows: list[dict] = []
     diag = {"wrapped_skipped": 0, "no_profile": 0, "caption_ambig": 0,
-            "dist_row": 0}
+            "dist_row": 0, "dist_table": 0, "caption_joined": 0,
+            "prose_skipped": 0}
 
-    lines = txt.split("\n")
+    raw_lines = txt.split("\n")
+    lines = collapse_columnar(raw_lines) if looks_columnar(raw_lines) else raw_lines
     i = 0
     tbl: Table | None = None
     cur_level = ""
@@ -639,9 +855,22 @@ def parse_file(txt: str) -> tuple[list[dict], list[dict], dict]:
                 tbl.lines.append(s)
             continue
 
-        if CAPTION_RE.match(s):
+        if is_caption(s):
             flush(tbl)
             tbl = None
+            # ★ 表号与表题分两行时先合并再判口径。
+            #   旧实现只看表号行：`"专业" not in "表1- 3"` 成立 → 计 no_profile
+            #   后 continue，整张表被丢掉。温州理工 2023 有 16 张、
+            #   浙江工商 2024 有 6 张、浙水院 2024 有 7 张、宁职 2025 有 3 张。
+            if CAPTION_NUM_ONLY.match(s) and i < len(lines):
+                nxt = lines[i].strip()
+                if (nxt and not is_caption(nxt) and not is_header_line(nxt)
+                        and not TOC_RE.search(nxt)
+                        and len(nxt) <= 60 and _CJK_RE.search(nxt)
+                        and (not is_noise(nxt) or YEAR_TITLE_RE.match(nxt))):
+                    s = s + " " + nxt
+                    i += 1
+                    diag["caption_joined"] = diag.get("caption_joined", 0) + 1
             if "专业" not in s:
                 diag["no_profile"] += 1
                 continue
@@ -654,13 +883,31 @@ def parse_file(txt: str) -> tuple[list[dict], list[dict], dict]:
             tbl.caption = s
             tbl.kind, tbl.metric = prof
             tbl.level = detect_level(s)
+            # 表头词表在「本行到下一张表题之间」，所以从当前行开始扫
+            if prof[0] == "pct" and is_distribution_table(lines, i - 1):
+                tbl.dist = True
+                diag["dist_table"] = diag.get("dist_table", 0) + 1
             cur_level = ""
             continue
 
         if tbl is None:
             continue
 
-        if any(p.match(s) for p in BLOCK_END_RESETS):
+        # ★ 还没见到表头行时，一律不当表体行处理。
+        #   表题与表头之间常夹着正文段落（宁波职业技术学院 2023 表1-2 上方那句
+        #   「…其中，人工智能技术服务、物联网应用技术、电子商务…」），
+        #   段落里没有数字、只有末尾的百分比，会被当成「名字 + 率」的表格行。
+        #   但表头行本身必须先放过 —— 否则表头永远填不上，整表被判成无表头。
+        if tbl.kind != "text" and not tbl.header.strip() \
+                and not is_header_line(s, tbl.kind):
+            continue
+
+        if is_block_end(s):
+            # 表题与表头之间可能夹一个折行的表头首段（宁波职院 2023 表1-2：
+            # `表1-2 …落实率` / `就业人` / `专业名称 就业率（%）…` / `数`）。
+            # 此时 tbl 还没有表头，这一行既不是表体也不是真正的块尾。
+            if not tbl.header.strip():
+                continue
             flush(tbl)
             tbl = None
             continue
@@ -682,6 +929,12 @@ def parse_file(txt: str) -> tuple[list[dict], list[dict], dict]:
 
         if tbl.kind == "text":
             tbl.lines.append(s)
+            continue
+
+        # ★ 分布表整表跳过（见 is_distribution_table 的说明）。
+        #   一旦认定，本表后续所有行都不再当率表处理 —— 这类表常在跨页处
+        #   重复表头（`专业` / `协议和合同就业…`），重复表头之后仍是分布表。
+        if tbl.dist:
             continue
 
         # 折行的专业名：只有名字没有数字的孤立行
@@ -734,6 +987,13 @@ def parse_file(txt: str) -> tuple[list[dict], list[dict], dict]:
             names = merge_split_names(names)
             if not names:
                 continue
+            # ★ 缺人数 + 带顿号/叙述词 → 是正文句子，不是表体行。
+            #   宁波职业技术学院 2023 表1-2 上方那句「…其中，人工智能技术服务、
+            #   物联网应用技术、电子商务…」被当成了一行，落库后变成
+            #   「电子信息工程技术 100.0%」，与真行（96.73%）互相冲突。
+            if not nums and is_prose_line(" ".join(names)):
+                diag["prose_skipped"] += 1
+                continue
             lvl_prefix = ""
             if names[0] in LEVEL_WORDS:
                 lvl_prefix = LEVEL_PREFIX[names[0]]
@@ -767,6 +1027,12 @@ def parse_file(txt: str) -> tuple[list[dict], list[dict], dict]:
                     cur_level = LEVEL_MARKERS[mnorm]
                 continue
             if re.fullmatch(r"[\d\.\-%]+", mnorm):
+                continue
+            # ★ 单位名不是专业名。双栏表右侧一列末尾常带一行「全校 4008 98.72%」，
+            #   宁波职业技术学院 2023 表1-2 就是如此 —— 它会被当成「全校」这个专业
+            #   落库。TOTAL_WORDS 只管表级汇总词，管不到行级。
+            if mnorm in TOTAL_WORDS or mnorm.endswith(("全校", "全院", "总计",
+                                                       "合计", "小计", "平均")):
                 continue
             if is_college_tail(mnorm) and not college:
                 continue
@@ -894,6 +1160,49 @@ def resolve_major(name: str, by_name: dict[str, str],
     return "", "unmatched"
 
 
+def verified_jysd_hosts() -> set[str]:
+    """official_urls.json 中带 verify_via 的 jysd 子域 = 校方官网已背书。
+
+    ★ jysd.com 不是 edu.cn，单看域名会被 host_class 判成 media_quote，
+      于是「校方就业网原文」抽出来的指标又被降级成第三方转载。
+      与 collector / data_authority_audit 保持同一核验口径。
+    """
+    fp = ROOT / "data" / "employment" / "official_urls.json"
+    out: set[str] = set()
+    if not fp.exists():
+        return out
+    for e in json.loads(fp.read_text(encoding="utf-8")):
+        if not e.get("verify_via"):
+            continue
+        h = (re.match(r"https?://([^/]+)", e.get("url") or "") or [None, ""])[1]
+        if h and h.lower().endswith(".jysd.com"):
+            out.add(h.lower())
+    return out
+
+
+def verified_school_alt_hosts() -> set[str]:
+    """official_urls.json 中带 verify_via 的**非 edu.cn / 非 jysd** 校方自有域。
+
+    与 verified_jysd_hosts 同一条纪律：manifest 里写了 verify_via 才算
+    校方背书（collector 已实抓该页确认链出）。不在此集合内的一律 media_quote。
+    """
+    fp = ROOT / "data" / "employment" / "official_urls.json"
+    out: set[str] = set()
+    if not fp.exists():
+        return out
+    for e in json.loads(fp.read_text(encoding="utf-8")):
+        if not e.get("verify_via"):
+            continue
+        h = (re.match(r"https?://([^/]+)", e.get("url") or "") or [None, ""])[1]
+        if not h:
+            continue
+        h = h.lower()
+        if ".edu.cn" in h or h.endswith(".jysd.com"):
+            continue
+        out.add(h)
+    return out
+
+
 def host_class(url: str | None) -> str:
     if not url:
         return "media_quote"
@@ -903,6 +1212,15 @@ def host_class(url: str | None) -> str:
         return "official_school"
     if ".gov.cn" in host:
         return "official_edu"
+    if host.endswith(".jysd.com") and host in verified_jysd_hosts():
+        return "official_school"
+    # ★ 高校自建但不挂 edu.cn 的域名（民办/职业院校常见）。
+    #   温州职业技术大学 www/jy.wzvtc.cn、浙江宇翔 zjyxxy.com.cn、
+    #   浙江广厦 guangshaxy.com —— 台账 AUTH-SCHOOL-ALT-001 已确立这一类，
+    #   采信前提是「校方官网真实链出该子域」（verify_via 已核验）。
+    #   不做 `.cn` 通配：那是公共后缀，通配等于放行全中国。
+    if host in verified_school_alt_hosts():
+        return "official_school"
     return "media_quote"
 
 
@@ -926,7 +1244,27 @@ def main() -> int:
     txt_unmatched: list[dict] = []
     diags: dict[str, int] = {}
     files = sorted(REPORTS.glob("*.txt"))
+    # ★ 只抽「仍被 status 追踪」的正文。
+    #   报告换源后，旧的第三方转载 txt 还留在 reports/ 里，但它已经不在
+    #   status 里了 → 没有 pdf_url → 会被判成 media_quote，且来源不可溯。
+    #   继续抽它等于让已官方化的报告又被第三方版本污染一次
+    #   （温州大学 2023 就同时抽出了官方行和 huaue 行）。
+    #
+    #   判据不能只看「文件名在不在 status 里」：有些报告的 status 有记录
+    #   但没写 txt_path（嘉兴大学 2024、浙江科技大学 2025、广厦 2025），
+    #   一律跳过会把真数据丢掉。所以只跳过「同校同届已有别的 txt 被追踪」
+    #   的那一份 —— 那才是被换源后的旧文件。
+    def _pair(name: str) -> tuple[str, int] | None:
+        m = re.match(r"(.+?)_(\d{4})_([0-9a-f]{8})", name[:-4] if name.endswith(".txt") else name)
+        return (m.group(1), int(m.group(2))) if m else None
+
+    tracked_pairs = {_pair(Path(s["txt_path"]).name)
+                     for s in status.values() if s.get("txt_path")}
+    skipped_untracked = 0
     for fp in files:
+        if fp.name not in status and _pair(fp.name) in tracked_pairs:
+            skipped_untracked += 1
+            continue
         txt = fp.read_text(encoding="utf-8", errors="ignore")
         num_rows, txt_rows, diag = parse_file(txt)
         if not num_rows and not txt_rows:
@@ -936,6 +1274,19 @@ def main() -> int:
         school = st.get("school") or (m.group(1) if m else fp.stem)
         grad_year = st.get("grad_year") or (int(m.group(2)) if m else None)
         pdf_url = st.get("pdf_url")
+        # ★ 正文页已官方化、但 PDF 仍指向 huaue 的（宁波职院 2023/2024：
+        #   校方站只发正文不发附件），来源应以校方正文页为准。
+        #   否则同一份原文抽出的行被标成 media_quote，回采永远「不算数」。
+        #
+        #   反向不能做：pdf_url 已经是校方 PDF 时**不得**改写成 official_url。
+        #   两者指向同一份报告的两种载体，写哪一个都是「同一来源」，但改了
+        #   source_url 就会让表上唯一键（…, value_num, source_url）变成新行，
+        #   旧行既不在 matched 也不在 quarantine-stale 的清理范围内，
+        #   结果同一指标存活两份 → AV09 直接爆（温州大学 2023 曾 +250 行）。
+        if st.get("official_url") and not (
+                (pdf_url or "").startswith("http")
+                and host_class(pdf_url) != "media_quote"):
+            pdf_url = st["official_url"]
         stype = host_class(pdf_url)
         for k, v in diag.items():
             diags[k] = diags.get(k, 0) + v
@@ -965,7 +1316,7 @@ def main() -> int:
         json.dumps(txt_unmatched, ensure_ascii=False, indent=1), encoding="utf-8")
 
     from collections import Counter
-    print("files", len(files))
+    print("files", len(files), f"（跳过未被 status 追踪的 {skipped_untracked} 个）")
     print("numeric rows", len(num_out), "unmatched", len(num_unmatched))
     print("  by metric", Counter(r["metric"] for r in num_out))
     print("  by level", Counter(r["level_scope"] for r in num_out))

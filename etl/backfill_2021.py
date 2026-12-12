@@ -26,7 +26,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "data" / "gaokao.db"
-XLS = ROOT / "raw" / "plan" / "16811626661690633.xls"
+XLS = ROOT / "data" / "raw" / "plan" / "16811626661690633.xls"
 URL = "https://www.zjzs.net/plug-in/ueditor/jsp/upload/20210719/16811626661690633.rar"
 sys.path.insert(0, str(ROOT))
 

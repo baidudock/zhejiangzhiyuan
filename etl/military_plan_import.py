@@ -460,9 +460,14 @@ def main() -> int:
                  "官方体检标准为通用标准；如实际岗位另有要求以军检结论为准"))
             n_quota += 1
 
+    # 本脚本会 DELETE+INSERT core_program，必须同步刷新 core_major 聚合缓存，
+    # 否则 program_count/first_year/last_year 滞后（见 etl/core_major_agg.py）。
+    from core_major_agg import refresh as refresh_core_major
+    changed = refresh_core_major(con)
     con.commit()
     con.executescript(scope_view_sql())
     con.commit()
+    print(f"core_major 聚合缓存同步刷新 {changed} 行")
     print(f"写入：军校主数据 {len(sid_map)}、专业级计划 {n_quota} 行 / {n_prog} 个招生单元、"
           f"选考要求 {n_subj}、院校录取分 {len(sc['schools'])}")
     print(f"岗位标注：{n_post}/{n_prog} 个单元命中补充标准（G-18），其余按通用标准判定")

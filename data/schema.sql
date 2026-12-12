@@ -40,6 +40,15 @@ CREATE TABLE IF NOT EXISTS core_school (
     -- 用独立列而不是扩 match_status 的 CHECK —— SQLite 改 CHECK 要重建整表，
     -- 而 core_school 被 14 张表引用，重建风险远大于收益。
     merged_into     TEXT,
+    -- G-WEB 院校官网三入口（线索来自校方招生章程正文，回校方站点自证后采信）。
+    -- 主页 / 招生网 / 就业网分开存，禁止把第三方导航站当成校方主页。
+    website         TEXT,
+    admission_url   TEXT,
+    career_url      TEXT,
+    website_source  TEXT,                      -- charter:<charter_id> / official_urls:<n>
+    website_verify  TEXT DEFAULT 'unverified', -- verified / unverified / rejected
+        CHECK (website_verify IN ('verified','unverified','rejected')),
+    website_checked_at TEXT,
     created_at      TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_school_merged ON core_school(merged_into);
@@ -1891,16 +1900,27 @@ CREATE INDEX idx_major_tgt_major ON ref_major_target(major_id);
 -- 一（学校 × 专业 × 指标 × 层次）一行：
 -- 先取该校该专业该指标的最新届次，再按毕业人数加权聚合；
 -- 无毕业人数时退化为算术平均。has_conflict 标记子单元口径不一致。
+--
+-- ★ live 只含「仍在用」的原始观测：`[SUPERSEDED]`（同表冗余 / 已被官方原件
+--   覆盖）与 `[QUARANTINED]`（权威性不足待回采）都不得参与聚合。
+--   否则被覆盖的旧行会把 MIN(confidence) 拉到 low —— 明明已有校方原件，
+--   画像却显示「低可信」；值也会被旧行稀释。展示口径必须与
+--   webapp/service.py 的 program_detail() 完全一致。
 DROP VIEW IF EXISTS v_major_employment;
 CREATE VIEW v_major_employment AS
-WITH latest AS (
+WITH live AS (
+    SELECT * FROM ref_major_employment
+    WHERE coalesce(note, '') NOT LIKE '%[QUARANTINED]%'
+      AND coalesce(note, '') NOT LIKE '%[SUPERSEDED]%'
+),
+latest AS (
     SELECT school_id, major_id, major_name, metric_code, level_scope, unit,
            MAX(grad_year) AS grad_year
-    FROM ref_major_employment
+    FROM live
     GROUP BY school_id, major_id, major_name, metric_code, level_scope, unit
 ),
 cur AS (
-    SELECT e.* FROM ref_major_employment e
+    SELECT e.* FROM live e
     JOIN latest l
       ON e.school_id = l.school_id
      AND e.major_id IS l.major_id
@@ -1977,6 +1997,8 @@ LEFT JOIN ref_major_target t
 GROUP BY k.school_id, k.major_id, k.major_name, k.level_scope;
 
 -- 招生单元视角：把专业级指标挂到当年招生专业上（专业名可匹配时）。
+-- ★ 与 v_major_employment 同口径：已覆盖/已隔离的原始行不得出现在这里，
+--   否则同一招生专业会同时挂着「旧第三方转载值」和「新校方原件值」。
 DROP VIEW IF EXISTS v_program_employment;
 CREATE VIEW v_program_employment AS
 SELECT p.program_id, p.year, p.school_id, s.name AS school_name,
@@ -1989,7 +2011,9 @@ JOIN ref_major_employment e
   ON e.school_id = p.school_id
  AND e.major_id = p.major_id
  AND e.level_scope IN ('全体', '本科生', '专科生')
-WHERE p.year = (SELECT MAX(year) FROM core_program WHERE school_id = p.school_id);
+WHERE p.year = (SELECT MAX(year) FROM core_program WHERE school_id = p.school_id)
+  AND coalesce(e.note, '') NOT LIKE '%[QUARANTINED]%'
+  AND coalesce(e.note, '') NOT LIKE '%[SUPERSEDED]%';
 -- [[G10 END]]
 
 -- [[G23 START]] G-23 志愿填报引擎（普通类专业平行志愿 · 80 槽位）
@@ -2366,3 +2390,32 @@ SELECT seg.year,
   JOIN core_program p ON p.program_id = seg.program_id
   JOIN core_school  s ON s.school_id  = p.school_id;
 -- [[G23 END]]
+
+-- [[SCHOOLWEB START]] G-WEB 院校官网三入口（活库增量加列；无 DROP，幂等由采集脚本保证）
+ALTER TABLE core_school ADD COLUMN website TEXT;
+ALTER TABLE core_school ADD COLUMN admission_url TEXT;
+ALTER TABLE core_school ADD COLUMN career_url TEXT;
+ALTER TABLE core_school ADD COLUMN website_source TEXT;
+ALTER TABLE core_school ADD COLUMN website_verify TEXT DEFAULT 'unverified';
+ALTER TABLE core_school ADD COLUMN website_checked_at TEXT;
+-- [[SCHOOLWEB END]]
+
+-- [[DREP START]] D级社会评价标签（软科/校友会排名与口碑；非官方，禁止进入引擎）
+-- ★ 与官方指标物理分表；CHECK 约束把「官方化」和「参与排序/预测」从结构上堵死。
+CREATE TABLE IF NOT EXISTS ref_school_reputation (
+    label_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    school_id       TEXT NOT NULL REFERENCES core_school(school_id),
+    label_type      TEXT NOT NULL CHECK (label_type IN ('ranking','reputation','recognition')),
+    provider        TEXT NOT NULL,              -- 软科 / 校友会 / 口碑采集源
+    rank_no         INTEGER,
+    score           REAL,
+    year            INTEGER,
+    source_url      TEXT NOT NULL,
+    authority_level TEXT NOT NULL DEFAULT 'D' CHECK (authority_level = 'D'),
+    is_official     INTEGER NOT NULL DEFAULT 0 CHECK (is_official = 0),
+    use_in_engine   INTEGER NOT NULL DEFAULT 0 CHECK (use_in_engine = 0),
+    note            TEXT,
+    UNIQUE (school_id, label_type, provider, year)
+);
+CREATE INDEX IF NOT EXISTS idx_reputation_school ON ref_school_reputation(school_id, year);
+-- [[DREP END]]

@@ -69,12 +69,16 @@ PATTERNS = [
     #     宽口径抢走。两个正则的标签集合**互斥**，所以顺序不影响结果，
     #     但保持「宽在前」更符合阅读直觉。
     ("graduation_rate", re.compile(
-        r"(毕业去向落实率|毕业去向落实比例|去向落实率|毕业去向率)"
+        r"(初次去向落实率|毕业去向落实率|毕业去向落实比例|去向落实率|毕业去向率"
+        r"|初次毕业去向落实率)"
         r"[^\d%]{0,24}(\d{1,3}(?:\.\d+)?)\s*%"), "high"),
     ("employment_rate", re.compile(
         r"(初次就业率|总体就业率|就业率)"
         r"[^\d%]{0,24}(\d{1,3}(?:\.\d+)?)\s*%"), "high"),
-    ("further_study_rate", re.compile(r"(升学率|深造率|境内升学率|国内升学率|继续深造比例)[^\d%]{0,24}(\d{1,3}(?:\.\d+)?)\s*%"), "high"),
+    # ★ further_study_rate 字典定义是「境内升学，不含出国出境」，
+    #   「继续深造比例」是**境内+出国**的合计，口径不符，必须剔除
+    #   （湖州学院 2025 曾把合计 11.28 与境内 10.11 同时当升学率）。
+    ("further_study_rate", re.compile(r"(升学率|深造率|境内升学率|国内升学率)[^\d%]{0,24}(\d{1,3}(?:\.\d+)?)\s*%"), "high"),
     ("overseas_study_rate", re.compile(r"(出国[（(]境[）)]|出国出境|境外升学|出国留学|海外升学)[^。；，\d%]{0,12}(\d{1,3}(?:\.\d+)?)\s*%"), "medium"),
     ("region_zhejiang_share", re.compile(r"(省内就业|留浙就业|在浙就业|浙江省就业)[^\d%]{0,24}(\d{1,3}(?:\.\d+)?)\s*%"), "medium"),
     ("avg_monthly_salary", re.compile(r"(平均月收入|月均收入|平均月起薪|平均薪酬|月收入)[^\d]{0,24}(\d{3,6}(?:\.\d+)?)\s*元"), "high"),
@@ -157,11 +161,45 @@ def level_scope(flat: str, pos: int) -> str:
       只有附近没有学历词时，「总体」才真的指全体。
     """
     seg = flat[max(0, pos - 70):pos]
+    # ★「全校平均就业率为92.91%」里的「全校平均」是显式全口径标记，
+    #   优先级高于前面的学历词——否则会回溯到「普通本科毕业生」，
+    #   把全校值判成本科值（浙工大 2023）。
+    #   ★ 只认「全校/整体 + 平均/总体」，不能泛化到「我校」：
+    #     同句的「我校…男生就业率为93.41%」「我校…本科毕业生就业率为90.31%」
+    #     会被一并拉成全体，反而制造新错标。
+    if re.search(r"(?:全校|整体)\s*(?:平均|总体|整体)", seg[-16:]):
+        return "全体"
+    # ★「本专科毕业生」里的「专科毕业生」会被 SCOPE_PATTERNS 命中，
+    #   浙江传媒 2023「本专科毕业生总人数3385人…落实率95.51%」
+    #   于是被错标成专科生（真值只有 7 个专科生、100%）。
+    #   本专科 = 本科+专科合计，不是专科，按全体处理。
+    m_all = list(re.finditer(r"本专科(?:毕业生)?", seg))
+    if m_all and not any(pat.search(seg[m_all[-1].end():])
+                         for _n, pat in SCOPE_PATTERNS):
+        return "全体"
+    # ★ 先按人数枚举所有学历、再用泛化的「毕业生…落实率」总结时也是全体。
+    #   浙江传媒 2023「研究生200人，本科生3378人，专科生7人。毕业生
+    #   毕业去向落实率为95.65%」——最近的词是「专科生7人」，但那只是
+    #   枚举的一项，不是这个百分比的分母。
+    if (re.search(r"(?:研究生|硕士生|本科生|专科生)\d+人[，,、].{0,40}"
+                  r"(?:研究生|硕士生|本科生|专科生)\d+人", seg)
+            and re.search(r"毕业生(?:的)?(?:毕业去向)?$", seg)):
+        return "全体"
     # 「学校2024届毕业生毕业去向落实率为95.67%本科95.09%硕士…」
     # 是图鉴里先写全校总数、再列各学历层次；「学校/我校 + 届次 + 毕业生」
     # 比前面列举人数的「博士毕业生125人」更近、更直接地限定本指标。
-    if re.search(r"(?:学校|我校)\d{2,4}届毕业生", seg):
-        return "全体"
+    #
+    # ★ 但这个标记只限定**紧跟其后的那一个值**（2026-12-10 修）：
+    #   「学校2023届毕业生落实率为95.63%，本科毕业生落实率为95.24%，
+    #    毕业研究生…96.40%」——95.24 前面也有「学校…毕业生」字样，
+    #   若无条件早退，会把本科值也判成全体（浙工商、湖州师范都栽在这）。
+    #   判据：标记之后若还有更近的**学历词**，说明当前值已被该学历词接管。
+    m_whole = re.search(r"(?:学校|我校)\d{2,4}届毕业生", seg)
+    if m_whole:
+        tail_after = seg[m_whole.end():]
+        # 标记到数值之间若出现学历词，就不算全体
+        if not any(pat.search(tail_after) for _n, pat in SCOPE_PATTERNS):
+            return "全体"
     best, best_end = "全体", -1
     for name, pat in SCOPE_PATTERNS:
         for m in pat.finditer(seg):
@@ -194,6 +232,11 @@ def bad_context(code: str, snippet: str, pre: str = "", post: str = "",
     # ★ 宽窄两个口径共用同一套上下文过滤：它们都是「落实/就业比例」，
     #   「省内生源就业率」「较去年提高」这类噪声对两者同样有害。
     if code in ("employment_rate", "graduation_rate", "region_zhejiang_share"):
+        # ★「本专科毕业生」是本科+专科的合计，既不是「本科生」也不是
+        #   含研究生的「全体」。词表里没有这一档，宁可不采，
+        #   不能把它塞进「全体」再和真正的全校值争同一个唯一键。
+        if "本专科" in (pre + gap):
+            return True
         if "省内生源" in snippet or "省外生源" in snippet:
             return True
         # ★ 生源地/地区分组率不是全校指标（2026-12-10 补）：
@@ -208,8 +251,26 @@ def bad_context(code: str, snippet: str, pre: str = "", post: str = "",
     if code.endswith("_rate") or code.endswith("_share"):
         # 「均保持在98%以上」「近三届均在94.04%及以上」是区间/趋势描述，
         # 不是某一届的确定值；硬取 98/94.04 会把模糊下限写成事实。
-        if "以上" in (gap + post) and any(
-                w in pre or w in gap for w in ("均保持", "均在", "均达")):
+        # ★ 「及以上」是「以上」的变体，旧写法只认「以上」漏了它
+        #   （嘉兴南湖 2025「始终保持在6.47%及以上」被写成确值）。
+        _tail = gap + post
+        if ("以上" in _tail or "及以上" in _tail) and any(
+                w in pre or w in gap for w in
+                ("均保持", "均在", "均达", "始终保持", "持续增长", "稳中有升",
+                 "保持在")):
+            return True
+        # 「稳定在94%左右」「大约」「约为」是约数，不是确值。
+        # ★ 约数词可能在数值**前面**（在 gap 里）也可能在**后面**（在 post 里），
+        #   两边都要看；只看 _tail[:8] 会被 gap 占满而漏掉 post 里的「左右」。
+        if re.search(r"^(左右|多|余|上下)", post[:4]) or any(
+                w in (pre + gap) for w in ("左右", "大约", "约为", "稳定在",
+                                           "保持在", "维持在")):
+            return True
+        # 「普本升学率近10.00%」的「近」是约数（杭电信工 2024 曾写成确值）。
+        if re.search(r"近\s*$", pre[-3:]):
+            return True
+        # 「近三届…持续增长」这类趋势句本身不带确值，整句判为噪声。
+        if re.search(r"近[二三]届.{0,12}(持续增长|稳中有升|稳步提升)", snippet):
             return True
     if code in ("employment_rate", "graduation_rate"):
         if "较去年" in pre or "同期" in pre:
@@ -218,14 +279,52 @@ def bad_context(code: str, snippet: str, pre: str = "", post: str = "",
                 or "较高的学院" in snippet or "较高的专业" in snippet
                 or "最高的专业" in snippet):
             return True
+        # ★ 院系/专业明细表被压平（2026-12-10 补）：
+        #   嘉兴南湖 2025「表1-4…各院系/专业毕业去向落实率…测控技术与仪器100.00%…」
+        #   第一个 100.00 被当成全校落实率。判据：snippet 里出现表头式
+        #   「各院系」「各专业」「分专业」「分学院」+ 紧邻多个百分数。
+        if re.search(r"(各院系|各专业|分专业|分学院|按专业|按学院)", snippet) and \
+                len(re.findall(r"\d+(?:\.\d+)?%", snippet)) >= 3:
+            return True
+        # ★ 极值表述「落实率最高，达95.91%」是**某个单位**的最高值，不是全校。
+        #   宁波诺丁汉 2024 曾把商学院的 95.91 当成全校落实率。
+        #   「最高」在标签与数值之间（gap 里），不在 pre 里，必须连 gap 一起查。
+        if re.search(r"(最高|最低)", (pre + gap)[-14:]):
+            return True
+        # ★ 「硕博初次就业率」是研究生层次合计，不是全体
+        #   （温州肯恩 2024 曾把 82.05 标成 level_scope=全体）。
+        if re.search(r"硕博", pre[-20:]):
+            return True
+        # ★ 「XX学院/XX系的毕业生落实率为96.78%」是学院级，不是全校
+        #   （越秀 2025「专科毕业生中，应用外语学院的毕业去向落实率为96.78%」）。
+        #   ★ 不能拦「学校/我校/全校」——校名本身常以「学院」结尾。
+        if re.search(r"(学院|系|学部|中心)的?[^，。；]{0,10}$", pre[-22:]) \
+                and not re.search(r"(学校|我校|全校|学院)\s*\d{2,4}\s*届", pre[-26:]):
+            return True
     if code == "further_study_rate":
         # 「特色班成电班升学率高达46.88%」是特色班口径，不是全校/全本科。
         # ★ 只看标签**前面**：后一句提到别的班不该毒化前一句的正当值。
         if ("特色班" in pre or "班升学率" in pre or "班深造率" in pre
                 or re.search(r"班$", pre.strip())):
             return True
+    if code == "region_zhejiang_share":
+        # ★ 「浙江省内就业的1326人中有1066人在杭州市就业，占浙江省内就业
+        #   人数的80.39%」——分母是**省内就业者**，不是全部就业者。
+        #   浙江传媒学院 2023 的 80.39 曾被写成「全体留浙占比」，
+        #   与同报告真正的 53.62（本科）混成两个口径。
+        #   注意不能拦「占直接就业人数的53.62%」——那是正确分母。
+        if "省内就业人数" in gap or "省内就业者" in gap or "省内就业的" in gap:
+            return True
     if code == "avg_monthly_salary":
         if "以上" in snippet or "以下" in snippet or "占比" in snippet or "区间" in snippet:
+            return True
+    if code == "region_zhejiang_share":
+        # ★ 省内就业的**子集**不是留浙占比（2026-12-10 补）：
+        #   嘉兴南湖 2025「学校2025届省内就业的毕业生中，有61.86%的毕业生
+        #   服务浙江"415X"产业集群」——分母是「省内就业者」，不是全部就业者。
+        #   与「省内就业城市」「省内就业总数」同类，都是分项。
+        if "产业集群" in gap or "产业集群" in post[:20] or \
+                re.search(r"(制造业|服务业|行业|产业|重点领域)", gap):
             return True
     if code == "overseas_study_rate":
         if "拟出国" in snippet or "待就业" in snippet or "应征入伍" in snippet:
@@ -233,6 +332,24 @@ def bad_context(code: str, snippet: str, pre: str = "", post: str = "",
         if "升学" not in snippet and "留学" not in snippet:
             return True
         if "升学率" in pre:
+            return True
+        # ★★ 分母陷阱（2026-12-10 补）：出国率的分母必须是**毕业生总数**。
+        #   凡是「占出国（境）留学人数」「占所有出国出境毕业生总数」
+        #   「占本科出国出境毕业生数」「占…留学人数」——分母是**出国人数**，
+        #   这类百分比是「留学去向结构」，不是出国率。
+        #   实测受害：浙传 2024（47.57/17.48/34.95 是录取院校分档）、
+        #             浙工大 2023（46.86/53.14 是性别比、40.43 是 QS 前 50 占比）。
+        if re.search(r"占.{0,12}(留学人数|出国.{0,6}人数|出国出境毕业生|留学毕业生|出境人数)",
+                     snippet):
+            return True
+        # 性别比不是出国率
+        if re.search(r"(男生|女生).{0,10}(占|为)", pre[-25:]):
+            return True
+        # ★ 「本科毕业生有286人出国深造（7.08%）」里的 7.08 是**本科**分母，
+        #   不是全校。pre 里出现学历词且未限定为全校时，按分项丢弃。
+        #   浙江工商 2023 曾把本科出国率 7.08 写成全体。
+        if re.search(r"(本科|专科|硕士|博士|研究生)(毕业生)?(有|中)", pre[-30:]) \
+                and not re.search(r"(?:学校|我校)\d{2,4}届毕业生", pre[-40:]):
             return True
     # ★★ 比例型指标：值后面**紧跟另一个百分数**，说明这是被压平的表行，
     #   标签是**列名**而不是这一格的说明——此时取第一个数当「整体指标」
@@ -254,6 +371,49 @@ def bad_context(code: str, snippet: str, pre: str = "", post: str = "",
     #     （那是 5 个字，不该拦）。
     if code.endswith("_rate") or code.endswith("_share"):
         if _PCT_RUN_RE.match(post):
+            return True
+
+    # ★★ 分项列举守卫（2026-12-10 补，两版）：
+    #   句子结构是「总体 95.63%，本科毕业生 95.24%，毕业研究生 96.40%」时，
+    #   `level_scope()` 用「前 70 字内最后一个学历词」判定，抽 95.24 时
+    #   回溯到的是**前一句**的学历词或「总体」——结果把本科值标成全体。
+    #   实测受害：浙江工商 2023（95.24/96.40 标成全体）、
+    #             杭电 2024（94.09 标成全体）、中国计量 2023（72.30/62.41 标成全体）。
+    if code.endswith("_rate") or code.endswith("_share"):
+        # ★ 先判「这是不是明确的全校值」——是就放行，不要被下面的并列守卫误杀。
+        #   浙江工商 2023「学校2023届毕业生毕业去向落实率为95.63%，本科毕业生…95.24%，
+        #   毕业研究生…96.40%」里，95.63 是**真正的全校值**，
+        #   同句出现学历分项是正常写法，不能因此把整体值一起丢掉。
+        # ★ 「学校…届毕业生」标记只限定紧跟其后的第一个值：
+        #   若标记之后、数值之前还出现学历词，当前值是分项不是整体。
+        _m_whole = re.search(r"(?:学校|我校|全校|学院)\s*\d{2,4}\s*届\s*毕业生", pre[-30:])
+        _whole_tail_ok = True
+        if _m_whole:
+            _tail = pre[-30:][_m_whole.end():]
+            _whole_tail_ok = not any(_p.search(_tail) for _n, _p in SCOPE_PATTERNS)
+        _whole = bool(
+            (_m_whole and _whole_tail_ok)
+            or re.search(r"(?:学校|我校|全校)(?:的)?(?:总体|整体)", pre[-16:])
+            or re.search(r"总体(?:毕业去向|就业|落实)", pre[-12:])
+            # ★「全校平均就业率为92.91%」——浙工大 2023 的全校值就靠这个标记
+            #   区分于同句的博士/硕士/本科分项。
+            or re.search(r"(?:全校|学校|我校|整体)(?:平均|总体|整体)", pre[-14:])
+        )
+        if _whole:
+            return False
+
+        # 版本 1（近距）：本值后 14 字内出现「学历词 + 百分数」。
+        _after = post[:14]
+        for _name, _pat in SCOPE_PATTERNS:
+            if _pat.search(_after) and re.search(r"\d+(?:\.\d+)?%", _after):
+                return True
+        # 版本 2（同句并列）：本值前后 30 字内，出现 ≥2 组「学历词…百分数」。
+        #   覆盖「…95.63%，本科毕业生毕业去向落实率为95.24%，
+        #         毕业研究生…96.40%」这种学历词离数值较远的写法。
+        _win = pre[-30:] + "@@VAL@@" + post[:30]
+        _pairs = sum(1 for _n, _p in SCOPE_PATTERNS if _p.search(_win))
+        _pcts = len(re.findall(r"\d+(?:\.\d+)?%", _win))
+        if _pairs >= 2 and _pcts >= 2:
             return True
     return False
 
@@ -321,6 +481,21 @@ def extract_candidates(text: str, rec: dict, year: int | None,
             if bad_context(code, snippet, pre,
                            flat[m.end(2):m.end(2) + 24], _gap):
                 continue
+            # ★ 届次错配（2026-12-10 补）：正文可能引用**往届**数据做对比。
+            #   温医大 2023 报告里「学校2022届毕业生升学率为51.94%」被当成本届。
+            #   判据：snippet 里明确写了「20XX届」，且与报告的 grad_year 不同 → 丢弃。
+            _mentioned = {int(y) for y in re.findall(r"(20\d{2})届", snippet)}
+            if _mentioned and year and year not in _mentioned:
+                continue
+            # ★ 薪酬的「引用窗口」更长：浙江传媒 2023 在讲完本届后引用
+            #   「2022届和2020届…调查报告显示…月收入7254.97元」，
+            #   那一句离数值 120 多字，±60 的 snippet 够不到。
+            #   薪资出现别的届次而没有本届 → 是往届调查，不挂本届。
+            if code == "avg_monthly_salary":
+                wide = flat[max(0, m.start() - 180):m.end() + 60]
+                wm = {int(y) for y in re.findall(r"(20\d{2})届", wide)}
+                if wm and year and year not in wm:
+                    continue
             candidates.append({
                 "school": rec["school"], "grad_year": year,
                 "metric_code": code, "value": value,
@@ -364,6 +539,17 @@ def rebuild_from_files(rows: list[dict]) -> tuple[list[dict], list[dict]]:
                    if r["school"] == school and grad_year(r["title"], r.get("date")) == year]
         pdf_url = None
         chosen = None
+        # ★ 先按「学校+届次」从**已有 status 台账**里取 pdf_url（2026-12-10 修）。
+        #   `--reextract-only` 原先只从 index 反查 md5，而后续几轮采集到的报告
+        #   （G-19 官方页扩面那批）根本不在旧 index 里，导致 pdf_url=None，
+        #   候选落库后 source_url 为空 → 巡检「Y 就业指标来源缺失」报 27 条。
+        prev = [r for r in prev_statuses
+                if r.get("school") == school and r.get("grad_year") == year
+                and r.get("pdf_url")]
+        if len(prev) == 1:
+            pdf_url = prev[0]["pdf_url"]
+            chosen = next((r for r in rows
+                           if r.get("url") == prev[0].get("index_url")), None)
         for r in matches:
             try:
                 links = pdf_links_from_article(r)
@@ -376,7 +562,7 @@ def rebuild_from_files(rows: list[dict]) -> tuple[list[dict], list[dict]]:
                 break
         if chosen is None and matches and matches[0].get("url"):
             chosen = matches[0]
-        if chosen is None:
+        if chosen is None and pdf_url is None:
             continue
         if pdf_url is None:
             try:
@@ -386,14 +572,17 @@ def rebuild_from_files(rows: list[dict]) -> tuple[list[dict], list[dict]]:
                 pdf_url = None
         text = txt.read_text(encoding="utf-8")
         st = {
-            "school": school, "title": chosen["title"], "index_url": chosen["url"],
-            "date": chosen.get("date"), "grad_year": year,
+            "school": school,
+            "title": (chosen or {}).get("title") or f"{school}{year}届就业质量报告",
+            "index_url": (chosen or {}).get("url"),
+            "date": (chosen or {}).get("date"), "grad_year": year,
             "status": "ok", "pdf_url": pdf_url,
             "pdf_path": str(OUTDIR / f"{txt.stem}.pdf"),
             "txt_path": str(txt), "text_chars": len(text),
         }
         statuses.append(st)
-        extract_candidates(text, chosen, year, pdf_url, chosen["title"], candidates)
+        extract_candidates(text, chosen or {"title": st["title"], "url": st["index_url"]},
+                           year, pdf_url, st["title"], candidates)
     return statuses, candidates
 
 
@@ -468,7 +657,12 @@ def main() -> int:
                 statuses.append(st)
                 continue
             text = tp.read_text(encoding="utf-8")
-            pdf_url = st.get("pdf_url")
+            # ★ G-19 官方页扩面那批报告只记 attachment_url（pdf/image/page），
+            #   没有 pdf_url —— 旧写法直接取 pdf_url 得到 None，
+            #   候选落库后 source_url 为空，巡检「Y 就业指标来源缺失」报 27 条。
+            #   优先级：pdf_url → attachment_url → official_url。
+            pdf_url = (st.get("pdf_url") or st.get("attachment_url")
+                       or st.get("official_url"))
             statuses.append(st)
         elif args.missing_only:
             # ★ 已成功的条目沿用缓存 TXT：既避免重复下载，也避免换 PDF 解析库

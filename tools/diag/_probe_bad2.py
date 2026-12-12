@@ -10,7 +10,7 @@ from pypdf import PdfReader
 ROOT = Path(__file__).resolve().parent.parent
 year = sys.argv[1] if len(sys.argv) > 1 else "2025"
 
-r = PdfReader(str(ROOT / "raw" / "plan" / f"rec{year}_new.pdf"))
+r = PdfReader(str(ROOT / "data" / "raw" / "plan" / f"rec{year}_new.pdf"))
 cnt = Counter()
 show = 0
 for i in range(len(r.pages)):

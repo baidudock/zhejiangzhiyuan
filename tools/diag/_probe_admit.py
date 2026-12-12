@@ -9,7 +9,7 @@ from etl.sources import read_admit_detail_pdf  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 year = sys.argv[1] if len(sys.argv) > 1 else "2025"
-rows, stats = read_admit_detail_pdf(ROOT / "raw" / "plan" / f"rec{year}_new.pdf", int(year))
+rows, stats = read_admit_detail_pdf(ROOT / "data" / "raw" / "plan" / f"rec{year}_new.pdf", int(year))
 print("stats", stats)
 print("batch", Counter(r["batch"] for r in rows))
 print("schools", len({r["school_code"] for r in rows}))

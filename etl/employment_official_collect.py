@@ -57,9 +57,51 @@ def safe_name(s: str) -> str:
 
 
 def official(url: str) -> bool:
-    """接受 edu.cn 官方域；jysd.com 需单独验证（见 verify_jysd）。"""
+    """接受 edu.cn 官方域；jysd.com 需单独验证（见 verify_jysd）；
+    高校自建的非 edu.cn 域需 verify_via 自证（见 verify_school_alt）。"""
     host = (urlparse(url).hostname or "").lower()
     return host.endswith("edu.cn")
+
+
+# 高校自建但**不挂 edu.cn** 的域名（民办/职业院校常见）。
+# 台账条目 AUTH-SCHOOL-ALT-001 已确立这一类，此处只放行「已知校方自有域」，
+# 不做后缀通配 —— `.cn` 是公共后缀，通配等于放行全中国。
+SCHOOL_ALT_HOSTS = {
+    "wzvtc.cn",       # 温州职业技术大学（原温州职业技术学院）；www/jy 均此域
+    "zjyxxy.com.cn",  # 浙江宇翔职业技术学院
+    "guangshaxy.com",  # 浙江广厦建设职业技术大学
+}
+
+
+def is_school_alt(host: str) -> bool:
+    h = (host or "").lower()
+    return any(h == d or h.endswith("." + d) for d in SCHOOL_ALT_HOSTS)
+
+
+def verify_school_alt(entry: dict) -> str | None:
+    """核验「非 edu.cn 的校方自有域」。
+
+    与 verify_jysd 同一套纪律：必须有 `verify_via`（该校 edu.cn 官网页面，
+    或校方主站自证页）真实出现该主机名。光看域名像不像不算。
+    """
+    url = entry.get("url", "")
+    host = (urlparse(url).hostname or "").lower()
+    if not is_school_alt(host):
+        return None
+    via = entry.get("verify_via", "")
+    if not via:
+        print("   × 非 edu.cn 域缺 verify_via，拒绝接入", flush=True)
+        return None
+    try:
+        html = decode(get(via, timeout=45), via)
+    except Exception as e:
+        print(f"   × 校方域核验失败 {type(e).__name__}", flush=True)
+        return None
+    if host not in html:
+        print(f"   × {via} 未指向 {host}，拒绝接入", flush=True)
+        return None
+    print(f"   ✓ {via} 已指向 {host}（校方自有域）", flush=True)
+    return host
 
 
 def verify_jysd(entry: dict) -> str | None:
@@ -333,6 +375,8 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--school", default="", help="只跑指定学校（逗号分隔）")
     ap.add_argument("--dry-run", action="store_true")
+    ap.add_argument("--replace-huaue", action="store_true",
+                    help="显式授权：重采当前由 huaue 托管的 ok 报告（保留原溯源痕迹）")
     args = ap.parse_args()
     if not MANIFEST.exists():
         print("缺少 official_urls.json", file=sys.stderr)
@@ -344,11 +388,27 @@ def main() -> int:
                if (not only or m["school"] in only)
                and (official(m.get("url", ""))
                     or (urlparse(m.get("url", "")).hostname or "").lower()
-                    .endswith(".jysd.com"))]
-    # 只处理仍处于 no_pdf_link 的条目，避免覆盖已 ok 的
-    pending = [m for m in pending
-               if (pick_status(m, statuses) or {}).get("status")
-               == "no_pdf_link"]
+                    .endswith(".jysd.com")
+                    or is_school_alt(
+                        (urlparse(m.get("url", "")).hostname or "").lower()))]
+    # 默认只处理 no_pdf_link，避免覆盖已 ok 的报告。
+    # ★ --replace-huaue 是**显式授权**：允许把「ok 但 PDF 托管在 huaue」的报告
+    #   换回校方原件。已带 official_url/attachment_url 的一律不再动（幂等）。
+    def eligible(m: dict) -> bool:
+        st = pick_status(m, statuses) or {}
+        if st.get("official_url") or st.get("attachment_url"):
+            return False
+        if st.get("status") == "no_pdf_link":
+            return True
+        if not args.replace_huaue:
+            return False
+        if st.get("status") == "ok":
+            return "huaue" in (st.get("pdf_url") or "").lower()
+        # 官方附件曾因**域名迁移/临时故障**失败（如 zjweu.edu.cn → zuwe.edu.cn），
+        # 显式授权后允许按新 URL 重采；旧错误留痕，不抹掉。
+        return st.get("status") == "pdf_error"
+
+    pending = [m for m in pending if eligible(m)]
     if not pending:
         print("没有待补的官方页")
         return 0
@@ -370,12 +430,12 @@ def main() -> int:
         if st is None:
             continue
         print(f"== {st['title']} → {url[:90]}", flush=True)
-        # ★ jysd.com 必须先过「校方官网指向」核验，否则不收
+        # ★ jysd.com / 校方自有非 edu.cn 域必须先过「校方指向」核验，否则不收
         extra_host = ""
         if not official(url):
-            extra_host = verify_jysd(m)
+            extra_host = verify_jysd(m) or verify_school_alt(m)
             if not extra_host:
-                st["official_probe"] = "jysd 子域未通过校方官网核验，拒收"
+                st["official_probe"] = "非 edu.cn 域未通过校方核验，拒收"
                 continue
         # 检索结果有时**直接给出 PDF**（如嘉兴南湖 2025），
         # 这时没有「文章页」可扫，URL 本身就是附件。
@@ -458,6 +518,24 @@ def main() -> int:
         stem = f"{safe_name(key[0])}_{key[1]}_{hashlib.md5(att.encode()).hexdigest()[:8]}"
         tp = OUTDIR / f"{stem}.txt"
         tp.write_text(text, encoding="utf-8")
+        # ★ 换源不等于抹除历史：旧 PDF 的 URL/路径/字数留痕，随时可回滚。
+        if "huaue" in (st.get("pdf_url") or "").lower():
+            st["replaced_from_huaue"] = {
+                "pdf_url": st.get("pdf_url"),
+                "pdf_path": st.get("pdf_path"),
+                "txt_path": st.get("txt_path"),
+                "text_chars": st.get("text_chars"),
+            }
+        if st.get("status") == "pdf_error":
+            st["previous_pdf_error"] = {
+                "pdf_url": st.get("pdf_url"), "error": st.get("error")}
+        # ★ pdf_url 必须同步到新附件：下游 major_employment_extract.py 只读
+        #   status.pdf_url 决定 source_url/source_type。不同步的话，报告本体
+        #   已经换成校方原件，抽出来的指标却仍挂 huaue 并被判成 media_quote。
+        if kind.startswith("pdf"):
+            st["pdf_url"] = att
+        else:
+            st.pop("pdf_url", None)
         st.update({"status": "ok", "txt_path": str(tp), "text_chars": nchar,
                    "official_url": url, "attachment_url": att,
                    "attachment_kind": kind, "source_type": "official_school"})

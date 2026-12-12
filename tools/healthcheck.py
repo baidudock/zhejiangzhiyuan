@@ -59,6 +59,18 @@ CHECKS: list[tuple[str, str, str]] = [
          WHERE p.enroll_level='专科' AND v.min_score>660""",
      "专科投档分不可能到这个量级（曾出现 584 的错位）"),
 
+    ("AX core_major 聚合缓存滞后",
+     """SELECT COUNT(*) FROM core_major m
+         LEFT JOIN (SELECT major_id, COUNT(*) c, MIN(year) fy, MAX(year) ly
+                      FROM core_program GROUP BY major_id) a ON a.major_id=m.major_id
+        WHERE COALESCE(m.program_count,0) <> COALESCE(a.c,0)
+           OR (a.major_id IS NOT NULL AND (m.first_year<>a.fy OR m.last_year<>a.ly))""",
+     "core_major 的 program_count/first_year/last_year 是 core_program 的聚合缓存。"
+     "任何增删 core_program 行的脚本（军校/公安/特种计划、院校改名合并）"
+     "必须在提交前调用 etl/core_major_agg.py: refresh()。"
+     "★ 曾实测 803/1557 个 major_id 滞后（全为缓存<真值），下游会把旧数当事实。"
+     "目录新增专业的 first_year=last_year=2026 是目录年份出处，不参与年份比对。"),
+
     ("G 平均分与投档分差 > 150",
      "SELECT COUNT(*) FROM v_program_risk WHERE spread > 150",
      "1:1 投档下极罕见；超出说明有字段串位"),
@@ -665,15 +677,20 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
                OR (d.valid_max IS NOT NULL AND m.value_num > d.valid_max))
         + (SELECT COUNT(*) FROM ref_major_employment m
              JOIN ref_employment_indicator d ON d.metric_code=m.metric_code
-            WHERE (d.valid_min IS NOT NULL AND m.value_num < d.valid_min)
-               OR (d.valid_max IS NOT NULL AND m.value_num > d.valid_max))""",
+            WHERE ((d.valid_min IS NOT NULL AND m.value_num < d.valid_min)
+                OR (d.valid_max IS NOT NULL AND m.value_num > d.valid_max))
+              AND coalesce(m.note,'') NOT LIKE '%[QUARANTINED]%'
+              AND coalesce(m.note,'') NOT LIKE '%[SUPERSEDED]%')""",
      "★ 对准**失效姿势**：值落在合理区间之外。"
      "区间不是用来判定「学校差」的，是**抽错列的探测器**："
      "落实率<50 几乎都来自「毕业去向分布」表——六个分项合计 100%，"
      "抽取器取了最后一个百分比（往往是待就业占比），方向完全反了"
      "（实测 95 条，最低 1.27%）。校级就业率<50 则来自把「灵活就业率」"
      "/「高质量就业率」/「待就业率」当成就业率（实测 6 条）。"
-     "这些错误不会被抽取器报错，只会在值域边界露馅。"),
+     "这些错误不会被抽取器报错，只会在值域边界露馅。"
+     "★ 与 v_major_employment / AV09 同口径：只测**存活行**。"
+     "已隔离（[QUARANTINED]）与已覆盖（[SUPERSEDED]）的行是「已识别并"
+     "处置过的坏值」，行数仍在 stats 里可查，不该让每次巡检都报同一条。"),
 
     ("BB55 就业率与毕业去向落实率口径串台",
      """SELECT COUNT(*) FROM ref_employment_metric
@@ -1384,8 +1401,13 @@ MAJOR_EMPLOYMENT_CHECKS: list[tuple[str, str, str]] = [
     ("AV06 专业级人数与比率不自洽",
      """SELECT COUNT(*) FROM ref_major_employment
          WHERE grad_count IS NOT NULL AND employed_count IS NOT NULL
-           AND (employed_count > grad_count OR grad_count <= 0 OR employed_count < 0)""",
-     "落实人数不可能超过毕业人数；出现即说明「就业人数/毕业人数」两列被写反了"),
+           AND (employed_count > grad_count OR grad_count <= 0 OR employed_count < 0)
+           AND coalesce(note,'') NOT LIKE '%[QUARANTINED]%'
+           AND coalesce(note,'') NOT LIKE '%[SUPERSEDED]%'""",
+     "落实人数不可能超过毕业人数；出现即说明「就业人数/毕业人数」两列被写反了。"
+     "★ 只测存活行：杭州职业技术学院 2023 有 19 行把「就业人数」写进了"
+     "毕业人数列（164/165 这种差 1 的形态），已隔离留痕；"
+     "隔离行仍留在表里可查，不该让每次巡检重复报同一条。"),
 
     ("AV07 专业去向表 major_id 悬空",
      """SELECT COUNT(*) FROM ref_major_target
@@ -1405,8 +1427,11 @@ MAJOR_EMPLOYMENT_CHECKS: list[tuple[str, str, str]] = [
           SELECT school_id, major_name, metric_code, level_scope, grad_year,
                  value_num, COUNT(*) c
           FROM ref_major_employment
+          WHERE coalesce(note,'') NOT LIKE '%[QUARANTINED]%'
+            AND coalesce(note,'') NOT LIKE '%[SUPERSEDED]%'
           GROUP BY 1,2,3,4,5,6 HAVING c > 1)""",
-     "同一「学校×专业×指标×层次×年份×数值」只应出现一次，重复说明导入未去重"),
+     "展示口径内同一「学校×专业×指标×层次×年份×数值」只应出现一次；"
+     "已隔离/已覆盖行是留痕存档，不计入活跃重复"),
 ]
 
 PLAN_CHECKS: list[tuple[str, str, str]] = [

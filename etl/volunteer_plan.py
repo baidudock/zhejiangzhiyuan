@@ -31,6 +31,7 @@
 from __future__ import annotations
 
 import json
+import os
 import math
 import sqlite3
 from dataclasses import dataclass, field
@@ -40,11 +41,13 @@ from typing import Sequence
 try:
     from .volunteer_engine import Forecast, admit_prob, tier_of
     from .volunteer_pool import (Candidate, PoolResult, Profile, _combo_index_of_mask,
-                                 _physical_profile_id, _to_float, attach_forecasts, build_pool)
+                                 _physical_profile_id, _to_float, attach_forecasts, build_pool,
+                                 school_matches)
 except ImportError:
     from volunteer_engine import Forecast, admit_prob, tier_of
     from volunteer_pool import (Candidate, PoolResult, Profile, _combo_index_of_mask,
-                                _physical_profile_id, _to_float, attach_forecasts, build_pool)
+                                _physical_profile_id, _to_float, attach_forecasts, build_pool,
+                                school_matches)
 
 # 默认档位配额（合计 80）
 DEFAULT_QUOTA = {"冲": 16, "稳": 32, "保": 32}
@@ -67,6 +70,119 @@ CHASE_FLOOR = 12.0
 # 注意 SMALL_PLAN 不算硬风险：计划 2 人不会导致退档，只会让投档线波动，
 # 但它仍不该出现在第 80 位 —— 所以另外做「末位零风险」偏好。
 HARD_RISK = {"PHYSICAL_LIMIT", "SINGLE_SUBJECT_MARGIN", "CHARTER_MISSING"}
+
+# 偏好替换允许的概率让步（百分点）。偏好只能在「把握度相差不超过 3 个点」
+# 的范围内换专业 —— 这是偏好唯一被允许付出的代价。
+# 为什么不用「位次窗口」：实测 1% 位次窗口会因为 _spread_by_rank 的等距抽样
+# 被放大成 38 个槽位变动、概率最大下降 16.3 个百分点，只换来 1 个偏好槽位。
+# 顺序扰动在等距抽样里会连锁，代价完全失控；定点替换的代价则是可计算的。
+PREF_PROB_DELTA = 0.03
+
+
+def _pref_score(profile: Profile, c: Candidate) -> int:
+    """偏好命中分：院校命中 +1，专业命中 +1，两者都中记 2。"""
+    s = 0
+    if profile.prefer_schools and school_matches(c.school_name, profile.prefer_schools):
+        s += 1
+    if profile.prefer_majors and any(
+            p and p in (c.enroll_name or "") for p in profile.prefer_majors):
+        s += 1
+    return s
+
+
+def _prob_of_cand(profile: Profile, c: Candidate) -> float | None:
+    f = _to_forecast(c)
+    if f is None or not profile.rank_c:
+        return None
+    return _prob_of(profile.rank_c, f)
+
+
+def _apply_preference(chosen: dict[str, list[Candidate]],
+                      groups: dict[str, list[Candidate]],
+                      profile: Profile,
+                      quota: dict[str, int]) -> dict[str, int]:
+    """把同档内未选中的「偏好单元」换进已选槽位，代价上限 PREF_PROB_DELTA。
+
+    规则（每一条都是为了不让偏好偷偷削弱保底）：
+      1. **只在同档内换**。保档的偏好单元只能顶掉保档的槽位，
+         绝不会用冲档去换 —— 档位由 tier_of 决定，偏好无权改变。
+      2. **只能换成把握度更高的**（`prob_new >= prob_old` 优先），
+         实在没有才接受最多低 PREF_PROB_DELTA 的；低于这个就放弃，
+         宁可不满足偏好，也不拿安全性做交换。
+      3. **尊重院校分散上限**，替换后单校槽位数不得超标。
+      4. **一对一替换**：槽位总数恒定，不会因为偏好出现缺口或超员。
+      5. 无偏好时**一次都不进循环**，输出与改动前完全一致。
+
+    返回统计，供方案概要展示「偏好满足情况」——让家长知道偏好生效了多少，
+    而不是像以前那样静默无效。
+    """
+    stat = {"swapped": 0, "requested": 0, "hit": 0}
+    if not (profile.prefer_schools or profile.prefer_majors):
+        return stat
+
+    picked_ids = {c.program_id for t in chosen for c in chosen[t]}
+    school_cnt: dict[str, int] = {}
+    for t in chosen:
+        for c in chosen[t]:
+            school_cnt[c.school_id] = school_cnt.get(c.school_id, 0) + 1
+
+    for t in ("保", "稳", "冲"):
+        slots_t = chosen.get(t) or []
+        if not slots_t:
+            continue
+        q = quota.get(t, len(slots_t))
+        n_school = len({c.school_id for c in groups.get(t, [])}) or 1
+        cap = min(max(MAX_PER_SCHOOL.get(t, 99), -(-q // n_school)), 10)
+
+        # 候选替换源：同档、未选中、偏好命中，按把握度降序（同分按位次/id 定序）
+        spare = [c for c in groups.get(t, [])
+                 if c.program_id not in picked_ids
+                 and _pref_score(profile, c) > 0
+                 and (p := _prob_of_cand(profile, c)) is not None]
+        spare.sort(key=lambda c: (-_pref_score(profile, c),
+                                  -(_prob_of_cand(profile, c) or 0.0),
+                                  _rank_key(c)))
+
+        # 被替换对象：本档中**未命中偏好**的槽位，从把握度最低的换起
+        victims = [c for c in slots_t if _pref_score(profile, c) == 0]
+        victims.sort(key=lambda c: ((_prob_of_cand(profile, c) or 0.0), _rank_key(c)))
+
+        if os.environ.get("PREF_DEBUG"):
+            print(f"    [pref] t={t} cap={cap} q={q} spare={len(spare)} "
+                  f"victims={len(victims)}")
+        if not spare or not victims:
+            continue
+
+        vi = 0
+        for new in spare:
+            if vi >= len(victims):
+                break
+            p_new = _prob_of_cand(profile, new) or 0.0
+            p_old = _prob_of_cand(profile, victims[vi]) or 0.0
+            # victims 按把握度**升序**（最不稳的在前），spare 按把握度**降序**。
+            # 一旦最不稳的那个都换不动，后面的槽位只会更稳，更不可能换 —— 收工。
+            if p_new + 1e-9 < p_old - PREF_PROB_DELTA:
+                break
+            # 院校分散已满：换**下一个候选**，不要消耗槽位。
+            # ★ 这里曾经写成「消耗槽位继续找」，结果某校达上限时
+            #   一次就把 31 个可换槽位全耗光、直接退出循环，
+            #   表现为稳档/冲档一个都没换（实测 27 次替换全挤在保档）。
+            if school_cnt.get(new.school_id, 0) >= cap:
+                continue
+            old = victims[vi]
+            idx = slots_t.index(old)
+            slots_t[idx] = new
+            school_cnt[old.school_id] = school_cnt.get(old.school_id, 0) - 1
+            school_cnt[new.school_id] = school_cnt.get(new.school_id, 0) + 1
+            picked_ids.discard(old.program_id)
+            picked_ids.add(new.program_id)
+            stat["swapped"] += 1
+            vi += 1
+
+    stat["requested"] = 1 if (profile.prefer_schools or profile.prefer_majors) else 0
+    stat["hit"] = sum(1 for t in chosen for c in chosen[t]
+                      if _pref_score(profile, c) > 0)
+    return stat
 
 
 @dataclass
@@ -138,7 +254,13 @@ def _to_forecast(c: Candidate) -> Forecast | None:
 
 
 def _prob_of(rank_c: float, f: Forecast) -> float:
-    """考生录取概率：用预测点与带宽做分段判定。
+    """考生相对把握度：用预测点与带宽做分段判定。
+
+    这里返回的数会落进 vol_plan_slot.admit_prob，导出表与网页都直接显示它。
+    **它不是录取概率**（踩坑 #81）：录取是 1:1 投档的阈值判定，位次够就录，
+    不是随机抽签；sigmoid 的展宽只是「线会漂多少」的不确定度表达。
+    实测（11 个 2026 方案 / 871 个可比槽位）：冲 24.3%→真实 18.5%，
+    稳 54.8%→58.7%，保 81.1%→99.1%。所以对外一律叫「相对把握度」。
 
     为什么不用 `admit_prob`：它依赖逐年 adj_ranks 做 sigmoid 加权平均，
     而候选池只带最终三元组。这里改用等价的「位置法」——
@@ -432,6 +554,12 @@ def build_plan(con: sqlite3.Connection, profile: Profile,
         taken.update(c.program_id for c in extra)
         short = slots - sum(len(v) for v in chosen.values())
 
+    # ★ 偏好定点替换（2026-12-10）：挑完之后再换，而不是挑之前调序。
+    #   理由见 PREF_PROB_DELTA 的注释：在挑之前动顺序会被 _spread_by_rank
+    #   的等距抽样放大，代价失控。这里只在**已选中的槽位**和**同档未选中的
+    #   偏好单元**之间做一对一替换，槽位数、档位归属、配额全都不变。
+    pref_stat = _apply_preference(chosen, groups, profile, quota)
+
     # 拼接 + 生成 Slot
     # 关键：整表必须按**预测位次升序**排列（越难越靠前），不能按档位顺序拼。
     # 因为冲/稳两档的档内排序被我反转成「最接近考生的在前」，那是为了挑人；
@@ -518,6 +646,11 @@ def build_plan(con: sqlite3.Connection, profile: Profile,
         "short_reason": _short_reason(groups, profile, short),
         "quota": quota,
         "max_per_school": max_per_school,
+        # 偏好满足情况：让家长看得到「填的意向到底生效了多少」，
+        # 而不是像 2026-12-10 之前那样静默无效、也无从察觉。
+        "pref_hit": pref_stat["hit"],
+        "pref_swapped": pref_stat["swapped"],
+        "pref_delta_cap": PREF_PROB_DELTA,
     }
     return plan
 

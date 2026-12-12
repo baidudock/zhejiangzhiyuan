@@ -169,7 +169,11 @@ def main() -> int:
                         (year, sid, m["enroll_name"], "全省", gender, cnt))
                     n_quota += 1
 
+        # 本脚本会 INSERT core_program，须同步刷新 core_major 聚合缓存后再提交。
+        from core_major_agg import refresh as refresh_core_major
+        changed = refresh_core_major(con)
         con.commit()
+        print(f"core_major 聚合缓存同步刷新 {changed} 行")
         print(f"写入招生单元 {n_prog}、分市配额 {n_quota}、选考关联 {n_subject}")
         print("命中专门范围的浙江警察学院单元：", con.execute(
             """SELECT COUNT(*) FROM v_special_gate_scope WHERE school_name='浙江警察学院'"""

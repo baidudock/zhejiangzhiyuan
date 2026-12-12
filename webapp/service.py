@@ -15,7 +15,9 @@
 """
 from __future__ import annotations
 
+import hashlib
 import json
+import re
 import sqlite3
 import sys
 from pathlib import Path
@@ -31,6 +33,27 @@ from volunteer_pool import Profile, build_pool  # noqa: E402
 import plan_export  # noqa: E402
 from plan_boundary import boundary_notes  # noqa: E402
 from volunteer_plan import build_plan, save_plan  # noqa: E402
+
+# 就业指标展示门槛：同一学校同一指标至少要有这么多个专业有值，
+# 才允许出现在页面上。1 个专业构不成任何可比性，展示即误导。
+MIN_EMPLOYMENT_SAMPLES = 3
+
+
+def _headcount(source_line: str | None) -> int:
+    """从抽取原文里取该行的「毕业生总数」，用于同组去重时选代表行。
+
+    抽取器把「同专业不同学院/校区」拆成多行时，唯一能区分它们的就是人数：
+    `软件工程 77 130 1 34 18 260 50.00% 93.08%`（130 人）与
+    `软件工程 2 4 6 66.67% 100.00%`（6 人）是两条真实记录。
+    取百分比之前、专业名之后的数字里最大的那个作为总人数。
+    解析不出时返回 -1，保证它在比较中永远输给能解析出的行。
+    """
+    if not source_line:
+        return -1
+    m = re.search(r"\d+(?:\.\d+)?%", source_line)
+    head = source_line[:m.start()] if m else source_line
+    nums = [int(x) for x in re.findall(r"\d+", head)]
+    return max(nums) if nums else -1
 
 # 体检条件的「俗称 → 标准 key」映射（前端下拉用中文，引擎要标准 key）。
 # 口径与 etl/physical_fingerprint.py 的 ALIASES 一致。
@@ -126,8 +149,16 @@ def _split_csv(s: str | None) -> list[str]:
 def build_and_save(profile: Profile, plan_id: str | None = None) -> dict[str, Any]:
     """调引擎生成方案并落库，返回方案概要。
 
-    plan_id 缺省用「段位-位次-选考-体检指纹」拼一个可读且可复现的 id，
+    plan_id 缺省用「段位-位次-选考-体检指纹-偏好指纹」拼一个可读且可复现的 id，
     同一个条件重复生成会覆盖同一个方案（引擎的 save_plan 是幂等的）。
+
+    ★ 为什么必须带偏好指纹（2026-12-10）：
+      旧 id 只编码「年/段/位次/选考/体检」。偏好此前**完全无效**，
+      所以两个偏好不同的画像撞同一个 id 也没有可见后果。
+      偏好真正参与挑选之后，同样的 id 就意味着「后生成的方案覆盖先生的」，
+      家长看到的是别人（或自己上一次）的偏好结果 —— 静默的数据丢失。
+      偏好非空时追加 `-p<8位哈希>`：可复现（同偏好同哈希）、不碰撞、
+      且不会把长中文塞进 URL 与文件名。
     """
     con = connect()
     try:
@@ -136,11 +167,28 @@ def build_and_save(profile: Profile, plan_id: str | None = None) -> dict[str, An
             phys = "-".join(f"{k}{v}" for k, v in sorted((profile.physical or {}).items()))
             plan_id = (f"web-{profile.year}-{profile.segment}-{profile.rank_c}"
                        f"-{''.join(profile.subjects)[:6]}"
-                       + (f"-{phys}" if phys else ""))
+                       + (f"-{phys}" if phys else "")
+                       + _pref_fingerprint(profile))
         save_plan(con, plan, plan_id=plan_id)
         return plan_overview(plan_id) or {}
     finally:
         con.close()
+
+
+def _pref_fingerprint(profile: Profile) -> str:
+    """偏好指纹后缀；无偏好时返回空串，保证旧 id 完全不变。"""
+    parts = [
+        "ps:" + "|".join(profile.prefer_schools or ()),
+        "pm:" + "|".join(profile.prefer_majors or ()),
+        "as:" + "|".join(profile.avoid_schools or ()),
+        "am:" + "|".join(profile.avoid_majors or ()),
+        "lv:" + "|".join(profile.levels or ()),
+        "tc:" + str(profile.tuition_cap or ""),
+    ]
+    blob = "\x1f".join(parts)
+    if not any(p.split(":", 1)[1] for p in parts[:4]) and not profile.tuition_cap:
+        return ""
+    return "-p" + hashlib.sha1(blob.encode("utf-8")).hexdigest()[:8]
 
 
 def plan_overview(plan_id: str) -> dict[str, Any] | None:
@@ -170,6 +218,20 @@ def plan_overview(plan_id: str) -> dict[str, Any] | None:
         con.close()
 
 
+def site_badges(con: sqlite3.Connection) -> dict[str, str]:
+    """G-WEB 轻量来源徽章：verified=已自证 / pending=线索待核验 / 缺省=无收录。
+
+    搜索结果与方案槽位共用这一套口径，避免两处判据不一致。
+    rejected（已拒收）与无收录同等对待——前端不展示为可用入口。
+    """
+    return {
+        sid: ("verified" if verify == "verified" else "pending")
+        for sid, verify in con.execute(
+            "SELECT school_id, website_verify FROM core_school "
+            "WHERE website IS NOT NULL")
+    }
+
+
 def plan_slots(plan_id: str) -> list[dict[str, Any]]:
     """方案槽位明细（读引擎落库的快照，不重算）。
 
@@ -182,9 +244,11 @@ def plan_slots(plan_id: str) -> list[dict[str, Any]]:
     try:
         # fetch 返回 ((head, rows), prof) —— 必须解两层，否则 rows 拿到的是 prof
         (_, rows), _prof = plan_export.fetch(con, plan_id)
+        badges = site_badges(con)
         for s in rows:
             s["physical_decision_cn"] = PHYSICAL_DECISION_CN.get(
                 s.get("physical_decision") or "pass", s.get("physical_decision") or "")
+            s["site_badge"] = badges.get(s.get("school_id"), "none")
         return rows
     finally:
         con.close()
@@ -249,6 +313,29 @@ def program_detail(program_id: str) -> dict[str, Any] | None:
             return None
         detail = dict(base)
 
+        # G-WEB 院校官网三入口（2026-12-12）。
+        # ★ website_verify 必须原样透出，前端据此区分「已自证 / 待核验」。
+        #   unverified 表示线索尚未回源确认，不是「已验证」，更不是错误；
+        #   绝不能在这里把它改写成 yes/ok 之类的肯定值。
+        site = con.execute(
+            """SELECT website, admission_url, career_url,
+                      website_verify, website_source, website_checked_at
+                 FROM core_school WHERE school_id = ?""",
+            (detail.get("school_id"),)).fetchone()
+        detail["school_site"] = dict(site) if site else None
+
+        # D 级社会评价标签（软科/校友会）。物理分表 + CHECK 约束禁止入引擎。
+        # ★ 必须原样透出 authority_level/is_official/use_in_engine，
+        #   前端据此显著标注「非官方」，不得在此改写成官方口径。
+        rep = con.execute(
+            """SELECT label_type, provider, rank_no, score, year, source_url,
+                      authority_level, is_official, use_in_engine, note
+                 FROM ref_school_reputation
+                WHERE school_id = ?
+                ORDER BY year DESC, rank_no ASC""",
+            (detail.get("school_id"),)).fetchall()
+        detail["reputation_labels"] = [dict(r) for r in rep]
+
         # 历年投档线（同血缘）
         hist = con.execute(
             """SELECT a.year, a.batch, a.min_score, a.min_rank, a.avg_score,
@@ -291,12 +378,96 @@ def program_detail(program_id: str) -> dict[str, Any] | None:
         # 就业画像（专业级）
         # ref_major_employment 用 major_name 关联，不是 base_name ——
         # core_program.base_name 是去括号后的专业基数名，两者口径不同。
+        #
+        # ★ 必须限定本校（m.school_id = p.school_id）。
+        #   旧实现只按 major_name 匹配，导致「计算机科学与技术」把 15 所学校的
+        #   数据混在一起展示给用户，且不带校名，属于严重误导。
+        #   全表 78.8% 的行落在跨校同名专业里，不限定学校就等于串数据。
+        #
+        # ★ 已隔离行（note 带 [QUARANTINED]）不得展示：它们未通过权威源核验。
+        # ★ 已覆盖行（note 带 [SUPERSEDED]）也不展示：它们是同一张表里被
+        #   学院行/实验班行拆出来的更细切片（3 人 100% vs 72 人 97.22%），
+        #   保留代表行即可，否则同一指标会并排出现两个不同的数。
         emp = con.execute(
             """SELECT m.* FROM ref_major_employment m
-                WHERE m.major_name = (SELECT p.base_name FROM core_program p
-                                       WHERE p.program_id = ?)""",
+                JOIN core_program p ON p.program_id = ?
+                WHERE m.major_name = p.base_name
+                  AND m.school_id  = p.school_id
+                  AND coalesce(m.note, '') NOT LIKE '%[QUARANTINED]%'
+                  AND coalesce(m.note, '') NOT LIKE '%[SUPERSEDED]%'""",
             (program_id,)).fetchall()
-        detail["employment"] = [dict(r) for r in emp]
+        emp = [dict(r) for r in emp]
+
+        # ★ 同专业同指标同层次去重。
+        #   抽取器会把「同专业不同学院/校区」拆成多行（如软件工程 130 人 93.08%
+        #   与 6 人 100.00% 并存），不分层次时本科/研究生也会混在一起。
+        #   展示层按 (指标, 层次) 分组，取样本量最大的一条 —— 6 人的 100%
+        #   不具代表性，用它覆盖 130 人的 93.08% 就是误导。
+        #
+        # ★ 但「样本量最大」只能在**最新届次内部**比较。
+        #   只按样本量选会拿旧年份盖住新年份：嘉兴南湖学院 工商管理
+        #   2023 届（第三方转载 96.67%）与 2025 届（校方原件 98.00%）并存时，
+        #   旧行因为样本量大而被选中，用户看到的是两年前的数据。
+        #   所以排序键是 (届次, 样本量)，届次优先。
+        picked: dict[tuple, dict] = {}
+        for e in emp:
+            k = (e["metric_code"], e.get("level_scope") or "")
+            prev = picked.get(k)
+            if prev is None or (
+                    (e.get("grad_year") or 0), _headcount(e.get("source_line"))
+            ) > (
+                    (prev.get("grad_year") or 0), _headcount(prev.get("source_line"))
+            ):
+                picked[k] = e
+        emp = list(picked.values())
+
+        # ★ 交叉验证标注，而不是隐藏。
+        #   744 个 (校, 专业) 只有 1 种指标，隐藏它们等于让绝大多数专业
+        #   变成「无就业数据」——信息量反而更低。正确做法是如实展示，
+        #   同时标明「本专业仅 1 项指标、无交叉验证」，把判断权交给用户。
+        #
+        #   真正必须隐藏的是「全校只有 1 个专业有值」的指标：那连本校
+        #   内部都构不成比较，等同于单点噪声（与校级 avg_monthly_salary
+        #   仅剩 1 校同理）。
+        #
+        #   ★ 门槛必须在**全校范围**统计。上面的查询只取回本专业的行，
+        #     若在本结果集里数，分母永远是「本专业有几个指标」，
+        #     必然小于门槛，导致所有就业数据被静默清空。
+        school_wide = {
+            r[0]: r[1] for r in con.execute(
+                """SELECT m.metric_code, count(DISTINCT m.major_name)
+                     FROM ref_major_employment m
+                     JOIN core_program p ON p.program_id = ?
+                    WHERE m.school_id = p.school_id
+                      AND coalesce(m.note, '') NOT LIKE '%[QUARANTINED]%'
+                      AND coalesce(m.note, '') NOT LIKE '%[SUPERSEDED]%'
+                    GROUP BY m.metric_code""",
+                (program_id,))
+        }
+        shown = [e for e in emp
+                 if school_wide.get(e["metric_code"], 0) >= MIN_EMPLOYMENT_SAMPLES]
+        for e in shown:
+            e["single_source"] = len(shown) == 1
+        detail["employment"] = shown
+        detail["employment_suppressed"] = len(emp) - len(shown)
+
+        # ★ 区分「本专业无数据」与「全校无数据」。
+        #   两者在页面上必须说不同的话：前者是「该专业未单独公布」，
+        #   后者是「该校就业数据尚未采集/待核验」。混成一句「暂无数据」，
+        #   用户会以为是学校不就业，或者以为系统坏了。
+        school_has_any = con.execute(
+            """SELECT 1 FROM ref_major_employment m
+                JOIN core_program p ON p.program_id = ?
+                WHERE m.school_id = p.school_id
+                  AND coalesce(m.note, '') NOT LIKE '%[QUARANTINED]%'
+                  AND coalesce(m.note, '') NOT LIKE '%[SUPERSEDED]%'
+                LIMIT 1""",
+            (program_id,)).fetchone() is not None
+        detail["employment_state"] = (
+            "ok" if shown
+            else "program_missing" if school_has_any
+            else "school_missing"
+        )
         return detail
     finally:
         con.close()
@@ -322,7 +493,13 @@ def search_programs(keyword: str, year: int = 2026, batch: str = "一段",
                 GROUP BY v.program_id, v.batch
                 ORDER BY v.min_rank ASC LIMIT ?""",
             (year, batch, f"%{keyword}%", f"%{keyword}%", limit)).fetchall()
-        return [dict(r) for r in rows]
+        badges = site_badges(con)
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["site_badge"] = badges.get(d.get("school_id"), "none")
+            out.append(d)
+        return out
     finally:
         con.close()
 

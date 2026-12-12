@@ -16,12 +16,12 @@ def top_text(pg, lo=30, hi=52):
 
 out = {}
 for y in ("2023", "2024", "2025"):
-    p = ROOT / "raw" / "plan" / f"rec{y}_new.pdf"
+    p = ROOT / "data" / "raw" / "plan" / f"rec{y}_new.pdf"
     with pdfplumber.open(p) as pdf:
         recs = []
         for i, pg in enumerate(pdf.pages):
             recs.append({"pg": i + 1, "head": top_text(pg)})
         out[y] = {"pages": len(pdf.pages), "recs": recs}
     print("fin", y, len(pdf.pages), flush=True)
-json.dump(out, open(ROOT / "raw" / "plan" / "_heads.json", "w"), ensure_ascii=False)
+json.dump(out, open(ROOT / "data" / "raw" / "plan" / "_heads.json", "w"), ensure_ascii=False)
 print("done")

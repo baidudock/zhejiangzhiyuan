@@ -13,7 +13,7 @@ year = sys.argv[1] if len(sys.argv) > 1 else "2025"
 lo = int(sys.argv[2]) if len(sys.argv) > 2 else 0
 hi = int(sys.argv[3]) if len(sys.argv) > 3 else 9999
 
-r = PdfReader(str(ROOT / "raw" / "plan" / f"rec{year}_new.pdf"))
+r = PdfReader(str(ROOT / "data" / "raw" / "plan" / f"rec{year}_new.pdf"))
 bad = Counter()
 samples = []
 for i in range(len(r.pages)):

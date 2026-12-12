@@ -44,6 +44,33 @@ TOPICS = {
 _BAD_TEXT = re.compile(r"试点高校|录取办法|报考要求|报名方式|综合测试|常见问题|选拔定位|考生关注")
 _SCHOOL_RE = re.compile(r"^[\u4e00-\u9fa5A-Za-z0-9（）()·]{2,40}(大学|学院|学校)$")
 
+# 考试院专题页上的**死链/落地页**修正（2026-12-10，踩坑 #83）。
+# 这里不是「猜 URL」：每个替代链接都来自校方官网自身的站内导航，
+# 且已逐条验证正文里有「招生专业及计划」表、计划数合计等于官方总量。
+# 只覆盖明确证实失效的条目，不做模糊匹配。
+URL_OVERRIDES = {
+    (2026, "温州肯恩大学"): "https://admission.wku.edu.cn/zh-hans/node/3270",
+    # 该页 15 个专业计划数合计 150，与正文「计划招收150名学生」严格对平。
+    # 以下两校原链接改版/死链，替代页由校方官网站内导航给出，
+    # 计划表是图片；逐格转录后由 g06_manual_digit_confirm.py 双重对账落库。
+    (2026, "浙江工商大学"): "http://news.zjgsu.edu.cn/5/View_23551.html",
+    (2026, "温州医科大学"): "https://zhaosheng.wmu.edu.cn/info/3149/17142.htm",
+    # 以下两校招生网持续 502；校方官方微信发布同一份章程，
+    # 由 g06_verified_source_import.py 按账号 + 总量 + 行序三重校验后落库。
+    (2026, "湖州师范大学"): (
+        "https://mp.weixin.qq.com/s?__biz=MjM5NDUyODY0Nw==&mid=2686196217"
+        "&idx=1&sn=1b9c86b44ecd56302698ffe730464780"
+        "&chksm=82913b59fd6066d42452a7cd6027163897e742657fdfd02bb40bb0a"
+        "639946f1378041dab5fa3&scene=27"
+    ),
+    (2026, "杭州医学院"): (
+        "https://mp.weixin.qq.com/s?__biz=MzI5NDYxOTQ0Nw==&mid=2247514201"
+        "&idx=1&sn=4071f49f43ac99bf66435dcff0d12773&scene=27"
+        "&chksm=c2f5e8653c95afec8eeb8cf41126aa709ea38bc3ce58cadc061689e19"
+        "ad2345b404a86f6ec41"
+    ),
+}
+
 
 def fetch(url: str) -> bytes:
     req = urllib.request.Request(url, headers={
@@ -117,7 +144,12 @@ def topic_links(year: int, refresh: bool = False) -> list[dict]:
             url = urllib.parse.urljoin("https://www.zjzs.net", url)
         if url not in out:
             out[name] = url
-    return [{"school_name": k, "charter_url": v} for k, v in out.items()]
+    result = [{"school_name": k, "charter_url": v} for k, v in out.items()]
+    for src in result:
+        key = (year, src["school_name"])
+        if key in URL_OVERRIDES:
+            src["charter_url"] = URL_OVERRIDES[key]
+    return result
 
 
 def _clean_items(items: list[dict]) -> list[dict]:
@@ -239,6 +271,17 @@ def match_school(matcher, name: str) -> str | None:
 def write_one(con: sqlite3.Connection, year: int, topic: str, src: dict,
               items: list[dict], header: str | None, status: str,
               local_path: str, sha256: str, school_id: str | None) -> int:
+    """写一个来源。**空结果绝不写**——见下方铁律。"""
+    if not items:
+        # ★★ 铁律（2026-12-10 踩坑 #83）：解析出 0 行时**直接返回**，
+        #   连 source 行都不更新，更不许 DELETE 旧 item。
+        #   事故复现：对 2026 全量 `--apply` 时，杭电/浙江海洋/浙江警察
+        #   三校的源这次没解析出表（no_table，实际是 OCR 采集器落的计划），
+        #   `ON CONFLICT ... UPDATE` 命中同一 charter_url 的旧 source 后
+        #   执行 `DELETE FROM g06_plan_item WHERE source_id=?`，
+        #   静默删掉 **47 行 / 1320 人** 的计划，只剩 15 行温肯新增。
+        #   「这次没读到」≠「这份数据不存在」。宁可留旧数据，不可抹掉。
+        return 0
     con.execute(
         """INSERT INTO g06_plan_source
            (year,school_name,school_id,charter_url,topic_url,plan_type,local_path,

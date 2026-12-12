@@ -32,17 +32,17 @@ U2022 = ("https://t4.chei.com.cn/news/getfile/"
          "2197995405-2197995404-df77c926332e8bf7a5f02407c1c568d9.doc")
 
 SOURCES = [
-    (2021, "raw/plan/rank2021.pdf", "pdf", U2021,
+    (2021, "data/raw/plan/rank2021.pdf", "pdf", U2021,
      "2021 成绩分数段表（总分，考试院 PDF）"),
-    (2022, "raw/plan/rank2022.txt", "doc_txt", U2022,
+    (2022, "data/raw/plan/rank2022.txt", "doc_txt", U2022,
      "2022 成绩分数段表（总分，考试院 .doc 经 Word 转 txt）"),
-    (2023, "raw/plan/rank2023.pdf", "pdf",
+    (2023, "data/raw/plan/rank2023.pdf", "pdf",
      "https://www.zjzs.net/picture/0/plug-in/ueditor/jsp/upload/2023626/1687749056838007557.pdf",
      "2023 成绩分数段表（总分）"),
-    (2024, "raw/plan/rank2024.pdf", "pdf",
+    (2024, "data/raw/plan/rank2024.pdf", "pdf",
      "https://www.zjzs.net/art/2024/6/26/art_155_9758.html",
      "2024 成绩分数段表（总分）"),
-    (2025, "raw/plan/rank2025.pdf", "pdf",
+    (2025, "data/raw/plan/rank2025.pdf", "pdf",
      "https://www.zjzs.net/attach/0/a5aea92c4e474db78c43d1a86934dd2e.pdf",
      "2025 成绩分数段表（总分）"),
 ]

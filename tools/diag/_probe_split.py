@@ -25,7 +25,7 @@ def split_cells(cs, gap=4.0, start=None, end=None):
 
 
 def probe(year, pgno, gap, start=None, end=None, limit=20):
-    p = ROOT / "raw" / "plan" / f"rec{year}_new.pdf"
+    p = ROOT / "data" / "raw" / "plan" / f"rec{year}_new.pdf"
     with pdfplumber.open(p) as pdf:
         pg = pdf.pages[pgno - 1]
         rows = {}

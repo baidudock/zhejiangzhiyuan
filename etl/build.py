@@ -38,50 +38,50 @@ SEG = {"一段": 1, "二段": 2, "提前批": 0, "征求": 3}
 # 顺序即入库顺序，后面的批次会覆盖前面的同 (year, batch) —— 官方源必须排在
 # 历史库之前，否则历史库里那份残缺子集会把官方全量顶掉。
 PLAN_SOURCES = [
-    (2022, "一段", "raw/plan/浙江省2022年普通高校招生普通类第一段平行投档分数线表.xls",
+    (2022, "一段", "data/raw/plan/浙江省2022年普通高校招生普通类第一段平行投档分数线表.xls",
      "official_xls_2022",
      "https://www.zjzs.net/picture/0/plug-in/ueditor/jsp/upload/2022719/1658197940564065496.rar",
      "2022 普通类一段平行投档分数线（考试院 rar 内 xls）"),
-    (2023, "一段", "raw/plan/zj2023_d1.xls", "official_xls_2023",
+    (2023, "一段", "data/raw/plan/zj2023_d1.xls", "official_xls_2023",
      "https://www.zjzs.net/picture/0/plug-in/ueditor/jsp/upload/2023719/1689731170158052765.xls",
      "2023 普通类一段平行投档分数线"),
-    (2024, "一段", "raw/plan/zj2024_d1.xls", "official_xls_2024",
+    (2024, "一段", "data/raw/plan/zj2024_d1.xls", "official_xls_2024",
      "https://www.zjzs.net/art/2024/7/21/art_45_9899.html",
      "2024 普通类一段平行投档分数线"),
     # G-07：2021–2024 二段全部取考试院官方 xls。
     # 此前走 legacy_db，数值经逐条核对与官方表 100% 一致，但来源标签不可回溯。
-    (2021, "二段", "raw/plan/zj2021_d2.xls", "official_xls_2021",
+    (2021, "二段", "data/raw/plan/zj2021_d2.xls", "official_xls_2021",
      "https://www.zjzs.net/art/2021/7/30/art_45_7190.html",
      "2021 普通类二段平行投档分数线"),
-    (2022, "二段", "raw/plan/zj2022_d2.xls", "official_xls_2022",
+    (2022, "二段", "data/raw/plan/zj2022_d2.xls", "official_xls_2022",
      "https://www.zjzs.net/art/2022/7/28/art_155_7372.html",
      "2022 普通类二段平行投档分数线"),
-    (2023, "二段", "raw/plan/zj2023_d2.xls", "official_xls_2023",
+    (2023, "二段", "data/raw/plan/zj2023_d2.xls", "official_xls_2023",
      "https://www.zjzs.net/art/2023/7/28/art_45_2335.html",
      "2023 普通类二段平行投档分数线"),
-    (2024, "二段", "raw/plan/zj2024_d2.xls", "official_xls_2024",
+    (2024, "二段", "data/raw/plan/zj2024_d2.xls", "official_xls_2024",
      "https://www.zjzs.net/art/2024/7/30/art_45_10143.html",
      "2024 普通类二段平行投档分数线"),
-    (2025, "二段", "raw/plan/zj2025_d2.xls", "official_xls_2025",
+    (2025, "二段", "data/raw/plan/zj2025_d2.xls", "official_xls_2025",
      "https://www.zjzs.net/art/2025/7/30/art_155_11489.html",
      "2025 普通类二段平行投档分数线"),
-    (2026, "二段", "raw/plan/zj2026_d2.xls", "official_xls_2026",
+    (2026, "二段", "data/raw/plan/zj2026_d2.xls", "official_xls_2026",
      "https://www.zjzs.net/art/2026/7/30/art_155_12589.html",
      "2026 普通类二段平行投档分数线"),
 ]
 
 # 一分一段（总分）。category 一律为「普通类」——位次换算只认这一类。
 RANK_SOURCES = [
-    (2023, "raw/plan/rank2023.pdf",
+    (2023, "data/raw/plan/rank2023.pdf",
      "https://www.zjzs.net/picture/0/plug-in/ueditor/jsp/upload/2023626/1687749056838007557.pdf"),
-    (2024, "raw/plan/rank2024.pdf", "https://www.zjzs.net/art/2024/6/26/art_155_9758.html"),
-    (2025, "raw/plan/rank2025.pdf", "https://www.zjzs.net/attach/0/a5aea92c4e474db78c43d1a86934dd2e.pdf"),
+    (2024, "data/raw/plan/rank2024.pdf", "https://www.zjzs.net/art/2024/6/26/art_155_9758.html"),
+    (2025, "data/raw/plan/rank2025.pdf", "https://www.zjzs.net/attach/0/a5aea92c4e474db78c43d1a86934dd2e.pdf"),
 ]
 
 # 二段线上未录取考生的残余分数段表。原文明示「表中数字不含录取考生」，
 # 它是「剩下还有谁」的分布，不是全量位次表。存进库只为留证与做交叉校验，
 # 任何位次换算都不得使用（见 etl/rank.py 的类别白名单）。
-RANK_RESIDUAL = (2026, "raw/plan/rank2026_d2.pdf",
+RANK_RESIDUAL = (2026, "data/raw/plan/rank2026_d2.pdf",
                  "https://www.zjzs.net/art/2026/7/24/art_155_12574.html",
                  "普通类二段线上未录取")
 
@@ -622,13 +622,13 @@ def main():
     resolver = SchoolResolver(con)
 
     # 1. 院校主数据
-    moe_path = ROOT / "全国普通高等学校名单.xls"
+    moe_path = ROOT / "data" / "raw" / "school_lists" / "全国普通高等学校名单.xls"
     n_moe = load_moe_schools(con, resolver, moe_path)
     register_batch(con, "B01-moe", moe_path, "school", 2026, n_moe, n_moe, 0,
                    note="教育部全国普通高等学校名单（截至2026-06-17）")
 
     # 2. 层次标注
-    tier_path = ROOT / "高校层次名单.xlsx"
+    tier_path = ROOT / "data" / "raw" / "school_lists" / "高校层次名单.xlsx"
     tier_stat = apply_tiers(con, tier_path)
     register_batch(con, "B02-tier", tier_path, "ref", None,
                    sum(tier_stat.values()), sum(tier_stat.values()), 0,
@@ -638,7 +638,7 @@ def main():
     covered: set[tuple[int, str]] = set()
 
     # 3. 2025 合并版（一段全量 + 院校属性）
-    p2025 = ROOT / "2025" / "浙江省2025年普通高校招生普通类第一段平行投档分数线表（合并版）.xlsx"
+    p2025 = ROOT / "data" / "raw" / "2025" / "浙江省2025年普通高校招生普通类第一段平行投档分数线表（合并版）.xlsx"
     rows25 = sources.read_2025_merged(p2025)
     L.enrich_schools(rows25)
     L.batch_id = "B03-zj2025-1"
@@ -658,7 +658,7 @@ def main():
                        url=url, note=note)
 
     # 5. 2026 一段（官方原始 xls）
-    p2026 = ROOT / "raw" / "2026" / "浙江省2026年普通高校招生普通类第一段平行投档分数线表.xls"
+    p2026 = ROOT / "data" / "raw" / "2026" / "浙江省2026年普通高校招生普通类第一段平行投档分数线表.xls"
     rows26 = sources.read_zj_tdx_xls(p2026)
     L.batch_id = "B05-zj2026-1"
     ok26 = L.ingest(rows26, 2026, "一段", "official_xls_2026", 1.0, 1)
@@ -690,7 +690,7 @@ def main():
                        note=f"历史库 {y} {b}，来源文件未留存，血缘不完整")
 
     # 7. 一分一段
-    prank = ROOT / "raw" / "2026" / "浙江省2026年普通高校招生成绩分数段表(总分).pdf"
+    prank = ROOT / "data" / "raw" / "2026" / "浙江省2026年普通高校招生成绩分数段表(总分).pdf"
     n_rank = load_score_rank(con, prank, 2026)
     register_batch(con, "B06-rank2026", prank, "score_rank", 2026, n_rank, n_rank, 0,
                    url="https://www.zjzs.net/attach/0/2af4db3ba885492fa7a607469eb75800.pdf",

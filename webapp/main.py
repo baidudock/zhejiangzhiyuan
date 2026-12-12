@@ -7,6 +7,21 @@
 
 **概率与档位一律取引擎落库的快照**，API 不做任何重算。
 前端展示的每一个数字都能在 vol_plan_slot 里找到对应行。
+
+★★ 本模块的路由函数**一律是同步 `def`，不要改成 `async def`**（2026-12-10 修，踩坑 #80）。
+
+这里没有任何真正的异步操作 —— 全是 sqlite3 同步 IO，而 sqlite3 没有
+异步驱动。写成 `async def` 并不会让它变快，只会把整段同步 IO 塞进
+事件循环，**独占唯一的那个 loop**：一次 `/api/plan/generate` 要跑 4.2 秒，
+这 4.2 秒里别的请求（包括 `/api/health`）全部排队。实测并发时
+`/api/health` 从 0.032s 劣化到 1.53s（48 倍），家长在页面上点「生成」
+的同时另一个标签页就转圈。
+
+FastAPI 对**同步** `def` 路由的处理是丢进 anyio 线程池（默认 40 个工人），
+这才是正确姿势：事件循环只负责收发，慢活在线程里跑。
+`service.connect()` 每次新开连接、无模块级共享连接，线程安全；
+唯一要修的是 `volunteer_pool._combo_index_of_mask()` 的缓存
+「先挂空字典再填充」竞态（已改为建好再整体赋值）。
 """
 from __future__ import annotations
 
@@ -22,9 +37,20 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 ROOT = Path(__file__).resolve().parents[1]
+# 顺序有意义：后 insert 的排在前面。webapp 必须压过 tools，
+# 否则将来 tools/ 下出现同名模块（如 service.py）会静默顶掉真正的 service。
+sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "webapp"))
 
 import service  # noqa: E402
+import analysis  # noqa: E402
+import parent_qa  # noqa: E402
+import parent_report as parent_report_mod  # noqa: E402
+import catalog  # noqa: E402
+# ★ 必须用别名：本模块的路由函数就叫 plan_export，同名会把模块顶掉，
+#   运行期表现为 AttributeError: 'function' object has no attribute 'fetch'。
+#   旧代码把它 import 在函数体内（局部作用域）才侥幸没撞上。
+import plan_export as exporter  # noqa: E402
 from volunteer_pool import Profile  # noqa: E402
 
 app = FastAPI(
@@ -48,10 +74,17 @@ def _attachment(plan_id: str, ext: str) -> dict[str, str]:
     正确做法是 RFC 5987：
       - filename 放一个纯 ASCII 的安全名（给老客户端兜底）
       - filename* 用 UTF-8 百分号编码（现代浏览器优先用这个）
+
+    ★ 但这里曾经把**两件事做成了同一件**（2026-12-10 修）：
+      旧代码 `quote(f"{safe}.{ext}")` 编码的是 safe —— 也就是那个
+      已经把中文替换成 `_` 的兜底名。于是 filename* 里编码出来的是
+      `web-2026-__-23000-______.csv`，RFC 5987 等于没生效，
+      浏览器保存下来是一串下划线，家长认不出是哪个方案。
+      filename 用 safe、filename* 必须用**原始 plan_id**，两者不能共用变量。
     """
     safe = "".join(ch if ch.isascii() and (ch.isalnum() or ch in "-_.") else "_"
                    for ch in plan_id) or "plan"
-    quoted = urllib.parse.quote(f"{safe}.{ext}")
+    quoted = urllib.parse.quote(f"{plan_id}.{ext}", safe="")
     return {
         "Content-Disposition": (
             f'attachment; filename="{safe}.{ext}"; '
@@ -93,7 +126,7 @@ class PhysicalOption(BaseModel):
 # 页面
 # --------------------------------------------------------------------------
 @app.get("/", response_class=HTMLResponse)
-async def index() -> HTMLResponse:
+def index() -> HTMLResponse:
     page = STATIC / "index.html"
     if not page.exists():
         return HTMLResponse("<h1>前端文件缺失：webapp/static/index.html</h1>", status_code=500)
@@ -111,7 +144,7 @@ async def index() -> HTMLResponse:
 # 元数据
 # --------------------------------------------------------------------------
 @app.get("/api/meta/options")
-async def meta_options() -> dict[str, Any]:
+def meta_options() -> dict[str, Any]:
     """前端表单的可选项。"""
     return {
         "years": [2026, 2025, 2024, 2023, 2022, 2021],
@@ -123,7 +156,7 @@ async def meta_options() -> dict[str, Any]:
 
 
 @app.get("/api/meta/stats")
-async def meta_stats() -> dict[str, Any]:
+def meta_stats() -> dict[str, Any]:
     """数据资产概览。"""
     return service.data_stats()
 
@@ -132,7 +165,7 @@ async def meta_stats() -> dict[str, Any]:
 # 参考查询
 # --------------------------------------------------------------------------
 @app.get("/api/reference/score-rank")
-async def score_rank(year: int = 2026, score: int | None = None,
+def score_rank(year: int = 2026, score: int | None = None,
                      rank: int | None = None) -> dict[str, Any]:
     """分数 ↔ 位次换算（用一分一段表）。"""
     con = service.connect()
@@ -147,7 +180,7 @@ async def score_rank(year: int = 2026, score: int | None = None,
 
 
 @app.get("/api/reference/program/{program_id}")
-async def program_detail(program_id: str) -> dict[str, Any]:
+def program_detail(program_id: str) -> dict[str, Any]:
     """招生单元详情：历年投档线 + 章程风控 + 位次预测 + 就业画像。"""
     detail = service.program_detail(program_id)
     if detail is None:
@@ -156,7 +189,7 @@ async def program_detail(program_id: str) -> dict[str, Any]:
 
 
 @app.get("/api/reference/search")
-async def search(keyword: str, year: int = 2026, batch: str = "一段",
+def search(keyword: str, year: int = 2026, batch: str = "一段",
                  limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
     """按院校名 / 专业名搜索招生单元。"""
     rows = service.search_programs(keyword, year=year, batch=batch, limit=limit)
@@ -164,10 +197,104 @@ async def search(keyword: str, year: int = 2026, batch: str = "一段",
 
 
 # --------------------------------------------------------------------------
+# 数据分析（analysis_toolkit 的 L1+L2；只读，不重算引擎档位）
+# --------------------------------------------------------------------------
+@app.get("/api/analysis/schools")
+def analysis_schools(keyword: str,
+                     limit: int = Query(20, ge=1, le=100)) -> dict[str, Any]:
+    """按校名检索 school_id，供分析页选择学校。"""
+    return analysis.search_schools(keyword, limit)
+
+
+@app.get("/api/analysis/rank-deviation")
+def analysis_rank_deviation(
+        year: int = 2025, baseline_year: int = 2024,
+        threshold: int = Query(3000, ge=0, le=100000),
+        batch: str | None = None,
+        limit: int = Query(100, ge=1, le=500)) -> dict[str, Any]:
+    """近两年投档位次偏差扫描：`|本年 - 基准年| >= 阈值` 的招生血缘。"""
+    try:
+        return analysis.rank_deviation_scan(
+            year=year, baseline_year=baseline_year, threshold=threshold,
+            batch=batch, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/analysis/school/{school_id}/employment")
+def analysis_school_employment(school_id: str,
+                               grad_year: int | None = None) -> dict[str, Any]:
+    """某校各专业的就业画像汇总（只取存活、同指标取最新届最大样本）。"""
+    return analysis.school_employment(school_id, grad_year)
+
+
+@app.get("/api/analysis/school/{school_id}/major-trend")
+def analysis_school_major_trend(school_id: str, major: str) -> dict[str, Any]:
+    """某校某专业的逐年投档位次趋势。"""
+    return analysis.school_major_trend(school_id, major)
+
+
+@app.get("/api/analysis/program/{program_id}/trend")
+def analysis_program_trend(program_id: str) -> dict[str, Any]:
+    """某招生单元的同血缘历年投档位次趋势。"""
+    return analysis.rank_trend(program_id)
+
+
+# --------------------------------------------------------------------------
+# 官方专业目录检索（只读，不重算引擎档位）
+# --------------------------------------------------------------------------
+@app.get("/api/catalog/search")
+def catalog_search(keyword: str,
+                   limit: int = Query(20, ge=1, le=100)) -> dict[str, Any]:
+    """按专业名/代码/门类检索教育部 2026 本科专业目录。"""
+    return catalog.search(keyword, limit)
+
+
+# --------------------------------------------------------------------------
+# 家长问答 / 提交前清单（只读，不重算引擎档位）
+# --------------------------------------------------------------------------
+class QaRequest(BaseModel):
+    question: str
+    plan_id: str | None = None
+
+
+@app.post("/api/parent/qa")
+def parent_qa_answer(req: QaRequest) -> dict[str, Any]:
+    """家长自然语言问题 → 先结论后依据的可核对回答。"""
+    return parent_qa.answer(req.question, req.plan_id)
+
+
+@app.get("/api/parent/checklist/{plan_id}")
+def parent_checklist(plan_id: str) -> dict[str, Any]:
+    """提交前逐项核对清单，只读方案落库快照。"""
+    return parent_qa.final_checklist(plan_id)
+
+
+@app.get("/api/parent/cards")
+def parent_cards(plan_id: str | None = None) -> dict[str, Any]:
+    """24 问风险卡片；给 plan_id 时把 check 类问题挂上具体槽位号。
+
+    注意：这是**字面量路由**，必须排在 `/api/parent/report/{plan_id}` 之类
+    动态路由之前，否则 "cards" 会被当成 plan_id 吞掉（本项目踩过的坑）。
+    """
+    return parent_report_mod.risk_cards(plan_id)
+
+
+@app.get("/api/parent/report/{plan_id}")
+def parent_report(plan_id: str) -> dict[str, Any]:
+    """家长端一页纸报告：结论 → 风险 → 依据 → 待办。
+
+    只读 `vol_plan_slot` 落库快照，不重算档位/位次/概率。
+    口径：统一「相对把握度」，全文不出现「录取概率」表述。
+    """
+    return parent_report_mod.one_page_report(plan_id)
+
+
+# --------------------------------------------------------------------------
 # 方案
 # --------------------------------------------------------------------------
 @app.post("/api/plan/generate")
-async def generate_plan(req: PlanRequest) -> dict[str, Any]:
+def generate_plan(req: PlanRequest) -> dict[str, Any]:
     """生成 80 志愿方案并落库。
 
     分数会先按一分一段表换算成位次 —— 引擎吃的是位次口径
@@ -220,7 +347,7 @@ async def generate_plan(req: PlanRequest) -> dict[str, Any]:
 
 
 @app.get("/api/plan/list")
-async def plan_list(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
+def plan_list(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
     rows = service.list_plans(limit=limit)
     return {"total": len(rows), "plans": rows}
 
@@ -229,7 +356,7 @@ async def plan_list(limit: int = Query(50, ge=1, le=200)) -> dict[str, Any]:
 # 否则 "compare" 会被当成 plan_id 吃掉，请求永远打到详情接口，
 # 而且不报 404 —— 家长看到的是「方案不存在：compare」，找不到原因。
 @app.get("/api/plan/compare")
-async def plan_compare(a: str, b: str) -> dict[str, Any]:
+def plan_compare(a: str, b: str) -> dict[str, Any]:
     """对比两个方案：差异清单 + 归因 + 共用槽位的数值/标注漂移。
 
     归因是**真跑一遍对方候选池**得出的（见 service.compare_plans 顶部注释），
@@ -239,7 +366,7 @@ async def plan_compare(a: str, b: str) -> dict[str, Any]:
 
 
 @app.get("/api/plan/{plan_id}")
-async def plan_detail(plan_id: str) -> dict[str, Any]:
+def plan_detail(plan_id: str) -> dict[str, Any]:
     """方案详情 = 概要 + 全部槽位。"""
     head = service.plan_overview(plan_id)
     if head is None:
@@ -249,7 +376,7 @@ async def plan_detail(plan_id: str) -> dict[str, Any]:
 
 
 @app.get("/api/plan/{plan_id}/gates")
-async def plan_gates(plan_id: str) -> dict[str, Any]:
+def plan_gates(plan_id: str) -> dict[str, Any]:
     """方案的闸门台账：每个原因码挡掉了多少招生单元（含样例）。
 
     回答的是家长最常问的那句「为什么这所学校不在我的方案里」。
@@ -261,19 +388,16 @@ async def plan_gates(plan_id: str) -> dict[str, Any]:
 
 
 @app.get("/api/plan/{plan_id}/export")
-async def plan_export(plan_id: str, fmt: str = Query("csv", pattern="^(csv|md|json)$")):
+def plan_export(plan_id: str, fmt: str = Query("csv", pattern="^(csv|md|json)$")):
     """导出方案。
 
     CSV / MD 的渲染复用 tools/plan_export.py 的纯文本版本，
     保证「网页看到的」与「下载下来的文件」是同一套格式化逻辑，
     不会出现两套口径。
     """
-    sys.path.insert(0, str(ROOT / "tools"))
-    import plan_export  # noqa: E402
-
     con = service.connect()
     try:
-        (head, rows), prof = plan_export.fetch(con, plan_id)
+        (head, rows), prof = exporter.fetch(con, plan_id)
     finally:
         con.close()
 
@@ -287,11 +411,11 @@ async def plan_export(plan_id: str, fmt: str = Query("csv", pattern="^(csv|md|js
 
     if fmt == "csv":
         # 带 BOM，Excel 双击不乱码
-        body = "﻿" + plan_export.to_csv_text(head, rows)
+        body = "﻿" + exporter.to_csv_text(head, rows)
         media = "text/csv; charset=utf-8"
         ext = "csv"
     else:
-        body = plan_export.to_md_text(head, rows, prof)
+        body = exporter.to_md_text(head, rows, prof)
         media = "text/markdown; charset=utf-8"
         ext = "md"
 
@@ -299,6 +423,6 @@ async def plan_export(plan_id: str, fmt: str = Query("csv", pattern="^(csv|md|js
 
 
 @app.get("/api/health")
-async def health() -> dict[str, Any]:
+def health() -> dict[str, Any]:
     """存活检查 + 数据规模自检。"""
     return {"ok": True, "stats": service.data_stats()}

@@ -46,7 +46,7 @@ def main() -> None:
 
     summary = []
     for y in YEARS:
-        rows = read_zj_tdx_xls(ROOT / "raw" / "plan" / f"zj{y}_d2.xls")
+        rows = read_zj_tdx_xls(ROOT / "data" / "raw" / "plan" / f"zj{y}_d2.xls")
         ok = diff = miss = ambig = 0
         examples = []
         for r in rows:

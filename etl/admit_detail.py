@@ -31,11 +31,11 @@ ROOT = Path(__file__).resolve().parent.parent
 DB_PATH = ROOT / "data" / "gaokao.db"
 
 BOOKS = [
-    (2023, "raw/plan/rec2023_new.pdf",
+    (2023, "data/raw/plan/rec2023_new.pdf",
      "https://www.zjzs.net/art/2026/6/22/art_155_12417.html"),
-    (2024, "raw/plan/rec2024_new.pdf",
+    (2024, "data/raw/plan/rec2024_new.pdf",
      "https://www.zjzs.net/art/2026/6/22/art_155_12417.html"),
-    (2025, "raw/plan/rec2025_new.pdf",
+    (2025, "data/raw/plan/rec2025_new.pdf",
      "https://www.zjzs.net/art/2026/6/22/art_155_12417.html"),
 ]
 

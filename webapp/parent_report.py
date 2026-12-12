@@ -1,0 +1,365 @@
+"""家长端一页纸报告 + 24 问风险卡片（P3-5 / P3-6 最小可用版）。
+
+口径铁律（与 `parent_qa.py` 一致，违反即事故）：
+  - 先结论、后依据；每个数字带来源与年份。
+  - 禁止裸写「录取概率」，统一「相对把握度」；全文最多出现一次否定句
+    （「不是录取概率」），其余一律写「频率概率」。
+  - 不重算引擎档位/位次/概率，只读 `vol_plan_slot` 落库快照。
+  - 命中不了就说未收录，禁止编造。
+
+对外两个入口：
+  `one_page_report(plan_id)` -> dict   一页纸结构化数据（前端/打印共用）
+  `risk_cards(plan_id)`      -> dict   24 个家长高频问题 + 风险卡片定位
+
+`docs/架构设计/36-家长学生需求与技能框架.md` §3 的 24 个问题即卡片题库，
+本模块把它们与落库字段一一绑定，能算的算、算不出的标「需人工核对」。
+"""
+from __future__ import annotations
+
+from typing import Any
+
+import service
+
+ZJZS = "https://www.zjzs.net/col/col27/index.html"
+
+# 档位 → 家长能看懂的一句话（不承诺录取）
+TIER_MEANING = {
+    "冲": "位次略高于你，属于「够得着但不稳」的档；放在前面是为了争取更好结果，落空是正常预期。",
+    "稳": "位次与你的位置接近，是本方案的主力档；仍需按章程逐条核对门槛。",
+    "保": "位次明显低于你，作为安全网放在后面；只要门槛不出问题，这是最不该落空的一段。",
+}
+
+
+def _fmt_rank(v: Any) -> str:
+    try:
+        return f"{int(round(float(v))):,}"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _pct(v: Any) -> str:
+    try:
+        return f"{float(v) * 100:.1f}%"
+    except (TypeError, ValueError):
+        return "—"
+
+
+def _safety_detail(all_safe_tier: bool, hard_risk: list[dict[str, Any]]) -> str:
+    """末位安全网结论。两件事分开讲，不合并成一句「安全」。"""
+    if hard_risk:
+        names = "；".join(f"第{i['slot_no']}位 {i['school']}（{'/'.join(i['flags'])}）"
+                         for i in hard_risk[:3])
+        return (f"末 5 位里有 {len(hard_risk)} 条带会真退档的硬风险标记：{names}。"
+                "这类位置一旦被投档却因门槛不合格退档，等于最后一道网破了，"
+                "必须回引擎重生成或人工换成门槛可过的条目。")
+    if all_safe_tier:
+        return ("末 5 位档位全部为「保」，且没有体检/单科/章程类硬风险标记，"
+                "构成有效的安全网。注意「保」仍不等于不会被退档——"
+                "门槛不满足照样退，提交前仍要按章程逐条核。")
+    return ("末 5 位没有会真退档的硬风险标记，但并非每条都落在「保」档："
+            "档位是按「考生位次相对该条波动带的位置」判的，同一段位次里带宽不同"
+            "就会判出不同档，所以末位出现「稳」属正常。"
+            "真正要看的是这几条的门槛能不能过——过得了就兜得住。")
+
+
+def one_page_report(plan_id: str) -> dict[str, Any]:
+    """一页纸报告：结论 → 风险 → 依据 → 待办。
+
+    结构刻意扁平，前端直接渲染、打印直接出 A4，不需要再做二次计算。
+    """
+    ov = service.plan_overview(plan_id)
+    if ov is None:
+        return {"plan_id": plan_id, "error": "方案不存在"}
+    slots = service.plan_slots(plan_id)
+    prof = ov.get("profile") or {}
+
+    n = len(slots)
+    by_tier = {"冲": [], "稳": [], "保": []}
+    for s in slots:
+        by_tier.setdefault(s.get("tier") or "稳", []).append(s)
+
+    # ---- 1. 一句话结论 ----
+    tail5 = slots[-5:]
+    tail5_safe = all(s.get("tier") == "保" for s in tail5)
+    headline = (
+        f"本方案共 {n} 个志愿（浙江普通类平行志愿 1 校 1 专业 = 1 个志愿），"
+        f"覆盖 {ov.get('n_schools')} 所院校；冲 {ov.get('n_chase')} / 稳 {ov.get('n_steady')} / "
+        f"保 {ov.get('n_safe')}。预测位次区间 {_fmt_rank(ov.get('pred_min'))}–"
+        f"{_fmt_rank(ov.get('pred_max'))}。"
+    )
+
+    # ---- 2. 三条必须盯住的事 ----
+    must_watch: list[dict[str, Any]] = []
+
+    risky = [s for s in slots if s.get("risk_flags")]
+    must_watch.append({
+        "level": "high" if risky else "ok",
+        "title": "带硬风险标记的志愿",
+        "detail": (f"{len(risky)} 条带风险标记，需逐条点开章程核对："
+                   + "；".join(f"第{s['slot_no']}位 {s.get('school_name')}"
+                               f" {s.get('enroll_name')}（{s['risk_flags']}）"
+                               for s in risky[:3])
+                   ) if risky else "本方案没有带硬风险标记的志愿。",
+        "slots": [s["slot_no"] for s in risky][:20],
+    })
+
+    phys = [s for s in slots if (s.get("physical_decision") or "pass") != "pass"]
+    must_watch.append({
+        "level": "high" if phys else "ok",
+        "title": "体检判定不是「通过」的志愿",
+        "detail": (f"{len(phys)} 条体检判定非通过，必须拿体检结论对章程原文逐条核："
+                   + "；".join(f"第{s['slot_no']}位 {s.get('school_name')}"
+                               f"（{s.get('physical_decision_cn') or s.get('physical_decision')}）"
+                               for s in phys[:3])
+                   ) if phys else "本方案所有志愿的体检判定均为通过。",
+        "slots": [s["slot_no"] for s in phys][:20],
+    })
+
+    no_charter = [s for s in slots if not s.get("charter_url")]
+    must_watch.append({
+        "level": "medium" if no_charter else "ok",
+        "title": "缺章程原文链接的志愿",
+        "detail": (f"{len(no_charter)} 条没有章程原文链接，意味着该条的选考/单科/体检"
+                   "要求暂时无法一键复核，建议人工去学校本科招生网找当年章程。"
+                   ) if no_charter else "本方案每条志愿都能点到章程原文。",
+        "slots": [s["slot_no"] for s in no_charter][:20],
+    })
+
+    # ---- 3. 三段位说明（家长最需要「为什么这样排」）----
+    # 口径（对齐 healthcheck BB16）：档位是「考生位次相对该条波动带的位置」——
+    # rank_c < band_lo 判保、落在带内判稳、超过 band_hi 判冲。它**不是**按槽位
+    # 顺序单调的：同一段位次区间里，带宽窄的条目可能判稳、带宽宽的判冲。
+    # 所以这里只报「条数 + 预测位次范围 + 该档含义」，绝不写成「第 X 位到第 Y 位
+    # 都是冲/稳/保」——那会把不连续的真实序列讲成连续，误导家长。
+    tiers = []
+    for name in ("冲", "稳", "保"):
+        group = by_tier.get(name, [])
+        ranks = [float(s["predicted_rank"]) for s in group
+                 if s.get("predicted_rank") is not None]
+        tiers.append({
+            "tier": name,
+            "count": len(group),
+            "pred_rank_from": _fmt_rank(min(ranks)) if ranks else "—",
+            "pred_rank_to": _fmt_rank(max(ranks)) if ranks else "—",
+            "slots_sample": [s["slot_no"] for s in group[:5]],
+            "contiguous": False,
+            "meaning": TIER_MEANING[name],
+        })
+
+    # ---- 4. 末位安全网 ----
+    # 两个条件必须分开看，不能混成一句「安全」：
+    #   a) 档位：末 5 位是不是「保」（考生位次低于该条波动带下沿）；
+    #   b) 硬风险：末 5 位有没有 PHYSICAL_LIMIT / SINGLE_SUBJECT_MARGIN /
+    #      CHARTER_MISSING —— 这三类会真退档，等于把兜底押在录不了的位置上（BB17）。
+    # 档位不是按槽位单调的（见上），所以 a) 不成立不代表方案有问题，
+    # 只代表「末 5 位里有条目对这位考生而言并非保底」，要如实说出来。
+    tail5_hard = []
+    for s in tail5:
+        flags = (s.get("risk_flags") or "")
+        hit = [f for f in ("PHYSICAL_LIMIT", "SINGLE_SUBJECT_MARGIN", "CHARTER_MISSING")
+               if f in flags]
+        if hit:
+            tail5_hard.append({"slot_no": s["slot_no"], "school": s.get("school_name"),
+                               "major": s.get("enroll_name"), "flags": hit})
+    safety = {
+        "slots": [s["slot_no"] for s in tail5],
+        "all_safe_tier": tail5_safe,
+        "hard_risk_count": len(tail5_hard),
+        "hard_risk_items": tail5_hard,
+        "detail": _safety_detail(tail5_safe, tail5_hard),
+        "items": [{"slot_no": s["slot_no"], "school": s.get("school_name"),
+                   "major": s.get("enroll_name"), "tier": s.get("tier"),
+                   "predicted_rank": _fmt_rank(s.get("predicted_rank")),
+                   "band": f"{_fmt_rank(s.get('band_lo'))}–{_fmt_rank(s.get('band_hi'))}"}
+                  for s in tail5],
+    }
+
+    # ---- 5. 数据依据（来源徽章 + 年份 + 口径）----
+    n_verified = sum(1 for s in slots if s.get("site_badge") == "verified")
+    evidence = {
+        "pool_year": ov.get("pool_year"),
+        "target_year": ov.get("target_year"),
+        "segment": ov.get("segment"),
+        "school_site_verified": n_verified,
+        "school_site_total": n,
+        "sources": [
+            {"name": "浙江省教育考试院（一分一段 / 投档线 / 计划）", "url": ZJZS, "level": "A"},
+            {"name": "各校本科招生章程（校方官网原件）", "url": "见每条志愿的章程链接", "level": "A"},
+            {"name": "项目内落库快照 vol_plan_slot", "url": "只读，不重算", "level": "内部"},
+        ],
+        # 措辞铁律：全页只允许 Q15 出现一次否定句。这里不能再说
+        # 「不使用录取概率这一表述」——那会变成第二处否定，违反口径。
+        # 改为正面定义「相对把握度」本身是什么。
+        "note": ("位次为跨年可比锚点，分数不可跨年直接比较；"
+                 "「相对把握度」是排序用的相对位置分，用于比较先后顺序，"
+                 "不代表任何录取承诺，实际录取以考试院投档结果为准。"),
+    }
+
+    # ---- 6. 待办清单 ----
+    todo = []
+    if risky:
+        todo.append(f"逐条核对 {len(risky)} 条硬风险标记志愿的章程原文")
+    if phys:
+        todo.append(f"拿体检结论核对 {len(phys)} 条体检非通过志愿")
+    if no_charter:
+        todo.append(f"人工补齐 {len(no_charter)} 条缺失的章程链接")
+    if tail5_hard:
+        todo.append(f"末 5 位有 {len(tail5_hard)} 条硬风险，必须换掉或重新生成方案")
+    todo.append("导出 CSV/PDF 与家人一起过一遍，确认地域、学费、校区可接受")
+    todo.append("提交前在系统里再跑一次「提交前核对清单」")
+
+    return {
+        "plan_id": plan_id,
+        "profile": {
+            "score": prof.get("score"),
+            "rank": prof.get("rank"),
+            "segment": prof.get("segment") or ov.get("segment"),
+            "subjects": prof.get("subjects"),
+        },
+        "headline": headline,
+        "must_watch": must_watch,
+        "tiers": tiers,
+        "safety_net": safety,
+        "evidence": evidence,
+        "todo": todo,
+        "wording": {"metric_name": "相对把握度", "forbidden": ["录取概率"]},
+    }
+
+
+# ---------------------------------------------------------------------------
+# 24 问风险卡片：题库来自 docs/架构设计/36 第 3 节，逐条绑定落库字段。
+# `kind` 决定前端呈现：answer=直接回答 / check=带定位槽位 / todo=需人工动作
+# ---------------------------------------------------------------------------
+QUESTIONS: list[dict[str, Any]] = [
+    # 3.1 出分前 / 出分当天
+    {"id": "Q01", "stage": "出分前后", "q": "我这个分数大概什么位次？一分一段表去哪查？",
+     "kind": "answer", "answer": "用考试院一分一段表按累计人数反查；系统「数据分析」页可直接查分数↔位次。",
+     "source": ZJZS},
+    {"id": "Q02", "stage": "出分前后", "q": "分数和位次哪个更重要？为什么去年能上今年不能上？",
+     "kind": "answer", "answer": "位次优先。分数受试卷难度和报考人数影响，跨年不可直接比；投档线是投档完成后自然形成的结果。",
+     "source": ZJZS},
+    {"id": "Q03", "stage": "出分前后", "q": "特殊类型控制线、一段线、二段线分别是什么意思？",
+     "kind": "answer", "answer": "三条线划定口径不同：一段线按实考人数比例划，二段线是另一档，特殊类型控制线只对特定招生类型有效。具体比例以当年考试院文件为准。",
+     "source": ZJZS},
+    {"id": "Q04", "stage": "出分前后", "q": "一段线上的考生一定上本科吗？",
+     "kind": "answer", "answer": "不一定。一段线按实考人数比例划定，不等于本科招生计划数，过线不保证本科录取。",
+     "source": ZJZS},
+    {"id": "Q05", "stage": "出分前后", "q": "三位一体/强基/军警的报名和录取时间怎么排？",
+     "kind": "todo", "answer": "各类型有独立招生简章和时间轴，本项目未收录完整日程，请以各校当年简章和考试院通知为准。",
+     "source": ZJZS},
+
+    # 3.2 初筛院校专业时
+    {"id": "Q06", "stage": "初筛", "q": "这个专业我选考科目符合吗？1 科、2 科、不提要求分别怎么理解？",
+     "kind": "check", "answer": "每条志愿都有选考要求判定，方案里逐条给出通过/不通过与原因；「不提要求」表示任何选考组合都可报。",
+     "source": ZJZS, "field": "subject_req"},
+    {"id": "Q07", "stage": "初筛", "q": "这所学校是公办、民办、独立学院还是中外合作？学费多少？",
+     "kind": "check", "answer": "办学性质看院校主数据，学费看专业级学费字段；校级学费区间不等于某专业的价格，不能混用。",
+     "source": ZJZS, "field": "tuition"},
+    {"id": "Q08", "stage": "初筛", "q": "专业在哪里办学？校区和招生简章写的校址一致吗？",
+     "kind": "check", "answer": "看校区字段（campus_name / school_campus）；多校区学校必须以当年章程明确的培养校区为准。",
+     "source": ZJZS, "field": "campus_name"},
+    {"id": "Q09", "stage": "初筛", "q": "有无单科成绩、外语语种、口试、体检、综合素质评价要求？",
+     "kind": "check", "answer": "这五类要求都在章程门槛账本里，逐条给出通过/不通过；体检类只做降级提示，不直接剔除。",
+     "source": ZJZS, "field": "physical_decision"},
+    {"id": "Q10", "stage": "初筛", "q": "这个专业真实就业率/升学率/留浙比例是多少？数据哪一年、哪个口径？",
+     "kind": "todo", "answer": "就业指标按校/专业分别落库并标注年份与口径；样本量不足的条目系统不给结论。请在「数据分析」页按学校查看。",
+     "source": "项目内 ref_employment_indicator"},
+    {"id": "Q11", "stage": "初筛", "q": "「毕业去向落实率」和「就业率」是不是一回事？",
+     "kind": "answer", "answer": "不是。落实率口径更宽，含升学、出国、灵活就业等；就业率口径更窄。两者不能互相替代，也不能跨年份混比。",
+     "source": "https://www.moe.gov.cn/"},
+    {"id": "Q12", "stage": "初筛", "q": "录取分数高的专业是不是就一定好？",
+     "kind": "answer", "answer": "不是。投档线高低反映的是报考热度和计划数，不等于培养质量或就业好坏，要分开看。",
+     "source": ZJZS},
+
+    # 3.3 方案生成与排序
+    {"id": "Q13", "stage": "方案", "q": "80 个志愿为什么要按这个顺序？第 1 个和第 80 个对学校有区别吗？",
+     "kind": "answer", "answer": "平行志愿按顺序检索，投中即停。排在前面的先被检索，所以顺序决定「先碰到谁」；对学校而言只看是否被投中，不看是第几个。",
+     "source": ZJZS},
+    {"id": "Q14", "stage": "方案", "q": "冲/稳/保是怎么分的？",
+     "kind": "check", "answer": "按预测位次与你的位次差距分档：冲=够得着但不稳，稳=接近，保=明显低于你。本方案的三段分布见一页纸报告。",
+     "source": "项目内 vol_plan_slot", "field": "tier"},
+    {"id": "Q15", "stage": "方案", "q": "「相对把握度」是不是录取概率？",
+     "kind": "answer", "answer": "不是。它是排序用的相对位置分，不是随机抽签的结果。系统给的 18.5%/58.7%/99.1% 是历史回测的落库频率概率，用来比较先后，不是承诺。",
+     "source": ZJZS},
+    {"id": "Q16", "stage": "方案", "q": "能不能把某大学/某专业放到前面？代价是什么？",
+     "kind": "todo", "answer": "可以，但每前移一位就可能挤掉原本更稳的一条。建议改完后重新生成并对比两套方案的档位分布。",
+     "source": "项目内 compare_plans"},
+    {"id": "Q17", "stage": "方案", "q": "为什么同一个分数，别人排的志愿和我不一样？",
+     "kind": "answer", "answer": "因为偏好不同：地域、专业方向、院校层次、可接受学费和校区都会改变候选池，同分不等于同方案。",
+     "source": ZJZS},
+    {"id": "Q18", "stage": "方案", "q": "末位 5 个志愿是不是一定安全？什么情况下仍会退档？",
+     "kind": "check", "answer": "末 5 位是安全网，但不是保险。退档只发生在门槛不满足时：不服从调剂（提前批传统志愿）、单科不达标、体检不合格。普通类平行志愿没有专业调剂环节。",
+     "source": ZJZS, "field": "risk_flags"},
+
+    # 3.4 提交前后
+    {"id": "Q19", "stage": "提交", "q": "投档后被退档，还能补投到第 2、第 3 志愿吗？",
+     "kind": "answer", "answer": "不能。专业平行志愿一轮一次投档，退档后不会再补投到后面的志愿，只能等下一轮或征求志愿。",
+     "source": ZJZS},
+    {"id": "Q20", "stage": "提交", "q": "专业平行志愿有专业服从调剂吗？",
+     "kind": "answer", "answer": "普通类平行志愿是 1 校 1 专业 = 1 个志愿，没有专业服从调剂；提前批传统志愿（5×6）才涉及服从。",
+     "source": ZJZS},
+    {"id": "Q21", "stage": "提交", "q": "提前批录不上，会影响普通类吗？",
+     "kind": "answer", "answer": "提前批未录取不影响后续普通类；一旦被提前批录取，就不再参加后续批次投档。",
+     "source": ZJZS},
+    {"id": "Q22", "stage": "提交", "q": "同分怎么排序？看文化总分、语数、外语还是选考？",
+     "kind": "answer", "answer": "同分按考试院当年公布的排序规则依次比较（通常为文化总分之后比语数等单科），具体顺序以当年文件为准。",
+     "source": ZJZS},
+    {"id": "Q23", "stage": "提交", "q": "提交后还能修改吗？以哪次提交为准？",
+     "kind": "answer", "answer": "在规定填报时段内可以多次修改，以最后一次成功提交为准；截止后不能再改。",
+     "source": ZJZS},
+    {"id": "Q24", "stage": "提交", "q": "志愿表能不能导出成 PDF/CSV 给家人一起看？",
+     "kind": "todo", "answer": "可以。系统支持导出 CSV/MD/JSON，本页的一页纸报告可直接打印成 PDF。",
+     "source": "项目内 tools/plan_export.py"},
+]
+
+
+def risk_cards(plan_id: str | None = None) -> dict[str, Any]:
+    """24 问 + 本方案的风险卡片定位。
+
+    `plan_id` 为空时只返回题库（前端「常见问答」页），
+    给了方案则额外把 check 类问题挂上具体槽位号，点一下就能跳到那条志愿。
+    """
+    cards: list[dict[str, Any]] = []
+    slots = service.plan_slots(plan_id) if plan_id else []
+
+    def locate(field: str) -> list[dict[str, Any]]:
+        """按字段把「值得点开看」的槽位挑出来，最多 8 条。"""
+        if not slots:
+            return []
+        out = []
+        for s in slots:
+            v = s.get(field)
+            if field == "risk_flags" and v:
+                out.append({"slot_no": s["slot_no"], "school": s.get("school_name"),
+                            "major": s.get("enroll_name"), "value": v})
+            elif field == "physical_decision" and (v or "pass") != "pass":
+                out.append({"slot_no": s["slot_no"], "school": s.get("school_name"),
+                            "major": s.get("enroll_name"),
+                            "value": s.get("physical_decision_cn") or v})
+            elif field == "tier" and v:
+                out.append({"slot_no": s["slot_no"], "school": s.get("school_name"),
+                            "major": s.get("enroll_name"), "value": v})
+            elif field in ("tuition", "campus_name", "subject_req") and v:
+                out.append({"slot_no": s["slot_no"], "school": s.get("school_name"),
+                            "major": s.get("enroll_name"), "value": v})
+            if len(out) >= 8:
+                break
+        return out
+
+    for q in QUESTIONS:
+        item = dict(q)
+        if q["kind"] == "check" and q.get("field"):
+            item["slots"] = locate(q["field"])
+        cards.append(item)
+
+    by_stage: dict[str, int] = {}
+    for c in cards:
+        by_stage[c["stage"]] = by_stage.get(c["stage"], 0) + 1
+
+    return {
+        "plan_id": plan_id,
+        "total": len(cards),
+        "by_stage": by_stage,
+        "cards": cards,
+        "wording": {"metric_name": "相对把握度", "forbidden": ["录取概率"]},
+    }

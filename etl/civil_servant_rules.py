@@ -28,8 +28,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "data" / "gaokao.db"
-GENERAL_TXT = ROOT / "raw" / "civil" / "general_2016.txt"
-SPECIAL_TXT = ROOT / "raw" / "civil" / "special_2010.txt"
+GENERAL_TXT = ROOT / "data" / "raw" / "civil" / "general_2016.txt"
+SPECIAL_TXT = ROOT / "data" / "raw" / "civil" / "special_2010.txt"
 OUT = ROOT / "data" / "civil_servant_rules.json"
 
 URL_GENERAL = "https://www.chaozhou.gov.cn/attachment/0/500/500929/3716728.doc"

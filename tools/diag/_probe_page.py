@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def show(year: str, pgno: int, maxrows: int = 14):
-    p = ROOT / "raw" / "plan" / f"rec{year}_new.pdf"
+    p = ROOT / "data" / "raw" / "plan" / f"rec{year}_new.pdf"
     with pdfplumber.open(p) as pdf:
         pg = pdf.pages[pgno - 1]
         vs = sorted({round(l["x0"], 1) for l in pg.lines if abs(l["x0"] - l["x1"]) < 1})

@@ -31,6 +31,21 @@ from plan_boundary import boundary_notes  # noqa: E402
 
 TIER_ORDER = {"冲": 0, "稳": 1, "保": 2}
 
+# 「相对把握度」的口径脚注。只进 MD，不进 CSV ——
+# CSV 是纯数据表，塞说明会破坏列数，家长拿去做透视就炸了。
+# 实测锚点的来源见 tools/diag/diag_plan_prob_truth.py（可重跑复核）。
+PROB_FOOTNOTE = [
+    "> **关于「相对把握度」：这不是录取概率。**",
+    "> 录取是 1:1 投档的阈值判定（位次够就投档并录取），不是随机抽签。",
+    "> 这个数只表示考生位次落在该单元预测波动带里的相对位置"
+    "（带中点 50%、下沿 73%、上沿 27%），用于横向排序，",
+    "> 不能当成「有几成机会」去读。",
+    ">",
+    "> 真实录取率的实测锚点（11 个 2026 方案、871 个可与当年投档线比对的槽位）：",
+    "> 冲档 **18.5%**　稳档 **58.7%**　保档 **99.1%**。",
+    "> 换句话说：保档的实际含义是「几乎必录」，冲档才是真的要赌。",
+]
+
 
 def fetch(con: sqlite3.Connection, plan_id: str) -> tuple[dict, list[dict]]:
     """取一个方案的 (head, slots) 与 profile。
@@ -211,7 +226,19 @@ COLUMNS = [
     ("predicted_rank", "预测位次"),
     ("band_lo", "位次下沿"),
     ("band_hi", "位次上沿"),
-    ("admit_prob", "录取概率"),
+    # ★ 曾经叫「录取概率」（2026-12-10 改，踩坑 #81）。
+    #   这个数来自 volunteer_plan._prob_of()：把「考生位次相对波动带中点
+    #   的位置」过一遍 sigmoid —— 波动带中点记 50%，下沿 73%，上沿 27%。
+    #   它是**相对把握度**，不是频率概率：录取是阈值判定（1:1 投档，位次
+    #   够就录），不是抽签，sigmoid 的展宽纯粹是模型对「线会漂多少」的
+    #   不确定度表达。
+    #   实测（11 个 2026 方案 / 871 个可与当年投档线比对的槽位）：
+    #     冲档 引擎 24.3% → 真实 18.5%
+    #     稳档 引擎 54.8% → 真实 58.7%
+    #     保档 引擎 81.1% → 真实 99.1%   ← 差 18pp，家长会把安全网读弱
+    #   继续叫「概率」等于让家长拿一个未校准的数去做取舍。改名为
+    #   「相对把握度」，并在 MD 脚注里给出实测锚点，把真实口径还回去。
+    ("admit_prob", "相对把握度"),
     ("rank_gap", "位次差"),
     ("subject_req", "选考要求"),
     ("language_limit", "语种限制"),
@@ -333,7 +360,7 @@ def to_md_text(head: dict, rows: list[dict], prof: dict) -> str:
     L.append(f"- 槽位：{head['actual_slots']} 个　覆盖院校：{head['n_schools']} 所"
              f"　冲 {head['n_chase']} / 稳 {head['n_steady']} / 保 {head['n_safe']}")
     L.append(f"- 预测位次区间：{_fmt_num(head['pred_min'])} – {_fmt_num(head['pred_max'])}"
-             f"　录取概率区间：{_fmt_pct(head['prob_min'])} – {_fmt_pct(head['prob_max'])}")
+             f"　相对把握度区间：{_fmt_pct(head['prob_min'])} – {_fmt_pct(head['prob_max'])}")
     if head.get("rule_json"):
         try:
             rule = json.loads(head["rule_json"])
@@ -347,7 +374,7 @@ def to_md_text(head: dict, rows: list[dict], prof: dict) -> str:
     for note in boundary_notes(prof):
         L.append(f"> ⚠️ {note}")
     L.append("")
-    L.append("| # | 档 | 院校 | 专业 | 地点 | 计划 | 学费 | 预测位次 | 概率 | 备注 |")
+    L.append("| # | 档 | 院校 | 专业 | 地点 | 计划 | 学费 | 预测位次 | 把握度 | 备注 |")
     L.append("|---:|:--:|---|---|---|--:|---:|---:|---:|---|")
     for r in rows:
         note = _risk_text(r.get("risk_flags"))
@@ -365,6 +392,8 @@ def to_md_text(head: dict, rows: list[dict], prof: dict) -> str:
             f"{_location_text(r) or '-'} | "
             f"{_fmt_num(r.get('plan_count'))} | {fee} | "
             f"{_fmt_num(r.get('predicted_rank'))} | {_fmt_pct(r.get('admit_prob'))} | {note} |")
+    L.append("")
+    L.extend(PROB_FOOTNOTE)
     L.append("")
     return "\n".join(L)
 
@@ -387,7 +416,7 @@ def list_plans(con: sqlite3.Connection) -> None:
         print("库里还没有方案。")
         return
     print(f"{'plan_id':24s} {'槽位':>4s} {'冲':>4s} {'稳':>4s} {'保':>4s} "
-          f"{'院校':>4s}  概率区间")
+          f"{'院校':>4s}  把握度区间")
     for r in rows:
         print(f"{r['plan_id']:24s} {r['actual_slots']:4d} {r['n_chase']:4d} "
               f"{r['n_steady']:4d} {r['n_safe']:4d} {r['n_schools']:4d}  "
@@ -408,7 +437,7 @@ def main() -> None:
         return
 
     (head, rows), prof = fetch(con, args.plan)
-    out = Path(args.out) if args.out else ROOT / "out" / f"{args.plan}.{args.format}"
+    out = Path(args.out) if args.out else ROOT / "data" / "exports" / f"{args.plan}.{args.format}"
     if args.format == "csv":
         to_csv(head, rows, out)
     elif args.format == "md":

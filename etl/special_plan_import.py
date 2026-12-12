@@ -211,7 +211,11 @@ def main() -> int:
                         (year, sid, m["enroll_name"], "全省", gender, cnt))
                     n_quota += 1
 
+        # 本脚本会 INSERT core_program，须同步刷新 core_major 聚合缓存后再提交。
+        from core_major_agg import refresh as refresh_core_major
+        changed = refresh_core_major(con)
         con.commit()
+        print(f"core_major 聚合缓存同步刷新 {changed} 行")
         print(f"写入院校计划 {n_school}、招生单元 {n_prog}、配额 {n_quota}、选考 {n_subject}")
         print("命中专门范围的公安院校：")
         for r in con.execute(

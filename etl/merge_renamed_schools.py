@@ -47,6 +47,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "etl"))
 
 DB = ROOT / "data" / "gaokao.db"
 PAIRS = ROOT / "data" / "school_renames.json"
@@ -229,8 +230,12 @@ def main() -> None:
             print(f"  {a}  {b}")
 
     if args.apply:
+        # 迁移会增删 core_program 行，必须先刷新 core_major 聚合缓存再提交，
+        # 否则 program_count/first_year/last_year  quietly 滞后（见 core_major_agg）。
+        from core_major_agg import refresh as refresh_core_major
+        changed = refresh_core_major(con)
         con.commit()
-        print("\n已提交。")
+        print(f"\n已提交；core_major 聚合缓存同步刷新 {changed} 行。")
     else:
         con.rollback()
         print("\n预演结束，未写库。加 --apply 提交。")

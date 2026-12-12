@@ -1,48 +1,66 @@
+# ============================================================
+# 本地数据：约 2.2 GB 原始 PDF / 图片 / 快照 + 300 MB SQLite
+# 体积过大，且含第三方原件版权，不随仓库分发。
+# 只保留 DDL 与权威源台账，保证 clone 后能看懂数据结构。
+# ============================================================
+data/*
+!data/schema.sql
+!data/registry/
+data/registry/*
+!data/registry/DATA_LAYOUT.md
+!data/registry/authority_sources.csv
+
+# 小型规则 / 种子 JSON：代码运行需要，纳入版本管理（逐个白名单，勿用通配）
+!data/admit_detail_stats.json
+!data/civil_servant_rules.json
+!data/employment_report_seed.json
+!data/employment_seed.json
+!data/physical_rules.json
+!data/school_renames.json
+!data/special_rules.json
+!data/employment/
+data/employment/*
+!data/employment/official_urls.json
+
+# 数据库与快照
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# 临时与中间产物
+.tmp/
+tmp/
+tmp_ocr/
+*.tmp
+*.bak
+*.bak_*
+
+# 第三方二进制 tools/bin/ 已在历史中跟踪，此处不再忽略（如需瘦身须单独 git rm --cached）
+
+# 日志
+*.log
+
 # Python
 __pycache__/
 *.py[cod]
-*.so
 .venv/
 venv/
-.env
+env/
+*.egg-info/
+.pytest_cache/
 
-# IDE / OS
+# 工具与编辑器
+.workbuddy-ai/
+.claude/
+.playwright-cli/
 .vscode/
 .idea/
 .DS_Store
 Thumbs.db
+desktop.ini
 
-# Large data and generated artifacts (source repo keeps only listed exceptions)
-data/*
-!data/schema.sql
-!data/employment_report_seed.json
-!data/employment_seed.json
-!data/physical_rules.json
-!data/special_rules.json
-!data/civil_servant_rules.json
-!data/school_renames.json
-!data/admit_detail_stats.json
-!data/employment/
-data/employment/*
-!data/employment/official_urls.json
-*.db
-*.db.bak
-*.bak
-*.log
-raw/
-pdf_images/
-tmp_ocr/
-.tmp/
-out/
-snapshots/
-.workbuddy-ai/
-.playwright-cli/
-.claude/
-
-# Excel / images from analysis, not source
-*.xlsx
-*.xls
-*.png
-*.jpg
-*.jpeg
-*.webp
+# 环境变量
+.env
+.env.*

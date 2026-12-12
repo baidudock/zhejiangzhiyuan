@@ -1,0 +1,184 @@
+# 浙江高考志愿智能决策平台
+
+> 以「位次」为唯一可比货币，把浙江省普通类 **80 个平行志愿** 从「凭感觉排」变成「可解释、可复核、可回测」的方案生成系统。
+
+[![Python](https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
+[![FastAPI](https://img.shields.io/badge/FastAPI-1.x-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![SQLite](https://img.shields.io/badge/SQLite-single--file-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
+[![Docs](https://img.shields.io/badge/设计文档-37%20篇-blue)](#文档索引)
+
+---
+
+## 它解决什么问题
+
+浙江普通类是「**1 所院校的 1 个专业（类）= 1 个志愿**」，每段最多 80 个，**1:1 投档、投档即录取**——不存在「投进去又被分数刷掉」。真实退档只有三类：不服从调剂、单科成绩不达标、体检不合格。
+
+这意味着两件事，也是整个项目的出发点：
+
+1. **风险不在投档线，在招生章程。** 分数够不等于能上，选考科目、单科门槛、体检限制、性别锁才是真正的墙。所以硬约束必须结构化解析，不能靠文本模糊匹配。
+2. **分数跨年不可比。** 2025 年一段线 490、2024 年 492，但同分位次能差数千。一切换算以**位次**为基准，通过一分一段表做等效映射。
+
+于是系统的目标不是「算准录取线」——投档线本质是全体考生博弈的结果，不可能被精确预测——而是：**可靠排序 + 给出风险区间 + 每条结论可追溯**。
+
+---
+
+## 五个关键设计判断
+
+| # | 判断 | 含义 |
+|---|---|---|
+| D1 | 模块化单体，不上微服务 | 结构化数据不足百万行，业务复杂度远高于技术复杂度，流量是「一年只尖峰 6 天」的脉冲型 |
+| D2 | 以「招生单元」为原子 | 原子 = 年 × 院校 × 招生专业名称（含方向/校区/办学类型），跨年用 `lineage_key` 关联 |
+| D3 | 位次是唯一货币 | 概率只输出区间与档位，不输出点值；对外统一表述为「**相对把握度**」 |
+| D4 | 数字不上模型 | 所有分数、位次、计划数、概率来自确定性服务，大模型只做意图理解与表达 |
+| D5 | 预计算扛峰值 | 把高频查询压成一次命中，而不是靠扩容 |
+
+---
+
+## 主要能力
+
+- **80 志愿方案生成** —— 冲 / 稳 / 保分档，每个槽位落库可回查，前端展示的每个数字都能在 `vol_plan_slot` 里找到对应行
+- **五道闸门候选池**（`etl/volunteer_pool.py`）—— 选考科目 → 章程硬约束 → 体检受限 → 军警专门准入 → 考生偏好；**排除（exclude）与降级（warn）严格分开**，每条排除都带可解释的原因码
+- **位次预测** —— 历史投档线 + 漂移带宽；缺历史数据的专业用同校同层 peer 中位数做代理预测（`method='proxy_*'` 显式标记，不与真实历史混淆）
+- **家长一页纸报告** —— 风险卡片 + 24 问清单，只讲「相对把握度」，不裸写「录取概率」
+- **数据分析页** —— 位次偏差扫描（按 `lineage_key × batch` 配对）、校级就业汇总、专业趋势
+- **家长问答** —— 规则化回答，先结论后依据，未收录就说不清楚，不编造
+- **导出** —— 方案导出为可打印文件
+
+---
+
+## 技术栈
+
+| 层 | 选型 |
+|---|---|
+| 语言 | Python 3.13+ |
+| 存储 | SQLite 单文件（`data/gaokao.db`），DDL 唯一真源 `data/schema.sql` |
+| 服务 | FastAPI（同步 `def` 路由 + 线程池，见 `webapp/main.py` 顶部说明） |
+| 前端 | 单页 `webapp/static/index.html`，原生 JS，无构建步骤 |
+| 抽取 | RapidOCR + Pillow + NumPy（扫描件、长图、1-bit PNG） |
+| PDF | PyMuPDF（文本层优先，失败回退 OCR） |
+
+---
+
+## 目录结构
+
+```
+etl/                    数据地基与决策引擎（75 个模块）
+├── build.py              多源原始数据 → data/gaokao.db
+├── schema_guard.py       DDL 变更守卫（快照 + 单事务）
+├── volunteer_engine.py   位次归一 / 位次预测 / 冲稳保分档
+├── volunteer_pool.py     五道闸门候选池
+├── volunteer_plan.py     80 槽位编排
+├── rebuild_plans.py      口径变更后全量重建
+└── physical_fingerprint.py  体检结论结构化（唯一实现）
+
+webapp/                 FastAPI 服务 + 单页前端
+├── main.py               /api/plan/*  /api/reference/*  /api/meta/*
+├── service.py            唯一与引擎对话的层（API 只读落库结果，绝不重算）
+├── parent_report.py      一页纸报告
+├── parent_qa.py          家长问答
+├── analysis.py           数据分析
+└── static/index.html
+
+tools/                  巡检、验收与修复（82 个脚本）
+├── healthcheck.py        数据「物理不可能」断言，--strict 进 CI
+├── pool_acceptance.py    候选池分档验收（--all-years --both）
+├── volunteer_backtest.py 历史回测
+├── test_parent_perspective.py  家长视角表述诚实性回归
+└── README.md             各脚本用途与幂等性说明
+
+docs/架构设计/          37 篇架构决策 / 落地报告 / 踩坑清单
+data/                   本地数据（不入库，见下节）
+```
+
+---
+
+## 快速开始
+
+```bash
+git clone https://github.com/baidudock/zhejiangzhiyuan.git
+cd zhejiangzhiyuan
+
+python -m venv .venv
+.venv\Scripts\activate            # Windows
+# source .venv/bin/activate       # macOS / Linux
+
+pip install fastapi uvicorn pydantic pillow numpy rapidocr-onnxruntime pymupdf openpyxl
+
+python -m etl.build               # 建库，产出 data/gaokao.db
+uvicorn webapp.main:app --port 8848
+```
+
+打开 <http://127.0.0.1:8848> 。
+
+> **注意**：仓库不含数据。首次运行前必须按 `data/registry/DATA_LAYOUT.md` 的目录约定自备原始数据，否则服务能启动但查询为空。
+
+---
+
+## 数据说明
+
+**不随仓库分发**：`data/` 全量约 2.2 GB（原始 PDF / 扫描件 / 快照）加 300 MB SQLite。原因有两个——体积远超平台限制，且原始招生简章、就业质量报告的版权归各发布机构。
+
+**入库的只有三样**：
+
+| 文件 | 作用 |
+|---|---|
+| `data/schema.sql` | DDL 唯一真源，约 130 KB，完整数据模型 |
+| `data/registry/DATA_LAYOUT.md` | 目录约定，重建数据时照此归位 |
+| `data/registry/authority_sources.csv` | 权威源台账，每条数据源标注等级与核验方式 |
+
+**来源分级**：考试院 / 教育部 / 高校 `edu.cn` 为 A 级；校方官微、`jysd` 类为条件级（须能验证官网实际链到该子域）；第三方转载（eol、huaue 等）**只用于发现线索，不入库**。
+
+**两条铁律**：
+
+- **年度版本化**：招生计划、专业名称、选科要求、学费每年都可能变，禁止跨年覆盖写。
+- **缺失即留空**：取不到就置 `NULL`，不用估算值填充，不凭投档线反推分专业计划。
+
+---
+
+## 质量与验收
+
+数据正确性不靠肉眼，靠断言。改任何数据前后都跑：
+
+```bash
+python tools/healthcheck.py --strict                  # 物理不可能断言，退出码非 0 即事故
+python tools/pool_acceptance.py --all-years --both    # 候选池分档比例
+python tools/volunteer_backtest.py                    # 历史年份回测
+python tools/test_parent_perspective.py               # 表述诚实性（与数据正确性分工不同）
+```
+
+`tools/healthcheck.py` 覆盖录取、章程、体检、计划、军警准入、就业薪资等各面共 40 余组断言；`tools/README.md` 里每个脚本都标注了是否幂等、是否需要 `--apply`。
+
+---
+
+## 文档索引
+
+设计文档在 `docs/架构设计/`，共 37 篇。建议按这个顺序读：
+
+| 文档 | 内容 |
+|---|---|
+| `01-总体架构设计.md` | 架构基线：业务约束、领域规则 R1–R7、数据/算法/AI 设计 |
+| `02-数据模型落地与缺口报告.md` | 三级 ID 体系与落地差异 |
+| `17-80志愿引擎落地报告.md` | 冲稳保分档与槽位编排 |
+| `23`–`28` | 批次维度、体检结构化、二段边界、单科门槛作用域 |
+| `19-踩坑清单.md` | 80+ 条踩坑记录，改代码前值得先翻 |
+| `36-家长学生需求与技能框架.md` | 产品视角与对外表述规范 |
+
+---
+
+## 边界与免责
+
+- **非官方项目**，与浙江省教育考试院及任何招生机构无关。
+- 系统输出的「相对把握度」是**考生位次相对历年投档线波动带的位置**，不是频率意义上的录取概率，也**不构成填报建议**。
+- 投档线由全体考生填报行为共同决定，任何模型都无法精确预测；本系统提供的是排序与风险区间，不是承诺。
+- 数据版权归原发布机构，仓库内仅保留结构与台账，不含原始文件。
+- 未附开源许可证，默认保留所有权利。如需使用、引用或二次分发，请先联系作者。
+
+---
+
+## English
+
+A decision-support platform for Zhejiang's `gaokao` (college entrance exam) volunteer application. Zhejiang treats *one school × one major* as a single volunteer slot, 80 per segment, with 1:1 admission — once filed, you're in. So the real risk lives in admission charters (subject requirements, single-subject thresholds, physical-examination limits), not in score lines.
+
+The system models rank (`位次`) as the only cross-year comparable currency, applies five hard-constraint gates to build an explainable candidate pool, predicts admission ranks, and assembles an 80-slot plan with chase/steady/safe tiers. Every number shown in the UI traces back to a database row; nothing is recomputed in the API layer.
+
+Data is **not** included in this repository (≈2.2 GB of source documents, copyright held by the original publishers). Only the DDL, the directory conventions, and the source-authority ledger are tracked.

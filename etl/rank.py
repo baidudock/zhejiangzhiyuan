@@ -337,7 +337,7 @@ def write_report(con: sqlite3.Connection, engine: RankEngine) -> Path:
             A(f"| {y} | {len(t.scores)} | {t.scores[0]}–{t.scores[-1]} | {t.total:,} | `{_sha(ROOT/rel)}` |")
     t26 = engine.tables.get(2026)
     if t26:
-        A(f"| 2026 | {len(t26.scores)} | {t26.scores[0]}–{t26.scores[-1]} | {t26.total:,} | `{_sha(ROOT/'raw/2026/浙江省2026年普通高校招生成绩分数段表(总分).pdf')}` |")
+        A(f"| 2026 | {len(t26.scores)} | {t26.scores[0]}–{t26.scores[-1]} | {t26.total:,} | `{_sha(ROOT/'data/raw/2026/浙江省2026年普通高校招生成绩分数段表(总分).pdf')}` |")
     A("\n另存了一张 2026 年「二段线上未录取考生」分数段表（382 行，累计 95,039），"
       "**仅作留证与交叉校验，禁止参与位次换算**，理由见 4.2。\n")
 

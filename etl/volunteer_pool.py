@@ -211,14 +211,27 @@ _COMBO_CACHE: dict[int, int] | None = None
 
 
 def _combo_index_of_mask(mask7: int) -> int | None:
-    """7 位选科掩码 -> combo_index。与 ref_subject_combo 的 35 行一一对应。"""
+    """7 位选科掩码 -> combo_index。与 ref_subject_combo 的 35 行一一对应。
+
+    ★ 缓存必须**先建好再一次性赋值**（2026-12-10 修，踩坑 #80）。
+
+    旧写法是 `_COMBO_CACHE = {}` 之后逐条 `_COMBO_CACHE[m] = ci`。
+    单线程下没问题，但 Web 端把生成请求丢进线程池之后就有了真并发：
+    线程 A 刚把空字典挂上、还没填完，线程 B 进来看到「不是 None」
+    就直接 `.get()` —— 拿到 None，`subject_gate()` 于是返回
+    `R_REQ_UNKNOWN`，该招生单元被当成「选考要求无法判定」踢出候选池。
+    结果是**同一个考生、同样的条件，两次生成的方案不一样**，
+    而且少掉的那几个单元没有任何报错，属于最难查的一类静默少算。
+
+    现在改成局部变量建完再整体赋值：两个线程可能各建一份，但内容相同，
+    谁最后赋值都一样；读到的永远是完整字典。
+    """
     global _COMBO_CACHE
-    if _COMBO_CACHE is None:
-        _COMBO_CACHE = {}
-        combos = sorted(_ALL_COMBOS, key=lambda x: x[0])
-        for ci, m in combos:
-            _COMBO_CACHE[m] = ci
-    return _COMBO_CACHE.get(mask7)
+    cache = _COMBO_CACHE
+    if cache is None:
+        cache = {m: ci for ci, m in sorted(_ALL_COMBOS, key=lambda x: x[0])}
+        _COMBO_CACHE = cache
+    return cache.get(mask7)
 
 
 # 由 ref_subject_combo 生成（见 _load_combos）；先给一份内置兜底，
@@ -583,11 +596,45 @@ def _hit(name: str, pats: Iterable[str]) -> bool:
     return any(p and p in (name or "") for p in pats)
 
 
+def norm_school(name: str | None) -> str:
+    """校名归一，用于**排除名单的精确比对**。
+
+    只做不影响身份的处理：去空白、全角括号转半角、去掉结尾的「(…教学点)」
+    这类**办学点后缀**——它们不是另一所学校，只是同一所学校的不同办学地点。
+    """
+    s = (name or "").strip()
+    s = s.replace("（", "(").replace("）", ")")
+    s = re.sub(r"\s+", "", s)
+    s = re.sub(r"\((?:[^()]*教学点|[^()]*办学点)\)$", "", s)
+    return s
+
+
+def school_matches(school_name: str | None, pats: Iterable[str]) -> bool:
+    """校名归一后**整名相等**判定（排除与偏好共用同一口径）。"""
+    target = norm_school(school_name)
+    return any(p and norm_school(p) == target for p in pats)
+
+
+def school_avoided(school_name: str | None, pats: Iterable[str]) -> bool:
+    """排除院校必须**整名相等**，不能用子串。
+
+    ★ 子串匹配的失效姿势（2026-12-10 实测）：
+      `avoid_schools=["浙江工业大学"]` 会把「浙江工业大学之江学院」
+      ——一所独立学院、录取位次低几万——一起排除掉。
+      家长想避开主校区，却静默失去了一个本来能上的学校，
+      而且池子里少的那 2 所院校在任何界面上都看不出来。
+    归一后再比整名，独立学院与主校区就是两个不同的名字，不会被连带。
+    """
+    return school_matches(school_name, pats)
+
+
 def preference_check(profile: Profile, school_name: str, enroll_name: str,
                      enroll_level: str | None, tuition: float | None) -> tuple[bool, str, list[str]]:
+    # 专业名保留子串语义：「临床医学」应当能命中「临床医学(5+3一体化)」，
+    # 专业名的括号里是学制/方向，不是另一个专业。
     if _hit(enroll_name, profile.avoid_majors):
         return False, f"{R_MAJOR_AVOID}:{enroll_name}", []
-    if _hit(school_name, profile.avoid_schools):
+    if school_avoided(school_name, profile.avoid_schools):
         return False, f"{R_SCHOOL_AVOID}:{school_name}", []
     if profile.levels and enroll_level:
         lv = enroll_level.strip()
@@ -599,9 +646,11 @@ def preference_check(profile: Profile, school_name: str, enroll_name: str,
             return False, f"{R_TUITION_CAP}:{int(tuition)}>{int(profile.tuition_cap)}", []
     elif profile.tuition_cap and not tuition:
         warns.append(W_TUITION_UNKNOWN)
-    if profile.prefer_majors and not _hit(enroll_name, profile.prefer_majors):
-        # 不排除，只记录；编排层可用它加权排序
-        warns.append("PREFER_MISS")
+    # ★ 不再产出 PREFER_MISS（2026-12-10）：
+    #   它曾经是「偏好未命中」的唯一痕迹，但全库没有任何消费者 ——
+    #   只写不读，等于把「偏好完全无效」包装成「已记录」。
+    #   现在偏好由 volunteer_plan._prefer_partition() 真正参与挑选，
+    #   警告反而会把 80 个槽位刷满噪声，故删除。
     return True, "", warns
 
 

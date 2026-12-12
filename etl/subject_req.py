@@ -28,7 +28,7 @@ import sqlite3
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-XK_DIR = ROOT / "raw" / "xk"
+XK_DIR = ROOT / "data" / "raw" / "xk"
 DB_PATH = ROOT / "data" / "gaokao.db"
 
 PDF_2024 = XK_DIR / "2024年普通高校招生专业选考科目要求.pdf"

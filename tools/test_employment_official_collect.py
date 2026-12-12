@@ -142,5 +142,35 @@ ok(E.pick_status({"school": "甲校", "grad_year": 2024}, dup_status) is None,
 ok(E.pick_status({"school": "乙校", "grad_year": 2025}, dup_status)["title"]
    == "唯一报告", "唯一索引仍允许省略 index_url")
 
+
+# ---------------------------------------------------------------------------
+# 8. --replace-huaue 换源：必须留回退痕迹，且新证据确实来自官方域
+# ---------------------------------------------------------------------------
+import json as _json
+from urllib.parse import urlparse as _up
+_st = _json.loads((E.ROOT / "data" / "employment" / "employment_report_status.json")
+                  .read_text(encoding="utf-8"))
+_replaced = [x for x in _st if x.get("replaced_from_huaue")]
+_reclaimed = [x for x in _st if x.get("previous_pdf_error")]
+ok(len(_replaced) > 0, "huaue 换源条目保留了原 PDF 痕迹")
+ok(len(_reclaimed) > 0, "域名迁移导致的 pdf_error 重采保留了旧错误痕迹")
+for _x in _replaced + _reclaimed:
+    _u = _x.get("attachment_url") or ""
+    _h = (_up(_u).hostname or "").lower()
+    # ★ 校方自有非 edu.cn 域也算官方：温州职业技术大学 jy.wzvtc.cn
+    #   （该校根本没有 edu.cn 域，www.wzvtc.edu.cn 不解析）。
+    #   放行条件是 collector 的 verify_school_alt 已核验「校方官网链出该主机」，
+    #   台账 AUTH-SCHOOL-ALT-001。不做 `.cn` 通配 —— 那是公共后缀。
+    ok(_h.endswith(".edu.cn") or _h.endswith(".jysd.com")
+       or E.is_school_alt(_h),
+       f"换源后附件在官方域：{_x['school']} {_x.get('grad_year')}")
+    ok((E.ROOT / (_x.get("txt_path") or "")).exists(),
+       f"换源后正文文件在场：{_x['school']} {_x.get('grad_year')}")
+    ok(int(_x.get("text_chars") or 0) >= 200,
+       f"换源后正文达到最低字数：{_x['school']} {_x.get('grad_year')}")
+for _x in _replaced:
+    ok("huaue" in ((_x.get("replaced_from_huaue") or {}).get("pdf_url") or "").lower(),
+       f"原 PDF 确实来自 huaue 且 URL 留痕：{_x['school']} {_x.get('grad_year')}")
+
 print(f"PASS {PASS} FAIL {FAIL}")
 raise SystemExit(1 if FAIL else 0)
