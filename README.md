@@ -183,11 +183,21 @@ python tools/test_parent_perspective.py               # 表述诚实性（与数
 
 ---
 
-## 边界与免责
+## 数据来源与免责声明
 
-- **非官方项目**，与浙江省教育考试院及任何招生机构无关。
-- 系统输出的「相对把握度」是**考生位次相对历年投档线波动带的位置**，不是频率意义上的录取概率，也**不构成填报建议**。
-- 投档线由全体考生填报行为共同决定，任何模型都无法精确预测；本系统提供的是排序与风险区间，不是承诺。
+**数据从哪来。** 本项目的全部数据收集自公开的互联网信息，绝大部分来自权威渠道：浙江省教育考试院（`zjzs.net`）、教育部及省级教育主管部门、各高校官网（`edu.cn`）。每条数据源的等级与核验方式都记录在 `data/registry/authority_sources.csv` 里，可逐条复核。
+
+**难免有错。** 从公开页面到结构化字段，中间要过采集、OCR、人工转录、口径归一好几道工序。页面改版、扫描件模糊、表头错位、跨年口径变化，任何一处都可能留下疏漏、滞后或偏差。我尽力核验，也写了 40 余组断言守着，但**不敢保证没有错**——数据规模摆在这里，疏漏在所难免。
+
+**请以官方文件为准。** 招生计划、招生章程、选科要求、体检标准、学费，这几项**务必以浙江省教育考试院和各高校当年正式发布的文件为准**。本系统只帮你理解规则、缩小范围，不能替代官方文件，也不能替代你和孩子、和老师的判断。
+
+**责任边界。** 本人不对任何人依据本项目信息作出的填报决策及其结果承担责任。志愿填报关系孩子的前程，请多方核对，谨慎落笔。
+
+**另外几点：**
+
+- 本项目为个人作品，与浙江省教育考试院及任何招生机构无关，不代表任何官方立场。
+- 系统输出的「相对把握度」是考生位次相对历年投档线波动带的位置，不是频率意义上的录取概率，也不构成填报建议。
+- 投档线由全体考生填报行为共同决定，任何模型都无法精确预测；本系统给的是排序与风险区间，不是承诺。
 - 数据版权归原发布机构，仓库内仅保留结构与台账，不含原始文件。
 - 未附开源许可证，默认保留所有权利。如需使用、引用或二次分发，请先联系作者。
 
@@ -200,3 +210,5 @@ A decision-support platform for Zhejiang's `gaokao` (college entrance exam) volu
 The system models rank (`位次`) as the only cross-year comparable currency, applies five hard-constraint gates to build an explainable candidate pool, predicts admission ranks, and assembles an 80-slot plan with chase/steady/safe tiers. Every number shown in the UI traces back to a database row; nothing is recomputed in the API layer.
 
 Data is **not** included in this repository (≈2.2 GB of source documents, copyright held by the original publishers). Only the DDL, the directory conventions, and the source-authority ledger are tracked.
+
+**Disclaimer.** All data is collected from public web sources, predominantly official ones (Zhejiang Education Examination Authority, the Ministry of Education, university `edu.cn` sites). Even so, extraction, OCR, and manual transcription can leave gaps, delays, or misalignments. Always verify admission plans, charters, subject requirements, and physical-examination standards against the official documents published for the current year. This project is an unofficial aid, not advice; the author accepts no liability for any application decision or outcome based on it.
