@@ -244,3 +244,11 @@ Data is **not** included in this repository (≈2.2 GB of source documents, copy
 **Pricing.** It's free, and it's meant to stay free — no membership, no paywall, no gated conclusions. If that ever changes, this section will say so plainly instead of quietly growing a price tag.
 
 **Disclaimer.** All data is collected from public web sources, predominantly official ones (Zhejiang Education Examination Authority, the Ministry of Education, university `edu.cn` sites). Even so, extraction, OCR, and manual transcription can leave gaps, delays, or misalignments. Always verify admission plans, charters, subject requirements, and physical-examination standards against the official documents published for the current year. This project is an unofficial aid, not advice; the author accepts no liability for any application decision or outcome based on it.
+
+---
+
+**关键词 / Keywords**
+
+浙江高考 · 志愿填报 · 志愿填报系统 · 位次换算 · 一分一段表 · 冲稳保 · 平行志愿 · 80 志愿 · 录取位次预测 · 招生章程 · 选考科目 · 体检受限 · 单科门槛 · 退档风险 · 院校专业组 · 高考数据 · 数据治理
+
+gaokao · zhejiang · college-admission · university-admission · admission-prediction · college-application · major-selection · rank-conversion · chinese-education · education · data-engineering · etl · sqlite · fastapi · python · ocr · decision-support · web-scraping
