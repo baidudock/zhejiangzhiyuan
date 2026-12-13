@@ -1,0 +1,63 @@
+name: Sync to Gitee
+
+# GitHub 有提交即自动强制同步到 Gitee；另加每日定时兜底对齐一次。
+on:
+  push:
+  schedule:
+    # 每天 02:30（北京时间 = UTC 18:30）强制对齐一次，兜底 push 触发
+    - cron: '30 18 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# 同一仓库的同步不并发，避免两次强制推送互相覆盖
+concurrency:
+  group: sync-gitee-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: 强制同步到 Gitee
+    runs-on: ubuntu-latest
+    env:
+      GIT_TERMINAL_PROMPT: '0'
+      GIT_SSH_COMMAND: ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes
+    steps:
+      - name: 检出全部分支与标签
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: 配置 Gitee SSH 密钥
+        env:
+          GITEE_SSH_KEY: ${{ secrets.GITEE_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$GITEE_SSH_KEY" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -t ed25519,rsa gitee.com >> ~/.ssh/known_hosts 2>/dev/null
+          ssh -T -o StrictHostKeyChecking=yes git@gitee.com || true
+
+      - name: 强制同步分支与标签
+        run: |
+          set -euo pipefail
+          git config user.name 'gitee-sync-bot'
+          git config user.email 'gitee-sync-bot@users.noreply.github.com'
+          git remote add gitee 'git@gitee.com:gastation/zhejiangzhiyuan.git'
+
+          # 取全部分支（+refs/heads/*:refs/remotes/origin/*），确保非默认分支也同步
+          git fetch --force --prune --tags origin '+refs/heads/*:refs/remotes/origin/*'
+
+          # 强制对齐所有分支；--prune 删除 Gitee 上游已不存在的分支；排除 origin/HEAD 避免建出名为 HEAD 的分支
+          git push --force --prune gitee \
+            'refs/remotes/origin/*:refs/heads/*' \
+            ':(exclude)refs/remotes/origin/HEAD'
+
+          # 强制对齐标签，并清理 Gitee 上多余的标签
+          git push --force --prune gitee --tags
+
+          echo '--- 同步后 Gitee 端状态 ---'
+          git ls-remote --heads --tags gitee
