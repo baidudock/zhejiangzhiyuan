@@ -36,8 +36,16 @@ jobs:
         run: |
           set -euo pipefail
           install -m 700 -d ~/.ssh
-          printf '%s\n' "$GITEE_SSH_KEY" > ~/.ssh/id_ed25519
+          # 去掉可能混入的 CR，并保证末尾换行（Windows 侧生成的密钥可能是 CRLF）
+          printf '%s\n' "$GITEE_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
           chmod 600 ~/.ssh/id_ed25519
+          # 先自检：密钥必须能被直接解析（无口令），否则立刻报错并打印指纹
+          if ! ssh-keygen -y -f ~/.ssh/id_ed25519 > /dev/null 2>&1; then
+            echo "::error::Gitee 私钥无法解析，密钥内容或换行符有问题"
+            wc -c ~/.ssh/id_ed25519
+            md5sum ~/.ssh/id_ed25519
+            exit 1
+          fi
           ssh-keyscan -t ed25519,rsa gitee.com >> ~/.ssh/known_hosts 2>/dev/null
           ssh -T -o StrictHostKeyChecking=yes git@gitee.com || true
 
