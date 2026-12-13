@@ -59,10 +59,10 @@ jobs:
           # 取全部分支（+refs/heads/*:refs/remotes/origin/*），确保非默认分支也同步
           git fetch --force --prune --tags origin '+refs/heads/*:refs/remotes/origin/*'
 
-          # 强制对齐所有分支；--prune 删除 Gitee 上游已不存在的分支；排除 origin/HEAD 避免建出名为 HEAD 的分支
-          git push --force --prune gitee \
-            'refs/remotes/origin/*:refs/heads/*' \
-            ':(exclude)refs/remotes/origin/HEAD'
+          # 强制对齐所有分支；--prune 删除 Gitee 上游已不存在的分支
+          # 注意：refs/remotes/origin/HEAD 只有 clone 才会生成，actions/checkout 不会生成，
+          # 因此通配符不会误建名为 HEAD 的分支
+          git push --force --prune gitee 'refs/remotes/origin/*:refs/heads/*'
 
           # 强制对齐标签，并清理 Gitee 上多余的标签
           git push --force --prune gitee --tags
