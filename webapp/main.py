@@ -47,6 +47,7 @@ import analysis  # noqa: E402
 import parent_qa  # noqa: E402
 import parent_report as parent_report_mod  # noqa: E402
 import catalog  # noqa: E402
+import gaps  # noqa: E402
 # ★ 必须用别名：本模块的路由函数就叫 plan_export，同名会把模块顶掉，
 #   运行期表现为 AttributeError: 'function' object has no attribute 'fetch'。
 #   旧代码把它 import 在函数体内（局部作用域）才侥幸没撞上。
@@ -221,6 +222,21 @@ def analysis_rank_deviation(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/analysis/group")
+def analysis_group(
+        dim: str = "category", year: int = 2025, baseline_year: int = 2024,
+        batch: str = "一段", level: str | None = None,
+        min_samples: int = Query(20, ge=1, le=5000),
+        limit: int = Query(100, ge=1, le=200)) -> dict[str, Any]:
+    """按学科门类 / 专业类聚合位次与计划（同批次配对，给样本量与分母）。"""
+    try:
+        return analysis.group_analysis(
+            dim=dim, year=year, baseline_year=baseline_year, batch=batch,
+            level=level, min_samples=min_samples, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/api/analysis/school/{school_id}/employment")
 def analysis_school_employment(school_id: str,
                                grad_year: int | None = None) -> dict[str, Any]:
@@ -238,6 +254,21 @@ def analysis_school_major_trend(school_id: str, major: str) -> dict[str, Any]:
 def analysis_program_trend(program_id: str) -> dict[str, Any]:
     """某招生单元的同血缘历年投档位次趋势。"""
     return analysis.rank_trend(program_id)
+
+
+# --------------------------------------------------------------------------
+# 数据缺口公开页（只读，不估算、不隐藏、可回溯）
+# --------------------------------------------------------------------------
+@app.get("/api/gaps/summary")
+def gaps_summary(limit: int = Query(200, ge=1, le=1000)) -> dict[str, Any]:
+    """全库缺口总览：按原因聚合 + 按学校明细。"""
+    return gaps.summary(limit)
+
+
+@app.get("/api/gaps/school/{school_id}")
+def gaps_school(school_id: str) -> dict[str, Any]:
+    """单校缺口明细：为什么这所学校的某项数据是空的。"""
+    return gaps.by_school(school_id)
 
 
 # --------------------------------------------------------------------------

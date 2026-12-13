@@ -150,6 +150,7 @@ def check_report(plan_id: str) -> None:
         " ".join(t["meaning"] for t in r["tiers"]),
         (r["safety_net"] or {}).get("detail", ""),
         (r.get("evidence") or {}).get("note", ""),
+        (r.get("reputation") or {}).get("warning", ""),
         " ".join(r["todo"]),
     ])
     n_forbidden_report = page_text.count("录取概率")
@@ -215,6 +216,77 @@ def check_report(plan_id: str) -> None:
         nums = [str(i["slot_no"]) for i in sn.get("hard_risk_items") or []]
         ok(all(f"第{n}位" in sn["detail"] for n in nums[:3]),
            "有硬风险时说明里点出具体槽位号")
+
+    print("=== 6b. D 级社会评价 ===")
+    rep = r.get("reputation") or {}
+    ok("reputation" in r, "报告含社会评价区块（缺失即降级，不阻断）")
+    ok(rep.get("level") == "D", f"社会评价标注为 D 级（实得 {rep.get('level')}）")
+    ok(bool(rep.get("warning")), "社会评价带非官方警示语")
+    warn = rep.get("warning") or ""
+    ok("民间" in warn and "参考" in warn, "警示语点明「民间榜单、仅供参考」")
+    ok("不参与" in warn, "警示语点明不参与档位/预测/排序")
+    # 趋势口径：只允许逐年名次序列，不得出现跨校比较字段
+    for it in rep.get("items") or []:
+        for ln in it.get("lines") or []:
+            ok(len(ln["years"]) == len(ln["ranks"]),
+               f"{it['school_name']} 年份与名次一一对应")
+            ok(ln["years"] == sorted(ln["years"]),
+               f"{it['school_name']} 年份按升序排列")
+            ok("score" not in ln, f"{it['school_name']} 不展示榜单分数（口径不一）")
+    # 数据库层复核：D 级隔离一旦被破坏，报告必须拒绝展示
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    try:
+        bad = con.execute(
+            "SELECT COUNT(*) FROM ref_school_reputation "
+            "WHERE authority_level <> 'D' OR is_official <> 0 OR use_in_engine <> 0"
+        ).fetchone()[0]
+    finally:
+        con.close()
+    ok(bad == 0, f"D 级标签隔离完好（越界 {bad} 行）")
+
+    print("=== 6c. 专业级就业证据 ===")
+    me = r.get("major_employment") or {}
+    ok("major_employment" in r, "报告含专业级就业区块（缺失即降级，不阻断）")
+    ok(me.get("total") == len(slots), "专业级区块覆盖全部槽位（含未收录）")
+    ok(me.get("covered") == len([i for i in me.get("items") or []
+                                if i.get("status") == "ok"]),
+       "covered 与 status=ok 条数一致")
+    # 绝不跨专业借用：每条 ok 的指标必须能按 (school_id, major_id) 回溯到活跃行
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    try:
+        for it in me.get("items") or []:
+            if it.get("status") != "ok":
+                ok(not it.get("metrics"), f"槽位 {it['slot_no']} 未收录时不给任何数值")
+                continue
+            for m in it.get("metrics") or []:
+                row = con.execute(
+                    """SELECT 1 FROM ref_major_employment e
+                        JOIN core_program p ON p.major_id = e.major_id
+                        JOIN vol_plan_slot v ON v.program_id = p.program_id
+                       WHERE v.plan_id = ? AND v.slot_no = ?
+                         AND e.school_id = v.school_id
+                         AND e.metric_code = ? AND e.grad_year = ?
+                         AND coalesce(e.note,'') NOT LIKE '%[QUARANTINED]%'
+                         AND coalesce(e.note,'') NOT LIKE '%[SUPERSEDED]%'
+                       LIMIT 1""",
+                    (plan_id, it["slot_no"], m["metric_code"],
+                     m["grad_year"])).fetchone()
+                ok(row is not None,
+                   f"槽位 {it['slot_no']} {m['metric_name']} 可回溯到活跃行"
+                   f"（{m['grad_year']} 届）")
+    finally:
+        con.close()
+    # 口径名不得混用
+    for it in me.get("items") or []:
+        for m in it.get("metrics") or []:
+            ok(m["metric_name"] != "就业率" or m["metric_code"] == "employment_rate",
+               "「就业率」只对应 employment_rate")
+            ok(m["metric_name"] != "毕业去向落实率"
+               or m["metric_code"] == "graduation_rate",
+               "「毕业去向落实率」只对应 graduation_rate")
+            if m.get("sample") is not None:
+                ok(m["sample_low"] == (m["sample"] < me["min_sample"]),
+                   "样本不足标注与阈值一致")
 
 
 def check_readonly(plan_id: str) -> None:

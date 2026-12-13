@@ -174,6 +174,18 @@ def one_page_report(plan_id: str) -> dict[str, Any]:
                   for s in tail5],
     }
 
+    # ---- 4c. 专业级就业证据（同校 + 同专业，绝不跨专业借用）----
+    # 家长最容易误读的就是这里：学校没给专业级数据时，任何「拿全校数凑一下」
+    # 都是造数。所以只按 (school_id, major_id) 精确匹配，命中不了就明确说未收录。
+    major_emp = _major_employment_block(slots)
+
+    # ---- 4b. 社会评价（D 级，仅参考，禁入引擎）----
+    # 家长最常问「这学校算不算好」。软科/校友会都是民间榜单，只做**同一条志愿
+    # 的年度趋势**，绝不做跨校比较、绝不进入档位/位次/概率计算。
+    # 措辞铁律：本页全页只允许 Q15 一处「录取概率」否定句，这里也不能写
+    # 「不代表录取概率」，只能正面说它是「民间榜单，仅供参考」。
+    reputation = _reputation_block(slots)
+
     # ---- 5. 数据依据（来源徽章 + 年份 + 口径）----
     n_verified = sum(1 for s in slots if s.get("site_badge") == "verified")
     evidence = {
@@ -185,6 +197,11 @@ def one_page_report(plan_id: str) -> dict[str, Any]:
         "sources": [
             {"name": "浙江省教育考试院（一分一段 / 投档线 / 计划）", "url": ZJZS, "level": "A"},
             {"name": "各校本科招生章程（校方官网原件）", "url": "见每条志愿的章程链接", "level": "A"},
+            {"name": "软科中国大学排名（D 级民间榜单，仅参考）",
+             "url": "https://www.shanghairanking.cn/rankings/bcur/2025", "level": "D"},
+            {"name": "校友会中国大学排名（D 级民间榜单，仅参考）",
+             "url": "http://www.chinaxy.com/2022index/news/news.jsp?information_id=15885",
+             "level": "D"},
             {"name": "项目内落库快照 vol_plan_slot", "url": "只读，不重算", "level": "内部"},
         ],
         # 措辞铁律：全页只允许 Q15 出现一次否定句。这里不能再说
@@ -207,6 +224,9 @@ def one_page_report(plan_id: str) -> dict[str, Any]:
         todo.append(f"末 5 位有 {len(tail5_hard)} 条硬风险，必须换掉或重新生成方案")
     todo.append("导出 CSV/PDF 与家人一起过一遍，确认地域、学费、校区可接受")
     todo.append("提交前在系统里再跑一次「提交前核对清单」")
+    if reputation["schools_with_labels"]:
+        todo.append("民间榜单只当参考：想验证学校实力，去看学科评估、"
+                    "国家一流专业和校方就业质量报告原件")
 
     return {
         "plan_id": plan_id,
@@ -220,9 +240,242 @@ def one_page_report(plan_id: str) -> dict[str, Any]:
         "must_watch": must_watch,
         "tiers": tiers,
         "safety_net": safety,
+        "reputation": reputation,
+        "major_employment": major_emp,
         "evidence": evidence,
         "todo": todo,
         "wording": {"metric_name": "相对把握度", "forbidden": ["录取概率"]},
+    }
+
+
+# ---------------------------------------------------------------------------
+# 专业级就业证据：同校 + 同 major_id 精确匹配。
+# 三条铁律：
+#   1. **绝不跨专业借用**：专业没数据就用全校数，家长会把它当成本专业的就业率。
+#   2. **绝不用旧版行**：`[QUARANTINED]` / `[SUPERSEDED]` 一律不参与展示。
+#   3. **样本量不足要明说**：同一口径多年/多行时，取「届次最新 → 样本量最大」，
+#      并把届次、样本量、口径名一起报出来；样本 < MIN_SAMPLE 标注「样本不足」。
+# ---------------------------------------------------------------------------
+METRIC_CN = {
+    "graduation_rate": "毕业去向落实率",
+    "employment_rate": "就业率",
+    "further_study_rate": "升学率",
+    "major_relatedness": "专业相关度",
+    "avg_monthly_salary": "月收入",
+}
+METRIC_NOTE = {
+    "graduation_rate": "口径最宽，含升学、出国、灵活就业",
+    "employment_rate": "口径较窄，不含升学与出国",
+    "further_study_rate": "含国内升学与出国（境）深造",
+    "major_relatedness": "工作与所学专业的相关程度，非就业率",
+    "avg_monthly_salary": "月收入，单位与统计口径各校不同，不可跨校比",
+}
+MIN_SAMPLE = 10
+
+
+def _major_employment_block(slots: list[dict[str, Any]]) -> dict[str, Any]:
+    """给每条志愿挂上「同校同专业」的就业指标；命中不了就如实说未收录。"""
+    empty = {"available": False, "covered": 0, "total": len(slots),
+             "note": "本项目只展示校方就业质量报告中的专业级指标，"
+                     "未收录的专业不会用全校数据顶替。"}
+    pairs: dict[tuple[str, str], list[dict[str, Any]]] = {}
+    try:
+        con = service.connect()
+        try:
+            # 方案的 program_id → major_id（core_program 是唯一可信映射）
+            pid2mid: dict[str, str] = {}
+            pids = [s["program_id"] for s in slots if s.get("program_id")]
+            for i in range(0, len(pids), 500):
+                chunk = pids[i:i + 500]
+                for r in con.execute(
+                        f"SELECT program_id, major_id FROM core_program "
+                        f"WHERE program_id IN ({','.join('?' * len(chunk))})", chunk):
+                    if r["major_id"]:
+                        pid2mid[r["program_id"]] = r["major_id"]
+            if not pid2mid:
+                return empty
+            keys = {(s["school_id"], pid2mid[s["program_id"]])
+                    for s in slots if s.get("program_id") in pid2mid}
+            rows = con.execute(
+                """SELECT school_id, major_id, metric_code, value_num, unit,
+                          level_scope, grad_year, grad_count, confidence, note,
+                          source_title, source_url, source_caption, source_line
+                     FROM ref_major_employment
+                    WHERE coalesce(note,'') NOT LIKE '%[QUARANTINED]%'
+                      AND coalesce(note,'') NOT LIKE '%[SUPERSEDED]%'""").fetchall()
+        finally:
+            con.close()
+    except Exception:  # 表缺失/只读异常 → 不出这一块，不影响主报告
+        return empty
+
+    for r in rows:
+        k = (r["school_id"], r["major_id"])
+        if k in keys:
+            pairs.setdefault(k, []).append(dict(r))
+
+    items: list[dict[str, Any]] = []
+    covered = 0
+    for s in slots:
+        mid = pid2mid.get(s.get("program_id"))
+        cand = pairs.get((s["school_id"], mid), []) if mid else []
+        if not cand:
+            items.append({
+                "slot_no": s["slot_no"], "school": s.get("school_name"),
+                "major": s.get("enroll_name"), "status": "not_collected",
+                "detail": "校方报告未提供该专业级数据，或我们还没取到原件。",
+            })
+            continue
+        # 每个指标取一行：届次最新 → 样本量最大 → confidence 高
+        by_metric: dict[str, dict[str, Any]] = {}
+        for r in cand:
+            cur = by_metric.get(r["metric_code"])
+            score = (r["grad_year"] or 0,
+                     r["grad_count"] or 0,
+                     1 if r["confidence"] == "high" else 0)
+            if cur is None:
+                by_metric[r["metric_code"]] = r
+                by_metric[r["metric_code"]]["_score"] = score
+            elif score > cur["_score"]:
+                by_metric[r["metric_code"]] = r
+                by_metric[r["metric_code"]]["_score"] = score
+        metrics = []
+        for code, r in by_metric.items():
+            n = r.get("grad_count")
+            metrics.append({
+                "metric_code": code,
+                "metric_name": METRIC_CN.get(code, code),
+                "caliber_note": METRIC_NOTE.get(code, ""),
+                "value": r["value_num"],
+                "unit": r.get("unit") or "%",
+                "grad_year": r.get("grad_year"),
+                "level_scope": r.get("level_scope"),
+                "sample": n,
+                "sample_low": bool(n is not None and n < MIN_SAMPLE),
+                "confidence": r.get("confidence"),
+                "source_title": r.get("source_title"),
+                "source_url": r.get("source_url"),
+                "source_caption": r.get("source_caption"),
+            })
+        metrics.sort(key=lambda m: (m["metric_code"] != "graduation_rate",
+                                    m["metric_name"]))
+        covered += 1
+        items.append({
+            "slot_no": s["slot_no"], "school": s.get("school_name"),
+            "major": s.get("enroll_name"), "status": "ok",
+            "metrics": metrics,
+        })
+
+    return {
+        "available": covered > 0,
+        "covered": covered,
+        "total": len(slots),
+        "items": items,
+        "min_sample": MIN_SAMPLE,
+        "note": ("只展示「同校 + 同专业」的校方报告指标；命中不了就写未收录，"
+                 "不会用全校总体数替代本专业。样本量小于 "
+                 f"{MIN_SAMPLE} 人的条目标注「样本不足」，只能当参考。"),
+    }
+
+
+# ---------------------------------------------------------------------------
+# D 级社会评价：只读 `ref_school_reputation`，表结构 CHECK 已禁止入引擎。
+# 展示口径三条铁律：
+#   1. 只做**年度趋势**（同一学校 2022→2025），不做跨校排名比较——
+#      跨校比会被家长当成「选校结论」，而这两张榜单的方法论各不相同。
+#   2. 只呈现名次，不呈现分数（分数口径各家不同，容易被当成录取分）。
+#   3. 一定带上「民间榜单、非官方」的警示与原件链接，不遮挡、不美化。
+# ---------------------------------------------------------------------------
+REPUTATION_WARNING = (
+    "以下为民间机构发布的大学排名（软科、校友会），属 D 级社会评价，"
+    "非教育主管部门发布，仅供参考。它们不参与本方案的档位划分、"
+    "位次预测与把握度排序；判断学校实力请以学科评估、国家一流专业、"
+    "校方就业质量报告原件为准。"
+)
+
+
+def _reputation_block(slots: list[dict[str, Any]]) -> dict[str, Any]:
+    """按方案里的院校聚合软科历年名次。任何异常都降级成空块，不阻断报告。"""
+    empty = {"available": False, "warning": REPUTATION_WARNING,
+             "schools_with_labels": 0, "items": []}
+    sids = []
+    seen = set()
+    for s in slots:
+        sid = s.get("school_id")
+        if sid and sid not in seen:
+            seen.add(sid)
+            sids.append(sid)
+    if not sids:
+        return empty
+    try:
+        con = service.connect()
+        try:
+            rows = con.execute(
+                f"""SELECT r.school_id, s.name, r.provider, r.year, r.rank_no,
+                           r.source_url, r.authority_level, r.is_official,
+                           r.use_in_engine
+                      FROM ref_school_reputation r
+                      JOIN core_school s ON s.school_id = r.school_id
+                     WHERE r.school_id IN ({','.join('?' * len(sids))})
+                       AND r.label_type = 'ranking'
+                     ORDER BY s.name, r.provider, r.year""",
+                sids).fetchall()
+        finally:
+            con.close()
+    except Exception:  # 表缺失 / 只读库异常 → 不出社会评价，不影响主报告
+        return empty
+    if not rows:
+        return empty
+
+    # 结构校验：一旦发现非 D 级或标记入引擎，整块不展示（宁可缺，不可错）
+    for r in rows:
+        if r["authority_level"] != "D" or r["is_official"] or r["use_in_engine"]:
+            return dict(empty, error="D 级隔离被破坏，已拒绝展示")
+
+    by_school: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        d = by_school.setdefault(r["school_id"], {
+            "school_id": r["school_id"], "school_name": r["name"],
+            "series": {}, "sources": {},
+        })
+        d["series"].setdefault(r["provider"], []).append(
+            {"year": r["year"], "rank_no": r["rank_no"]})
+        d["sources"][r["provider"]] = r["source_url"]
+
+    items = []
+    for d in by_school.values():
+        lines = []
+        for provider in ("软科",):
+            pts = sorted(d["series"].get(provider, []),
+                         key=lambda x: x["year"])
+            if len(pts) < 2:
+                continue
+            lines.append({
+                "provider": provider,
+                "years": [p["year"] for p in pts],
+                "ranks": [p["rank_no"] for p in pts],
+                "latest": pts[-1]["rank_no"],
+                "earliest": pts[0]["rank_no"],
+                "trend": ("名次上升" if pts[-1]["rank_no"] < pts[0]["rank_no"]
+                          else "名次下降" if pts[-1]["rank_no"] > pts[0]["rank_no"]
+                          else "名次持平"),
+                "source_url": d["sources"].get(provider),
+            })
+        if not lines:
+            continue
+        items.append({
+            "school_id": d["school_id"],
+            "school_name": d["school_name"],
+            "lines": lines,
+            "note": "名次数字越小越靠前；仅反映该榜单自身的评价体系。",
+        })
+
+    items.sort(key=lambda x: (x["lines"][0]["latest"] or 9999))
+    return {
+        "available": bool(items),
+        "warning": REPUTATION_WARNING,
+        "level": "D",
+        "schools_with_labels": len(items),
+        "items": items,
     }
 
 

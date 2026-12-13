@@ -181,3 +181,131 @@ def school_employment(school_id: str, grad_year: int | None = None) -> dict[str,
                 "majors": len(result), "rows": len(rows), "data": result}
     finally:
         con.close()
+
+
+# ---------------------------------------------------------------------------
+# L2 指标：按门类 / 专业类聚合的位次与计划
+# ---------------------------------------------------------------------------
+GROUP_DIMS = ("category", "major_class")
+
+
+def _round(v: float | None) -> int | None:
+    return None if v is None else int(round(v))
+
+
+def _median_rank(con: sqlite3.Connection, dim: str, grp: str, year: int,
+                 batch: str, level: str | None) -> int | None:
+    """组内本年最低位次的中位数（SQLite 无 median，用 OFFSET 取中位）。"""
+    cond_lv, args = "", []
+    if level:
+        cond_lv, args = " AND p.enroll_level = ?", [level]
+    row = con.execute(f"""
+        WITH x AS (
+          SELECT MIN(a.min_rank) v
+            FROM admit_record a
+            JOIN core_program p ON p.program_id = a.program_id
+            JOIN core_major m ON m.major_id = p.major_id
+           WHERE p.year = ? AND a.batch = ? AND m.{dim} = ?{cond_lv}
+             AND a.min_rank IS NOT NULL
+           GROUP BY p.lineage_key
+           ORDER BY v)
+        SELECT AVG(v) FROM (SELECT v FROM x
+                             LIMIT 2 - (SELECT COUNT(*) FROM x) % 2
+                            OFFSET (SELECT (COUNT(*) - 1) / 2 FROM x))""",
+        (year, batch, grp, *args)).fetchone()
+    return _round(row[0]) if row else None
+
+
+def group_analysis(dim: str = "category", year: int = 2025,
+                   baseline_year: int = 2024, batch: str = "一段",
+                   level: str | None = None,
+                   min_samples: int = 20, limit: int = 100) -> dict[str, Any]:
+    """按学科门类（category）或专业类（major_class）聚合位次与计划。
+
+    口径（不可省的几条）：
+      · 分类只取 `core_major` 已由官方目录回填的门类/专业类；
+        目录外名称（category IS NULL）单独计入分母，绝不猜分类。
+      · 位次必须按 (lineage_key, batch) 配对，且**只在同一批次内**聚合；
+        一段/二段量级差一个数量级，混算会把口径差异说成「门槛变化」。
+      · 均值给「组内配对血缘均值」，另附 `median_rank` 中位数；
+        位次分布长尾，只报均值容易被个别极端值带走。
+      · 每组都给样本量 n（配对血缘数），n < min_samples 的组剔除并列进
+        `dropped`，避免用几条样本讲趋势。
+    """
+    if dim not in GROUP_DIMS:
+        raise ValueError(f"dim 只能是 {GROUP_DIMS}")
+    if year == baseline_year:
+        raise ValueError("目标年与基准年不能相同")
+    if min_samples < 1:
+        raise ValueError("min_samples 至少为 1")
+    con = service.connect()
+    try:
+        # 1) 先给分母：本批次本年有分类的血缘 / 全部血缘
+        cov = con.execute("""
+            SELECT COUNT(DISTINCT p.lineage_key) total,
+                   COUNT(DISTINCT CASE WHEN m.category IS NOT NULL
+                                       THEN p.lineage_key END) classified
+              FROM core_program p
+              LEFT JOIN core_major m ON m.major_id = p.major_id
+              JOIN admit_record a ON a.program_id = p.program_id
+             WHERE p.year = ? AND a.batch = ?""",
+            (year, batch)).fetchone()
+        total_lineage, classified = cov["total"], cov["classified"]
+
+        cond_lv, lv_args = "", []
+        if level:
+            cond_lv, lv_args = " AND p.enroll_level = ?", [level]
+        sql = f"""
+            WITH r AS (
+              SELECT p.lineage_key, p.year, a.batch, m.{dim} AS grp,
+                     MIN(a.min_rank) min_rank, SUM(a.plan_count) plan_count
+                FROM admit_record a
+                JOIN core_program p ON p.program_id = a.program_id
+                JOIN core_major m ON m.major_id = p.major_id
+               WHERE p.year IN (?, ?) AND a.batch = ?{cond_lv}
+                 AND m.{dim} IS NOT NULL
+               GROUP BY p.lineage_key, p.year, a.batch, m.{dim}),
+            paired AS (
+              SELECT b.grp grp, b.min_rank base_rank, t.min_rank target_rank,
+                     b.plan_count base_plan, t.plan_count target_plan
+                FROM r b JOIN r t
+                  ON b.lineage_key = t.lineage_key AND b.batch = t.batch
+               WHERE b.year = ? AND t.year = ?)
+            SELECT grp, COUNT(*) n,
+                   AVG(base_rank) base_rank, AVG(target_rank) target_rank,
+                   AVG(target_rank - base_rank) delta,
+                   AVG(base_plan) base_plan, AVG(target_plan) target_plan
+              FROM paired GROUP BY grp"""
+        raw = _rows(con, sql, (baseline_year, year, batch, *lv_args,
+                               baseline_year, year))
+        rows: list[dict[str, Any]] = []
+        for r in raw:
+            base_plan, target_plan = r["base_plan"], r["target_plan"]
+            rows.append({
+                "group": r["grp"], "n": r["n"],
+                "base_rank": _round(r["base_rank"]),
+                "target_rank": _round(r["target_rank"]),
+                "median_rank": _median_rank(con, dim, r["grp"], year, batch, level),
+                "delta": _round(r["delta"]),
+                "base_plan": _round(base_plan),
+                "target_plan": _round(target_plan),
+                "plan_pct": (_round((target_plan - base_plan) / base_plan * 100)
+                             if base_plan else None),
+            })
+        kept = [r for r in rows if r["n"] >= min_samples]
+        dropped = [r for r in rows if r["n"] < min_samples]
+        kept.sort(key=lambda x: (-x["n"], x["group"]))
+        dropped.sort(key=lambda x: -x["n"])
+        return {
+            "dim": dim, "year": year, "baseline_year": baseline_year,
+            "batch": batch, "level": level, "min_samples": min_samples,
+            "denominator": {"total_lineage": total_lineage,
+                            "classified_lineage": classified,
+                            "unclassified_lineage": total_lineage - classified},
+            "groups": kept[:limit], "returned": min(len(kept), limit),
+            "group_count": len(kept), "dropped": dropped[:limit],
+            "note": ("位次越小越好；delta>0 表示门槛放松。均值按组内配对血缘计算，"
+                     "另给中位数。目录外名称不计入任何分组。"),
+        }
+    finally:
+        con.close()
