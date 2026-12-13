@@ -38,6 +38,41 @@ PLAN_TYPE = "三位一体"
 
 
 # ---------------------------------------------------------------------------
+# 0. 页级 OCR 缓存
+# ---------------------------------------------------------------------------
+def make_page_cached_ocr(rapid):
+    """给 RapidOCR 套一层「同一张页图只识别一次」的缓存。
+
+    ★ 只拦「单参数 + 纯路径」的调用形态。
+      `rec_only_read()` 会把**字形数组**和 use_det/use_cls/use_rec 关键字
+      一起传进来，那是一次独立的单格识别，既不该缓存也**不能改写参数**。
+      早期版本把所有调用都当路径处理，数组被 str() 成超长键、关键字被丢掉，
+      rec-only 通道整条失效 → 浙江警察学院 2025 的 '06'（实为 '90'）
+      再也没被纠正，合计从 84 变成 966。
+
+    失效姿势（本函数的存在理由）：
+      ① 用 `**kw` 判断过于宽松（如 `if not a` 或忽略 kw），字形数组被当路径；
+      ② 只判 `len(a)==1` 不判类型，ndarray 也会进缓存；
+      ③ 缓存键用 `id(a[0])` 而非内容，同一页换个 Path 实例就失效。
+
+    返回形状必须与 `RapidOCR.__call__` 一致（调用点统一用 `ocr(path)[0]`），
+    故缓存命中回 `(boxes, None)`。
+    """
+    memo: dict[str, list] = {}
+
+    def ocr(*a, **kw):
+        if len(a) == 1 and not kw and isinstance(a[0], (str, Path)):
+            key = str(a[0])
+            if key not in memo:
+                memo[key] = rapid(key)[0] or []
+            return (memo[key], None)
+        return rapid(*a, **kw)
+
+    ocr.cache = memo          # 供测试与诊断查看命中情况
+    return ocr
+
+
+# ---------------------------------------------------------------------------
 # 1. 正文直述：「小学教育（师范）专业70名、学前教育（师范）专业60名…」
 # ---------------------------------------------------------------------------
 def parse_prose_plan(text: str) -> list[dict]:
@@ -55,6 +90,19 @@ def parse_prose_plan(text: str) -> list[dict]:
     seg = re.split(r"第[一二三四五六七八九十百]+条", seg)[0]
     out: list[dict] = []
     for part in re.split(r"[、,，；;]", seg):
+        # 变体：整段用引号包专业名再写「招生N名」——
+        # 杭师大复硕 2024「“物理学（…试验班）（师范）”招生40名」。
+        # 专业名本身不含「专业」二字，且名字里带括号/加号，通用分支匹配不到。
+        q = re.search(r"[“\"]([^“”\"]{4,80})[”\"]\s*招生\s*(\d{1,4})\s*(?:名|人)", part)
+        if q:
+            major = re.sub(r"\s+", "", q.group(1))
+            count = int(q.group(2))
+            if 0 < count <= 2000:
+                out.append({"major_name": major, "plan_count": count,
+                            "subject_req": None, "duration": None, "tuition": None,
+                            "category": None, "remark": "章程正文直述计划数",
+                            "snippet": q.group(0).strip()})
+            continue
         p = re.search(r"(.+?)专业\s*(\d{1,4})\s*(?:名|人)", part)
         if not p:
             continue
@@ -83,7 +131,10 @@ def parse_prose_plan(text: str) -> list[dict]:
 _BAD_IMG = ("logo", "icon", "qrcode", "ewm", "tpl/", "htmlres", "template",
             "_visitcount", "banner", "/template/images", "/r/cms/", "spacer",
             "weixin", "wxlogo", "bg.", "home.", "sous.", "menu.", "close.", "fdj.",
-            "li-icon", "more.gif", "arrow")
+            "li-icon", "more.gif", "arrow",
+            # 站点通用 UI 小图：/img/wb.png（微博）、xcx（小程序）、qq 等。
+            # 博达站的正文附件在 /__local/ 下，这些 /img/ 小图一律不是正文。
+            "/img/wb.", "/img/xcx", "/img/qq", "/img/weibo", "/img/wx")
 
 
 def _js_unescape(s: str) -> str:
@@ -116,7 +167,12 @@ def discover_attachments(page_html: str, page_url: str,
     # 两类 PDF：普通 <a href=...pdf>，以及 VSB/CMS 内嵌播放器 <div pdfsrc=...pdf>。
     # 只看 href 会把「章程正文就是一份内嵌 PDF」的页面误判成无表（湖州学院）。
     for pattern in (r'<a[^>]+href\s*=\s*["\']([^"\']+\.pdf(?:\?[^"\']*)?)["\']',
-                    r'\b(?:pdfsrc|pdfSrc|data-pdf)\s*=\s*["\']([^"\']+\.pdf(?:\?[^"\']*)?)["\']'):
+                    r'\b(?:pdfsrc|pdfSrc|data-pdf)\s*=\s*["\']([^"\']+\.pdf(?:\?[^"\']*)?)["\']',
+                    # 博达/VSB 的 PDF 播放器：showVsbpdfIframe("/__local/...pdf", ...)。
+                    # 只看 href/pdfsrc 会漏掉它——温州大学 2025/2026 正文挂的就是
+                    # 这种 PDF，页面另有 vsb_pdf_image_data 图片数组，于是采集器
+                    # 只走图片 OCR（跨页大表读不全），从未读到带文本层的原件。
+                    r'showVsbpdfIframe\(\s*["\']([^"\']+\.pdf(?:\?[^"\']*)?)["\']'):
         for m in re.finditer(pattern, src, re.I | re.S):
             u = urllib.parse.urljoin(page_url, H.unescape(m.group(1)))
             if any(k in u.lower() for k in ("template", "/tpl/", "logo")):
@@ -137,11 +193,28 @@ def discover_attachments(page_html: str, page_url: str,
         if u not in seen:
             seen.add(u); out.append((u, "img"))
 
+    # 博达/VSB 建站把正文渲染成图片：`var vsb_pdf_image_data = ["/__local/..jpg", ...]`。
+    # 这些图不在任何 <img> 标签里，只看标签会把「正文就是图片」的章程页误判成
+    # 「没有计划表」——实测嘉兴南湖学院 ×3、温州大学 ×2 共 5 个源卡在这里。
+    # 数组是**按页序**排列的，必须保序追加（不能排序打乱）。
+    for m in re.finditer(r'vsb_pdf_image_data\s*=\s*\[(.*?)\]', src, re.S):
+        for u in re.findall(r'["\']([^"\']+)["\']', m.group(1)):
+            if u.startswith(("data:", "javascript:")):
+                continue
+            if any(k in u.lower() for k in _BAD_IMG):
+                continue
+            au = urllib.parse.urljoin(page_url, H.unescape(u))
+            if au not in seen:
+                seen.add(au); out.append((au, "img"))
+
     # 正文大图/附件优先；缩略图与通用文件名靠后
     def rank(x: tuple[str, str]) -> int:
         u = x[0].lower()
         if x[1] == "pdf":
             return 0
+        # /__local/ 是博达(VSB)系统的正文附件目录，正文图片正文都在这里。
+        if "__local" in u:
+            return 1
         if "virtual_attach" in u or "upload" in u or "attach" in u:
             return 1
         if "_s." in u:
@@ -248,7 +321,14 @@ def _trim_major_text(t: str) -> str:
         i = t.find(k)
         if i > 0:
             t = t[:i]
-    return t.rstrip("、，, ")
+    # ★ 表格下沿与下一章正文之间常常没有横线，同一「带」里会把
+    #   `土木工程` 与 `第五章报名条件与办法` / `第十四条…` 合并成一个框。
+    #   条款编号是可靠的截断点：真专业名里不会出现「第X条」。
+    #   开头就是条款编号时（如 `第十条第十一条…`）截成空串，由调用方丢弃。
+    m = re.search(r"第[一二三四五六七八九十百零〇\d]+[条章节]", t)
+    if m:
+        t = t[:m.start()]
+    return t.rstrip("、，, ") or ""
 
 
 def _norm_brackets(t: str) -> str:
@@ -563,6 +643,50 @@ def _name_col_of(path: Path, ocr=None) -> tuple[int, int] | None:
 _NAME_COL_CACHE: dict[str, tuple[int, int] | None] = {}
 
 
+# 表头里用来定位「专业名列」的词。按「越长越优先」匹配，避免
+# 「专业」把「专业名称」「招生专业」拆碎。
+_HDR_NAME_WORDS = ("招生专业", "专业名称", "类中所含专业", "专业（类）",
+                   "专业(类)", "招生专业名称", "专业")
+
+
+def _name_col_from_header(ocr, path: Path) -> tuple[int, int] | None:
+    """用**表头词**反推专业名列的 x 区间（`find_columns` 失败时的兜底）。
+
+    ★ 为什么需要：
+      `_name_col_of` 依赖竖线检测；但博达站导出的章程图常常**只有横线没有竖线**
+      （整表靠留白分列），`find_columns` 返回空 → `name_col=None` →
+      退回 `x_lim=120` 的「专业名在最左」假设。
+      实测嘉兴南湖学院 2026：专业名在 x≈340，被 x_lim 整列滤掉，
+      `boxes` 空 → `major_rows_by_grid` 返回 0 行 → 整源判成无计划表。
+
+      表头词的位置是**最可靠的列锚点**：它就在专业名列的正上方。
+    """
+    try:
+        boxes = ocr(str(path))[0] or []
+    except Exception:
+        return None
+    best: tuple[int, int] | None = None
+    best_len = 0
+    for box, txt, _ in boxes:
+        t = re.sub(r"\s+", "", txt)
+        xs = [p[0] for p in box]
+        width = max(xs) - min(xs)
+        # 表头单元格是窄框；正文里「具体招生专业、招生计划、选考科目要求、
+        # 学费如下表」这类句子也含「招生专业」，但它横跨整行（实测 x 141–1347），
+        # 不排除会把专业名列锚到整页宽。
+        if width > 300:
+            continue
+        for w in _HDR_NAME_WORDS:
+            if w in t and len(w) > best_len:
+                best = (int(min(xs)), int(max(xs)))
+                best_len = len(w)
+                break
+    if best is None:
+        return None
+    # 表头框可能比整列窄（只覆盖四个字），向两侧各放 60px 容错
+    return (best[0] - 60, best[1] + 60)
+
+
 def _name_col_gate_ok(x0: float, x1: float,
                       name_col: tuple[int, int] | None,
                       x_lim: float = 120.0) -> bool:
@@ -620,26 +744,41 @@ def major_rows_by_grid(ocr, path: Path, x_max: float | None = None,
     #   名字被污染，匹配不到任何专业。
     #   列是**结构**，x_lim 是**启发式**；有列就用列。
     name_col = _name_col_of(path, ocr)
-    boxes: list[tuple[int, int, str, float]] = []
-    for box, txt, _ in (ocr(str(path))[0] or []):
-        t = re.sub(r"\s+", "", txt)
-        if not re.search(r"[\u4e00-\u9fa5]", t):
-            continue
-        xs = [p[0] for p in box]
-        if not _name_col_gate_ok(min(xs), max(xs), name_col, x_lim):
-            continue
-        # OCR 偶尔把「专业名 + 科目文字」并成一个框 → 先截断
-        t = _trim_major_text(t)
-        t = _norm_brackets(t)
-        if not t or _has_subject_kw(t) or any(k in t for k in _HDR):
-            continue
-        # ★ 表头词 / 说明句 / 纯数字：都不是专业名。
-        #   浙江警察学院的地市·人数·总计·「注：…共招生1050人…」
-        #   长度和汉字数都跟真专业名一样，**靠长度筛不掉**，只能靠词表+句式。
-        if _is_non_major(t):
-            continue
-        ys = [p[1] for p in box]
-        boxes.append((min(ys), max(ys), t, max(xs)))
+
+    def _collect(ncol: tuple[int, int] | None) -> list[tuple[int, int, str, float]]:
+        got: list[tuple[int, int, str, float]] = []
+        for box, txt, _ in (ocr(str(path))[0] or []):
+            t = re.sub(r"\s+", "", txt)
+            if not re.search(r"[\u4e00-\u9fa5]", t):
+                continue
+            xs = [p[0] for p in box]
+            if not _name_col_gate_ok(min(xs), max(xs), ncol, x_lim):
+                continue
+            # OCR 偶尔把「专业名 + 科目文字」并成一个框 → 先截断
+            t = _trim_major_text(t)
+            t = _norm_brackets(t)
+            if not t or _has_subject_kw(t) or any(k in t for k in _HDR):
+                continue
+            # ★ 表头词 / 说明句 / 纯数字：都不是专业名。
+            #   浙江警察学院的地市·人数·总计·「注：…共招生1050人…」
+            #   长度和汉字数都跟真专业名一样，**靠长度筛不掉**，只能靠词表+句式。
+            if _is_non_major(t):
+                continue
+            ys = [p[1] for p in box]
+            got.append((min(ys), max(ys), t, max(xs)))
+        return got
+
+    boxes = _collect(name_col)
+    if not boxes and name_col is None:
+        # 兜底：表没有竖线时 find_columns 为空，x_lim=120 会把居中表格的
+        # 专业名列整列滤掉。用表头词的位置反推列区间再试一次。
+        hdr_col = _name_col_from_header(ocr, path)
+        if hdr_col is not None:
+            retry = _collect(hdr_col)
+            if retry:
+                print(f"    表头锚点兜底：专业名列 {hdr_col} -> {len(retry)} 个候选",
+                      flush=True)
+                boxes = retry
     if not boxes:
         return []
     bands = _grid_bands(path)
@@ -690,15 +829,25 @@ def major_rows_by_grid(ocr, path: Path, x_max: float | None = None,
 
 
 def _band_of(bands: list[tuple[int, int]], yc: int) -> int | None:
-    """y 坐标落在哪个横线带里。"""
+    """y 坐标落在哪个横线带里。
+
+    ★ 表格**下方**的文字不属于任何带，必须返回 None。
+      旧实现无条件 `return len(bands)-1`，于是表格后面的章节正文
+      会被并进最后一个专业名：实测嘉兴南湖 2026 得到
+      `土木工程一定特长;`（y=1349 的真专业 + y=1722 的正文片段）。
+      留 50px 容差是为了容忍 OCR 框坐标相对横线的正常抖动。
+    """
     for j, (b0, b1) in enumerate(bands):
         if b0 <= yc <= b1:
             return j
-    # 落在带外 → 归到最近的下方带
+    # 表格上方的文字（标题/表头紧贴上沿）归到第一个带
     for j, (b0, b1) in enumerate(bands):
         if yc < b0:
             return j
-    return len(bands) - 1 if bands else None
+    # 表格下方：只有紧贴下沿（≤50px）才算表格内
+    if bands and yc - bands[-1][1] <= 50:
+        return len(bands) - 1
+    return None
 
 
 def _digit_cells(path: Path) -> list[tuple[int, int]]:
@@ -932,7 +1081,14 @@ def parse_city_matrix(rows: list[list[str]]) -> list[dict]:
 
 
 def parse_pdf_text_plan(pdf_path: Path) -> list[dict]:
-    """PDF 有文本层时直接读文字，比渲染+OCR 更准（湖州学院）。"""
+    """PDF 有文本层时直接读文字，比渲染+OCR 更准（湖州学院、温州大学）。
+
+    两种表式：
+    ① 紧贴数字（湖州学院）：专业名 / 数字 / 选考科目，三行一组；
+    ② 学制锚点（温州大学 2025/2026）：专业名 / [学费] / 学制 / 选考科目 / 数字，
+       4~5 行一组，数字前一行是选考科目而非专业名，必须跨行往前找专业名。
+    ① 优先（零回归风险），仅当它一条都解析不出时再退到 ②。
+    """
     try:
         import fitz
         doc = fitz.open(pdf_path)
@@ -941,32 +1097,74 @@ def parse_pdf_text_plan(pdf_path: Path) -> list[dict]:
     except Exception:
         return []
     lines = [re.sub(r"\s+", "", x) for x in text.splitlines() if x.strip()]
+
+    # ① 紧贴数字（原逻辑，湖州学院）
     start = None
     for i, line in enumerate(lines):
         if line == "招生专业" and any("招生计划" in x for x in lines[i + 1:i + 4]):
             start = i
             break
-    if start is None:
-        return []
     out: list[dict] = []
-    i = start + 1
-    forbidden = ("招生专业", "招生计划", "选考科目", "备注", "学制", "学费")
+    if start is not None:
+        i = start + 1
+        forbidden = ("招生专业", "招生计划", "选考科目", "备注", "学制", "学费")
+        while i < len(lines):
+            line = lines[i]
+            if re.match(r"^第[一二三四五六七八九十百]+条", line):
+                break
+            prev = lines[i - 1] if i > 0 else ""
+            if re.fullmatch(r"\d{1,3}", line) and \
+                    re.match(r"^[\u4e00-\u9fa5A-Za-z()（）·\-]{2,60}$", prev) and \
+                    not any(k in prev for k in forbidden):
+                subj = ""
+                if i + 1 < len(lines) and any(k in lines[i + 1] for k in
+                                              ("物理", "化学", "历史", "政治", "不提科目", "不限")):
+                    subj = lines[i + 1]
+                out.append({"major_name": prev, "plan_count": int(line),
+                            "duration": None, "tuition": None, "subject_req": subj or None,
+                            "remark": None, "category": None})
+            i += 1
+    if out:
+        return out
+
+    # ② 学制锚点（温州大学）。要求表头出现「招生专业」才启用，防止正文里
+    #   「四年」等叙述被误当学制。以「X年」行定位一行专业，学费行可选，
+    #   专业名可跨行（如「机械工程（卓工超豪示范」+「班）」）需向前拼接。
+    if not any("招生专业" in x for x in lines):
+        return []
+    DUR = {"四年", "五年", "三年", "二年", "两年", "六年"}
+    STOP = {"报考", "类别", "组别", "数", "计划", "招生专业", "学制", "选考科目",
+            "学费", "师范", "类", "非师", "范类", "组", "类1", "类2", "类3",
+            "（元/年）", "合计"}
+    SUBJ_KW = ("物理", "化学", "历史", "政治", "地理", "生物", "不提", "不限", "技术")
+
+    def _isnum(s: str) -> bool:
+        return bool(re.fullmatch(r"\d{1,3}", s))
+
+    i = 0
     while i < len(lines):
         line = lines[i]
-        if re.match(r"^第[一二三四五六七八九十百]+条", line):
-            break
-        prev = lines[i - 1] if i > 0 else ""
-        if re.fullmatch(r"\d{1,3}", line) and \
-                re.match(r"^[\u4e00-\u9fa5A-Za-z()（）·\-]{2,60}$", prev) and \
-                not any(k in prev for k in forbidden):
-            subj = ""
-            if i + 1 < len(lines) and any(k in lines[i + 1] for k in
-                                          ("物理", "化学", "历史", "政治", "不提科目", "不限")):
-                subj = lines[i + 1]
-            out.append({"major_name": prev, "plan_count": int(line),
-                        "duration": None, "tuition": None, "subject_req": subj or None,
-                        "remark": None, "category": None})
-        i += 1
+        if line in DUR:
+            fee = lines[i - 1] if i > 0 and re.fullmatch(r"\d{4}", lines[i - 1]) else None
+            j = i - (2 if fee else 1)
+            name: list[str] = []
+            while (j >= 0 and not _isnum(lines[j]) and lines[j] not in DUR
+                   and "科目" not in lines[j] and "合计" not in lines[j]
+                   and lines[j] not in STOP):
+                name.insert(0, lines[j])
+                j -= 1
+            subj = lines[i + 1] if i + 1 < len(lines) else ""
+            cnt = lines[i + 2] if i + 2 < len(lines) and _isnum(lines[i + 2]) else None
+            if name and cnt:
+                out.append({"major_name": "".join(name), "plan_count": int(cnt),
+                            "duration": line, "tuition": fee,
+                            "subject_req": subj if any(k in subj for k in SUBJ_KW) else None,
+                            "remark": None, "category": None})
+            i += 3
+        elif "合计" in line:
+            i += 2
+        else:
+            i += 1
     return out
 
 
@@ -1019,6 +1217,37 @@ def official_total(text: str) -> int | None:
         m = re.search(pat, joined)
         if m:
             return int(m.group(1))
+    return None
+
+
+def total_from_ocr(ocr, pages: list) -> int | None:
+    """正文是图片时，从 OCR 出来的文字里找官方总量。
+
+    ★ 为什么必须做：`official_total()` 只读 HTML 文本，而博达（VSB）站
+      把章程正文整段渲染成图片（`var vsb_pdf_image_data = [...]`），
+      HTML 里一个字都没有 → `total=None` → `reconcile()` 退化成
+      「非空即通过」：只要 OCR 读出任意几行就算成功，**缺半张表也发现不了**。
+      章程第一页的图片上明明白白写着「总计划数为60名」，
+      OCR 出来的字同样能喂给同一套正则，闸门就能恢复成真正的闸门。
+
+    ★ 两种拼接都要试：OCR 按文字框切分，可能给成
+      「总计划数」「为」「60」「名」四块，也可能给成一整块。
+      用空格拼接时 `(?:为)?` 前面多一个空格就匹配不上，
+      所以还要再用**无分隔**拼接试一次。
+    """
+    texts: list[str] = []
+    for p in pages:
+        try:
+            boxes = ocr(str(p))[0] or []
+        except Exception:
+            continue
+        texts += [str(b[1]) for b in boxes if len(b) > 1 and b[1]]
+    if not texts:
+        return None
+    for joined in ("".join(texts), " ".join(texts)):
+        t = official_total(joined)
+        if t:
+            return t
     return None
 
 
@@ -1186,6 +1415,15 @@ def locate_plan_column(ocr, path: Path
         im = Image.open(path).convert("L")
     except Exception:
         return None
+    # ★ 先做**无 OCR** 的表格存在性预判：横线切不出 2 条行带就不是表格页。
+    #   章程 PDF 常被拆成 8 页图，只有第 1 页有表，其余是纯文字段落；
+    #   旧实现每页都先跑一次全图 OCR 才放弃，8 页就要 60+ 秒。
+    #   行带检测是纯像素运算（毫秒级），放在 OCR 前面拦掉文字页。
+    try:
+        if len(pdr.find_rows(im, np.array(im) < 160)) < 2:
+            return None
+    except Exception:
+        pass
     try:
         boxes = ocr(str(path))[0] or []
     except Exception:
@@ -1205,7 +1443,14 @@ def locate_plan_column(ocr, path: Path
     dark = np.array(im) < 160
     cols = pdr.find_columns(im, dark)
     if not cols:
-        return None
+        # ★ 无竖线的表（只有横线、靠留白分列）：find_columns 返回空。
+        #   表头词自身就在计划列正上方，直接把它当列返回；
+        #   列序号给 -1 表示「本页没有列线体系」，跨页传递时靠 x 范围校验。
+        #   实测嘉兴南湖学院 2026 卡在这里：表头「招生计划」x=487–609 可读，
+        #   但因为没有竖线，整源被判成 no_plan_table。
+        print(f"    plan_col 表头「{hdr[2]}」→ 无竖线，用表头 x="
+              f"({hdr[0]}, {hdr[1]}) 当列", flush=True)
+        return (hdr[0], hdr[1]), -1, hdr[3], hdr[4]
     best, bestov, besti = None, 0, -1
     for i, (cx0, cx1) in enumerate(cols):
         ov = min(cx1, hdr[1]) - max(cx0, hdr[0])
@@ -1528,8 +1773,18 @@ def digit_column_read(ocr, path: Path, total: int | None = None,
     dark = np.array(im) < 160
     cols = pdr.find_columns(im, dark)
     rows = pdr.find_rows(im, dark)
-    if not cols or not rows:
+    if not rows:
         return [], 0, 0.0
+    if not cols:
+        # ★ 无竖线的表：博达站导出的章程图常常只有横线，靠留白分列。
+        #   `find_columns` 返回空，旧实现直接放弃 → 整源判成「无计划表」。
+        #   实测嘉兴南湖学院 2026：表头「招生计划」x=487–609 清晰可读，
+        #   横线也能检出，唯独没有竖线。
+        #   此时用表头给的 x 范围当**唯一列**即可——表头词就在计划列正上方。
+        if hb is None:
+            return [], 0, 0.0
+        cols = [hb]
+        plan_col_idx = 0
     # 与表头 x 区间重叠最多的列。
     # ★ 续页：表头给了「列序号」但本页没有表头文字，此时直接按序号取列，
     #   并用首页得到的 x 范围做容差校验（同一张表列线偏差 ≤1px）。
@@ -2149,9 +2404,17 @@ def main() -> int:
                 if attachments:
                     if ocr is None:
                         from rapidocr_onnxruntime import RapidOCR
-                        ocr = RapidOCR()
+                        _rapid = RapidOCR()
+                        # ★ 页级 OCR 缓存：同一张页图在「找表头 → 找专业名列 →
+                        #   判合计行 → 逐行读字 → 列修复」里要被反复识别 3~4 次，
+                        #   而识别结果只跟图有关。不缓存时 8 页的章程会跑掉
+                        #   20+ 次全图 OCR，直接超时；缓存后每页只识别一次。
+                        #   返回形状必须与 RapidOCR.__call__ 一致（调用点统一用
+                        #   `ocr(path)[0]`），故回 (boxes, None)。
+                        ocr = make_page_cached_ocr(_rapid)
                     # ②-0 先把所有候选图片收齐并解析成 PDF 页图
                     pages: list[tuple[Path, str]] = []   # (图片路径, 附件URL)
+                    pdf_text_used = False
                     for k, (au, kind) in enumerate(attachments[:8]):
                         try:
                             fp, raw = cached_download(au, year, f"{sid}_{k}", args.refresh)
@@ -2162,8 +2425,28 @@ def main() -> int:
                                 text_items = parse_pdf_text_plan(fp)
                                 if text_items:
                                     got += clean_items(text_items, url, au, "pdf_text")
+                                    # ★ PDF 文本层已给出整表，绝不能再把同一章程
+                                    #   的正文图片也 OCR 进来累加——温州大学 2025
+                                    #   页面上同时挂了 PDF 和 vsb_pdf_image_data，
+                                    #   两边各读一遍得到 360+259=619 > 360 被拒收。
+                                    if total is None:
+                                        try:
+                                            import fitz as _fz
+                                            _doc = _fz.open(fp)
+                                            _txt = "\n".join(p.get_text() for p in _doc)
+                                            _doc.close()
+                                            total = official_total(_txt)
+                                            if total:
+                                                print(f"    官方总量取自 PDF 文本层：{total}",
+                                                      flush=True)
+                                        except Exception:
+                                            pass
+                                    pdf_text_used = True
                                     continue
                                 paths = po.pdf_to_images(fp, ATT, f"{sid}_{k}")
+                            if pdf_text_used:
+                                # 同一源的 PDF 文本层已成功，跳过其余正文图片页
+                                continue
                             for p in paths:
                                 # 同 _is_plan_image 的下限：官方原图可能只有 474px 宽
                                 if not po.usable_image(p, min_w=420) and kind != "pdf":
@@ -2171,6 +2454,14 @@ def main() -> int:
                                 pages.append((p, au))
                         except Exception as e:
                             print(f"    att{k} skip {type(e).__name__}: {str(e)[:50]}", flush=True)
+                    # ★ 官方总量的图片兜底：HTML 正文是图片时上面算不出 total，
+                    #   必须在 column_repair / _resolve_multipage 之前补上，
+                    #   否则对账闸门退化成「非空即通过」（缺半张表也放行）。
+                    if total is None and pages:
+                        total = total_from_ocr(ocr, [p for p, _ in pages[:3]])
+                        if total:
+                            print(f"    官方总量取自正文图片 OCR：{total}",
+                                  flush=True)
                     # ②-1 跨页列定位：只有第一页有表头，续页靠列序号继承。
                     #   顺序不能反——必须先扫一遍全部页找到带表头的那页。
                     plan_col: tuple[int, int] | None = None
@@ -2268,6 +2559,23 @@ def main() -> int:
                     page_items: list[list[dict]] = []
                     for pi, (p, au) in enumerate(pages):
                         try:
+                            # ★ 无 OCR 的表格存在性预判（同 locate_plan_column）。
+                            #   横线切不出 2 条行带的页不可能是计划表：
+                            #   章程 PDF 拆页后只有表头页有表，其余是纯文字，
+                            #   旧实现照样对每页跑 2 次全图 OCR，8 页白烧 80 秒。
+                            try:
+                                import numpy as _np3
+                                from PIL import Image as _Image3
+                                import plan_digit_reader as _pdr3
+                                _im3 = _Image3.open(p).convert("L")
+                                if len(_pdr3.find_rows(
+                                        _im3, _np3.array(_im3) < 160)) < 2:
+                                    page_items.append([])
+                                    page_reads.append([])
+                                    page_widths.append([])
+                                    continue
+                            except Exception:
+                                pass
                             # ★ 合计行带：先在本页算出，网格切分与数字读取
                             #   两边都跳过它（专业侧本来就没有名字，
                             #   数字侧必须显式跳过，否则多出一格）。

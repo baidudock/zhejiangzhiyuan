@@ -13,6 +13,7 @@
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -773,6 +774,42 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
      "校级行丢了官方链接/缓存证据，或总量写成 0、总量与组明细同时为空 —— "
      "此时「有计划层」只是假象。宁可留 NULL 并注明原文，也不填 0 冒充数据。"),
 
+    ("BB65 G-06 来源状态取值非法或与明细自相矛盾",
+     """SELECT COUNT(*) FROM g06_plan_source
+        WHERE parse_status NOT IN ('ok','no_plan_table','source_withdrawn')
+           OR (parse_status='ok' AND item_count<=0)
+           OR (parse_status='source_withdrawn' AND item_count>0)""",
+     "★ 对准**失效姿势**：状态字段被写成任意字符串，或状态与行数互相打脸。"
+     "`source_withdrawn`（校方原件已下架，接口明确返回「文章已下架」）"
+     "必须保持 item_count=0；若它有行，说明有人拿第三方转载补了数。"
+     "`ok` 必须 item_count>0；否则 BB60 会同时报错，两处口径必须一致。"),
+
+    ("BB66 G-06 已有 ok 来源被降级为「没表」",
+     """SELECT COUNT(*) FROM g06_plan_source s
+        WHERE s.parse_status='no_plan_table'
+          AND EXISTS (SELECT 1 FROM g06_plan_item i WHERE i.source_id=s.source_id)""",
+     "★ 对准**失效姿势**：来源自称「抓到页面但没抽到表格」，却挂着计划行。"
+     "真实成因是 HTML 里本来就没表（计划在图片/PDF 里，由 OCR 采集器落库），"
+     "而 `g06_plan_collect` 对同一 URL 只解析 HTML，于是把已验证的 ok 源"
+     "改写成 no_plan_table。2026-12-12 实测命中 9 源（杭电/浙江海洋/浙江警察/"
+     "温大/杭医等），已在 write_one() 加状态闸门拦截。"
+     "这条断言守住「状态是事实，不是最后一次尝试的结果」。"),
+
+    ("BB67 G-06 计划行专业名是类别标签（rowspan 左补把科类顶进专业名列）",
+     """SELECT COUNT(*) FROM g06_plan_item
+        WHERE TRIM(COALESCE(major_name,'')) IN
+              ('普通类','艺术类','体育类','单独考试','其他类','师范类',
+               '文史类','理工类','综合类','高职类','中职类')
+           OR (TRIM(COALESCE(category,''))<>''
+               AND TRIM(major_name)=TRIM(category))""",
+     "★ 对准**失效姿势**：rowspan 跨的是**末尾**列（科类/专业仍在行首）时，"
+     "不展开的 parse_rows 会左补 None，把「普通类」顶进专业名列，"
+     "而计划数碰巧还对 → 合计 = 官方总量，总量闸门**完全看不出异常**，"
+     "却是静默错数（3 个专业名里 2 个是「普通类」）。"
+     "2026-12-12 实测该形态可完全绕过「合计对不上才展开」的兜底，"
+     "故 parse_plan() 增加第二触发条件 `_major_names_look_like_category()`；"
+     "本断言守住库内不出现类别标签当专业名。"),
+
     ("BB20 章程结构化数据为空",
      """SELECT CASE WHEN (SELECT COUNT(*) FROM school_charter) = 0
                    OR (SELECT COUNT(*) FROM charter_clause) = 0
@@ -1448,6 +1485,169 @@ PLAN_CHECKS: list[tuple[str, str, str]] = [
 ]
 
 
+def _employment_gate_checks(cur: sqlite3.Cursor) -> int:
+    """G-19 两道口径闸门的常驻断言（BB62–BB64）。
+
+    为什么放在 healthcheck 而不是只在导入脚本里：
+      导入脚本的守卫只对「当次经过它的行」有效。任何绕过脚本直接写库的
+      行为都会让被闸门拒收的值悄悄进 ref_employment_metric（G-19 踩坑：
+      插入前守卫对已入库行无效）。这里从**库内结果**反查拒收日志与候选清单，
+      并跑固定正文用例，确保闸门逻辑本身没有被改坏。
+
+      文件不存在时跳过（兼容旧库），不把「没有证据」误判成通过。
+    """
+    root = DB.parent.parent
+    gl = root / "data" / "employment" / "employment_discovered_gate_log.json"
+    cp = root / "data" / "employment" / "employment_report_candidates.json"
+    sp = root / "data" / "employment" / "employment_report_status.json"
+    if not (gl.exists() and cp.exists() and sp.exists()):
+        return 0
+    dropped = json.loads(gl.read_text(encoding="utf-8"))
+    cands = json.loads(cp.read_text(encoding="utf-8"))
+    statuses = json.loads(sp.read_text(encoding="utf-8"))
+
+    sid = {r[1]: r[0] for r in cur.execute("SELECT school_id, name FROM core_school")}
+    rows = cur.execute(
+        "SELECT school_id, metric_code, grad_year, value_num, source_url "
+        "FROM ref_employment_metric").fetchall()
+
+    def key_of(school: str, code: str, year, value, url: str):
+        return (sid.get(school), code, year, round(float(value), 4), url)
+
+    drop_keys = set()
+    for d in dropped:
+        k = key_of(d.get("school") or "", d.get("metric_code") or "",
+                   d.get("grad_year"), d.get("value") or 0, d.get("source_url") or "")
+        if k[0]:
+            drop_keys.add(k)
+    disc_urls = set()
+    for s in statuses:
+        if s.get("source_type") != "career_nav_discover":
+            continue
+        for u in (s.get("official_url"), s.get("pdf_url")):
+            if u:
+                disc_urls.add(u)
+    # ★ 只看就业网入口来源：拒收日志同时记录了华禹索引等旧路径的候选，
+    #   那些值由各自的导入器按旧口径处理，不能拿新闸门倒查（131 条误报）。
+    bad = [r for r in rows if r[4] in disc_urls
+           and (r[0], r[1], r[2], round(float(r[3] or 0), 4), r[4]) in drop_keys]
+    _report_gate("BB62 库内出现被口径闸门拒收的值", len(bad),
+                 "导入脚本之外的写入绕过了 G-19 两道闸门",
+                 bad[:3])
+
+    cand_keys = set()
+    for c in cands:
+        k = key_of(c.get("school") or "", c.get("metric_code") or "",
+                   c.get("grad_year"), c.get("value") or 0, c.get("source_url") or "")
+        if k[0]:
+            cand_keys.add(k)
+    bad2 = [r for r in rows
+            if r[4] in disc_urls
+            and (r[0], r[1], r[2], round(float(r[3] or 0), 4), r[4]) not in cand_keys]
+    _report_gate("BB63 就业网入口来源无过闸候选可追溯", len(bad2),
+                 "discovered 来源必须经闸门产出候选后才可入库",
+                 bad2[:3])
+
+    # BB64：固定正文用例。文件缺失只跳过该用例，不误报通过。
+    return len(bad) + len(bad2) + _gate_regression(root)
+
+
+def _report_gate(name: str, n: int, why: str, sample=()) -> None:
+    status = "PASS" if n == 0 else "FAIL"
+    print(f"  {status}  {name}: {n}")
+    if n:
+        print(f"         {why}")
+        for x in sample:
+            print(f"         {x}")
+
+
+def _gate_regression(root: Path) -> int:
+    """对已缓存的报告正文跑两道闸门，守住易误判的 5 个真实案例。"""
+    etl = root / "etl"
+    if str(etl) not in sys.path:
+        sys.path.insert(0, str(etl))
+    try:
+        import re
+        import employment_discovered_extract as ex
+        from employment_report_import import extract_candidates
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB64 闸门回归（无法加载模块）: {e}")
+        return 1
+    # (文件, 数值, 指标码, 期望: keep/drop, 说明)
+    fixtures = [
+        ("伊犁师范大学_2025.txt", 91.51, "graduation_rate", "keep", "年终总体落实率"),
+        ("伊犁师范大学_2025.txt", 8.41, "further_study_rate", "keep", "总体国内升学率"),
+        # 82.99 实为「男性毕业生…落实率」，旧版本误收；现行闸门必须拒。
+        ("西安明德理工学院_2023.txt", 82.99, "graduation_rate", "drop", "男性毕业生分项"),
+        ("四川大学_2021.txt", 27.29, "further_study_rate", "drop",
+         "表格乱码不能抢走叙述句定位"),
+        ("四川大学_2021.txt", 99.27, "graduation_rate", "drop", "建档立卡帮扶分项"),
+        ("湖南农业大学_2023.txt", 87.07, "graduation_rate", "drop", "统计截止 8月31日"),
+        ("淮北师范大学_2024.txt", 17.19, "overseas_study_rate", "drop", "升学合计非出国率"),
+    ]
+    cache: dict[str, tuple[str, str]] = {}
+    bad = []
+    checked = 0
+    for fn, value, code, expect, why in fixtures:
+        p = root / "data" / "employment" / "reports" / fn
+        if not p.exists():
+            continue
+        if fn not in cache:
+            text = p.read_text(encoding="utf-8")
+            cache[fn] = (text, re.sub(r"\s+", "", text))
+        text, flat = cache[fn]
+        school, year = fn.rsplit(".", 1)[0].rsplit("_", 1)
+        rec = {"school": school, "grad_year": int(year)}
+        cs = []
+        extract_candidates(text, rec, int(year), "http://regression", "", cs)
+        hit = [c for c in cs if c["metric_code"] == code and float(c["value"]) == value]
+        if not hit:
+            continue  # 报告改版后该数值消失，不算回归失败
+        checked += 1
+        k1, d1 = ex.apply_gate(hit, flat)
+        k2, d2 = ex.apply_strict_gate(k1, flat)
+        got = "keep" if k2 else "drop"
+        if got != expect:
+            bad.append(f"{school} {value} {why}: 期望 {expect}，实际 {got}")
+    if checked < len(fixtures):
+        print(f"  说明  BB64 回归用例命中 {checked}/{len(fixtures)}（其余正文缓存缺失或数值改版）")
+    _report_gate("BB64 G-19 口径闸门回归", len(bad), "闸门逻辑被改坏，历史口径会失效", bad)
+    bad += _gate_synthetic(root)
+    return len(bad)
+
+
+def _gate_synthetic(root: Path) -> list[str]:
+    """BB68：不依赖任何正文缓存的合成用例（正反两面）。
+
+    BB64 读的是 `data/employment/reports/*.txt`，文件名带哈希后缀的样本
+    （`上海财经大学浙江学院_2025_781f69b9.txt`）因无法解析「校名_届次」
+    而被跳过；而且正文改版会让用例静默失效（只打印「命中 x/y」）。
+    2026-12-12 修三个误杀（跨标题「生源」污染、`\\d{2,}(?!届)` 回溯、
+    标题残字「率」）时确认：**修误杀和放水在结果上只差几个百分点**，
+    必须有正反两面的合成断言钉住，否则下一次「顺手放宽」没人拦得住。
+
+    用例集在 `tools/test_employment_gate_regression.py`，此处只跑它并看退出码。
+    """
+    import subprocess
+    script = root / "tools" / "test_employment_gate_regression.py"
+    if not script.exists():
+        print("  说明  BB68 合成用例脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=180, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB68 闸门合成回归无法执行: {e}")
+        return [f"BB68 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB68 口径闸门合成回归（正反两面）", len(fails),
+                 "闸门放宽或收紧过头，会静默改变历史判定", fails[:5])
+    return fails
+
+
 def main(strict: bool) -> int:
     if not DB.exists():
         print(f"数据库不存在：{DB}")
@@ -1541,7 +1741,7 @@ def main(strict: bool) -> int:
                    if c[0].startswith("BB58")]
     if _exists("g06_plan_item") and _exists("g06_plan_source"):
         checks += [c for c in VOLUNTEER_CHECKS
-                   if c[0].startswith(("BB59", "BB60"))]
+                   if c[0].startswith(("BB59", "BB60", "BB65", "BB66", "BB67"))]
     if _exists("g06_school_plan"):
         checks += [c for c in VOLUNTEER_CHECKS
                    if c[0].startswith("BB61")]
@@ -1569,6 +1769,8 @@ def main(strict: bool) -> int:
         if v:
             print(f"         {why}")
 
+    # G-19 口径闸门：文件反查 + 固定正文回归（旧库无文件时自动跳过）
+    fails += _employment_gate_checks(cur)
     con.close()
     print()
     print("全部通过" if not fails else f"{fails} 项异常，需排查")
@@ -1576,4 +1778,11 @@ def main(strict: bool) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main("--strict" in sys.argv))
+    # `--db <path>`：只给负向测试用（在临时副本上注入坏数据，验证断言真的会 FAIL）。
+    # 生产调用一律不带该参数，仍读 ROOT/data/gaokao.db。
+    _argv = list(sys.argv)
+    if "--db" in _argv:
+        _i = _argv.index("--db")
+        DB = Path(_argv[_i + 1]).resolve()
+        del _argv[_i:_i + 2]
+    sys.exit(main("--strict" in _argv))

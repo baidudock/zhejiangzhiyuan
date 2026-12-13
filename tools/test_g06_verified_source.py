@@ -102,8 +102,11 @@ for school, (n, total) in expected.items():
 ok(sum(v[1] for v in expected.values()) == 545, "三源合计 545 人")
 ok(con.execute("SELECT count(*) FROM g06_plan_source").fetchone()[0] == 98,
    "g06_plan_source 95 → 98")
-ok(con.execute("SELECT count(*) FROM g06_plan_item").fetchone()[0] == 1177,
-   "g06_plan_item 1134 → 1177")
+# ★ 用下界而不是精确值：本断言守的是「三源回收没有把明细冲掉」，
+#   不是全库条目快照。后续每回收一个失败源（嘉兴南湖学院 +15 等）
+#   都会让精确值失效，那属于正常增长，不该误报为回归。
+_n_items = con.execute("SELECT count(*) FROM g06_plan_item").fetchone()[0]
+ok(_n_items >= 1177, f"g06_plan_item 下限 1177（实测 {_n_items}，三源回收未冲掉明细）")
 ok(con.execute("SELECT count(*) FROM g06_plan_item WHERE plan_count<=0").fetchone()[0] == 0,
    "BB59 正向计划数仍成立")
 con.close()

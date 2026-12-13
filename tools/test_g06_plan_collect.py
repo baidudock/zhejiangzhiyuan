@@ -84,6 +84,35 @@ def main() -> int:
     items, _, _ = g.parse_plan(zero)
     check("零计划被剔除", [x["plan_count"] for x in items], [10])
 
+    print("\n[5] rowspan 兜底的三条闸门（只许「总量明确 + 对不上 + 展开后恰好相等」）")
+    # 浙外型：选考科目列 rowspan 跨行 → 后续行少**末尾**一格（科类/专业仍在行首）
+    def _span(total_txt: str, total_cell: str) -> str:
+        return f"""<html><body><p>{total_txt}</p><table>
+          <tr><td>科类</td><td>专业</td><td>选考科目范围</td><td>计划数</td></tr>
+          <tr><td>普通类</td><td>日语</td><td rowspan="3">不提科目要求</td><td>30</td></tr>
+          <tr><td>普通类</td><td>朝鲜语</td><td>20</td></tr>
+          <tr><td>普通类</td><td>阿拉伯语</td><td>15</td></tr>
+          <tr><td>合计</td><td></td><td></td><td>{total_cell}</td></tr>
+        </table></body></html>"""
+
+    # 5a ★ 不展开时专业名错位（这是缺陷本身）：左补把「普通类」顶进专业名列
+    _bad, _, _ = g.parse_plan(_span("招生计划总数为65人", "65"))
+    # 5b 总量明确且等于展开后合计（65）→ 必须启用兜底，专业名全部正确
+    items, _, status = g.parse_plan(_span("招生计划总数为65人", "65"))
+    check("总量=展开合计 → 启用兜底", status, "ok")
+    check("兜底后行数", len(items), 3)
+    check("兜底后计划数", sorted(x["plan_count"] for x in items), [15, 20, 30])
+    check("兜底后专业名不错位",
+          sorted(x["major_name"] for x in items), sorted(["日语", "朝鲜语", "阿拉伯语"]))
+
+    # 5c ★ 没有自述总量 → 绝不展开（否则 19 个已核对源会多读出几十行）
+    items, _, _ = g.parse_plan(_span("详见下表", "65"))
+    check("无总量 → 不启用兜底", len(items), 3)
+
+    # 5d ★ 展开后合计**对不上**自述总量 → 绝不展开（宁可少读，不可错读）
+    items, _, _ = g.parse_plan(_span("招生计划总数为99人", "65"))
+    check("总量对不上 → 不启用兜底", len(items), 3)
+
     print("\n" + "=" * 56)
     print(f"{'✓ 全部通过' if not FAIL else f'✗ 失败 {FAIL} 项'}"
           f"（{OK + FAIL} 条断言）")

@@ -77,14 +77,94 @@ def parse_tuition(s: str) -> int | None:
     return v if 100 <= v <= 200000 else None
 
 
-def parse_tables(h: str) -> list[list[list[str]]]:
+def parse_tables(h: str, expand_merged: bool = False
+                 ) -> list[list[list[str]]]:
+    """返回表格行；`expand_merged=True` 时展开 rowspan / colspan。
+
+    ★ 默认**不展开**：已入库的 19 个 ok 源是按旧口径核对过的，
+      全局展开会让浙江农林大学等源凭空多读出 36 行/8600 人。
+      只有调用方拿官方总量复核、确认旧口径对不上时，才显式开这个开关。
+
+    ★ 为什么必须展开（2026-12-12 浙江外国语学院 2024/2025 三位一体）：
+      旧实现只用正则取 `<td>` 的文本，**完全丢掉 rowspan**。
+      浙外的「选考科目范围」是 `<td rowspan="9">不提科目要求</td>`，
+      后续 8 行因此只有 3 个 td：
+          ['普通类', '西班牙语…', '20']
+      parse_rows 按「行首省略类别列」左补 None，变成
+          [None, '普通类', '西班牙语…', '20']
+      → major_name 读成「普通类」，真正的专业名被塞进 subject_req；
+        计划数碰巧还对，所以对账闸门看不出异常，2024 只抽到 4 行/70 人
+        （官方总量 115），专业名却全是错的——比少读更危险的静默错数。
+
+      这里按 HTML 语义把合并单元格映射到它覆盖的每一列/每一行，
+      使所有数据行与表头同宽；不改 parse_rows 的补位规则，
+      因而不会影响原来靠「行首省略」正确解析的源。
+    """
     out = []
     for m in re.finditer(r"<table[^>]*>(.*?)</table>", h, re.S | re.I):
-        rows = []
+        if not expand_merged:
+            rows0 = []
+            for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", m.group(1),
+                                 re.S | re.I):
+                cells0 = [cell_text(x) for x in re.findall(
+                    r"<t[dh][^>]*>(.*?)</t[dh]>", tr, re.S | re.I)]
+                if cells0:
+                    rows0.append(cells0)
+            if len(rows0) >= 3:
+                out.append(rows0)
+            continue
+        rows: list[list[str]] = []
+        pending: dict[int, list] = {}   # 列号 -> [剩余行数, 文本]
         for tr in re.findall(r"<tr[^>]*>(.*?)</tr>", m.group(1), re.S | re.I):
-            cells = [cell_text(x) for x in re.findall(r"<t[dh][^>]*>(.*?)</t[dh]>", tr, re.S | re.I)]
-            if cells:
-                rows.append(cells)
+            cells: list[tuple[str, int, int]] = []
+            for a, b in re.findall(
+                    r"<t[dh]([^>]*)>(.*?)</t[dh]>", tr, re.S | re.I):
+                rs_m = re.search(r"rowspan\s*=\s*[\"']?(\d+)", a, re.I)
+                cs_m = re.search(r"colspan\s*=\s*[\"']?(\d+)", a, re.I)
+                rs = min(max(int(rs_m.group(1)), 1), 100) if rs_m else 1
+                cs = min(max(int(cs_m.group(1)), 1), 100) if cs_m else 1
+                cells.append((cell_text(b), rs, cs))
+            if not cells and not pending:
+                continue
+            # ★ 行宽 = 本行新单元格数 + 本期要消费的跨行占位列数。
+            #   若只取 max(len(cells), max(pending)+1)，跨行列占掉一个槽后
+            #   本行的 td 会继续往外溢一格 → 末尾凭空多一列，
+            #   计划数列读到电话/年份（曾出现合计 1350302 的荒唐值）。
+            width = len(cells) + len(pending)
+            if pending:
+                width = max(width, max(pending) + 1)
+            row: list[str] = []
+            ci = k = 0
+            while ci < width or k < len(cells):
+                if ci in pending:
+                    rem, txt = pending[ci]
+                    row.append(txt)
+                    if rem > 1:
+                        pending[ci] = [rem - 1, txt]
+                    else:
+                        del pending[ci]
+                    ci += 1
+                    continue
+                if k >= len(cells):
+                    row.append("")
+                    ci += 1
+                    continue
+                txt, rs, cs = cells[k]
+                k += 1
+                row.append(txt)
+                if rs > 1:
+                    pending[ci] = [rs - 1, txt]
+                ci += 1
+                # ★ colspan 的后续列必须是空串，不能重复文本：
+                #   备注行常是 `<td colspan=4>备注：…学费35000元…</td>`，
+                #   重复后末列会变成「计划数=35000」这种荒唐读数。
+                #   表头也只需第一列带标签，find_header 才不会把同一列名
+                #   塞进多个映射槽。
+                for _ in range(1, cs):
+                    row.append("")
+                    ci += 1
+            if any(row):
+                rows.append(row)
         if len(rows) >= 3:
             out.append(rows)
     return out

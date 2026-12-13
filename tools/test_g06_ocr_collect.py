@@ -571,5 +571,57 @@ ok(h._name_col_gate_ok(196, 400, (117, 409)) is True,
 ok(h._name_col_gate_ok(20, 100, (117, 409)) is False,
    "name_col 外的名字必须剔除")
 
+# ---------------------------------------------------------------------------
+# 37. make_page_cached_ocr：页级缓存**只拦「单参数 + 纯路径」**。
+#     ★ 失效姿势（本函数被抽出来之前的真实事故）：缓存层把所有调用都当路径
+#       处理 → rec_only_read() 传进来的字形 ndarray 被 str() 成超长键，
+#       use_det/use_cls/use_rec 关键字被丢弃 → rec-only 通道整条失效 →
+#       浙江警察学院 2025 的 '06'（实为 '90'）再也没被纠正，合计 84→966。
+#     这条断言守的就是「非路径调用必须原样透传」。
+# ---------------------------------------------------------------------------
+_calls: list[tuple] = []
+
+
+class _CountingOCR:
+    def __init__(self) -> None:
+        self.n = 0
+
+    def __call__(self, *a, **kw):
+        self.n += 1
+        _calls.append((a, kw))
+        return ([("box", f"read{self.n}", 0.99)], None)
+
+
+_base = _CountingOCR()
+_cached = h.make_page_cached_ocr(_base)
+
+# 37a. 同一路径第二次必须命中缓存，底层只被调 1 次
+_r1 = _cached("/tmp/page1.png")
+_r2 = _cached("/tmp/page1.png")
+ok(_base.n == 1, f"同路径页图只识别一次（底层调用 {_base.n} 次）")
+ok(_r1[0] == _r2[0] and _r1[1] is None, "缓存命中返回同一批 boxes 且第二项为 None")
+
+# 37b. Path 实例与等值字符串应共用同一键
+_p = Path("/tmp/page2.png")
+_cached(_p)
+_cached(str(_p))
+ok(_base.n == 2, f"Path 与等值 str 共用一个缓存键（底层累计 {_base.n} 次）")
+
+# 37c. ★ 关键：带关键字/多参数/非路径的调用必须**原样透传**，不得缓存
+_np_img = np.zeros((10, 10), np.uint8)
+_cached(_np_img, use_det=False, use_cls=False, use_rec=True)
+_last_args, _last_kw = _calls[-1]
+ok(_last_args[0] is _np_img,
+   "字形数组按对象身份原样透传（未被 str() 成键）")
+ok(_last_kw == {"use_det": False, "use_cls": False, "use_rec": True},
+   f"rec-only 关键字不得被丢弃（实得 {_last_kw}）")
+ok(_base.n == 3, "非路径调用不进缓存，每次都真正识别")
+
+# 37d. 同一数组调两次 → 底层必须被调两次（不能被误当页图缓存）
+_cached(_np_img, use_det=False)
+_cached(_np_img, use_det=False)
+ok(_base.n == 5, f"同一字形数组两次调用都要真正识别（底层累计 {_base.n}）")
+ok(len(_cached.cache) == 2, f"缓存里只留 2 个页图键（实得 {len(_cached.cache)}）")
+
 print(f"PASS {PASS} FAIL {FAIL}")
 raise SystemExit(1 if FAIL else 0)

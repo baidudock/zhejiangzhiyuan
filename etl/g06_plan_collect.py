@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import html as H
 import json
 import re
 import sqlite3
@@ -69,6 +70,11 @@ URL_OVERRIDES = {
         "&chksm=c2f5e8653c95afec8eeb8cf41126aa709ea38bc3ce58cadc061689e19"
         "ad2345b404a86f6ec41"
     ),
+    # ★ 浙外专题页给的是 `#/article?id=...` 前端路由，服务端只返回首页，
+    #   旧实现把首页误当章程（合计 0 行）。真实文章由校方「招生章程」列表
+    #   逐条核出，见 tools/g06_url_repair.py 的审计记录。
+    (2024, "浙江外国语学院"): "https://zs.zisu.edu.cn/info/1050/1542.htm",
+    (2025, "浙江外国语学院"): "https://zs.zisu.edu.cn/info/1050/1531.htm",
 }
 
 
@@ -214,9 +220,30 @@ def _shifted_header(rows: list[list[str]]) -> tuple[int, dict[int, str]] | None:
     return None
 
 
-def parse_plan(html_text: str) -> tuple[list[dict], str | None, str]:
-    """用 G15 已验证的表头识别器解析章程里的计划表。"""
-    tables = pe.parse_tables(html_text)
+_TOTAL_PATS = (
+    r"(?:招生)?总计划数(?:为)?\s*(\d{2,5})\s*[名人]",
+    # ★ 「总数」+「为」是两个可选成分**连用**（如「招生计划总数为65人」），
+    #   早期写成 (?:总数|总人数|为|是)? 只能二选一，于是这句完全匹配不到 →
+    #   official_total() 返回 None → 合并单元格兜底与总量闸门双双失效，
+    #   静默退化成「非空即通过」。必须允许「总数/总人数」后再跟「为/是」。
+    r"招生计划(?:总数|总人数)?(?:为|是)?\s*(\d{2,5})\s*[名人]",
+    r"计划招生\s*(\d{2,5})\s*[名人]",
+)
+
+
+def official_total(text: str) -> int | None:
+    """章程正文自述的官方总计划数；只用来做闸门锁，绝不用于分摊。"""
+    plain = re.sub(r"\s+", " ", H.unescape(re.sub(r"<[^>]+>", " ", text)))
+    for pat in _TOTAL_PATS:
+        m = re.search(pat, plain)
+        if m:
+            return int(m.group(1))
+    return None
+
+
+def _parse_tables(tables: list[list[list[str]]]
+                  ) -> tuple[list[dict], str | None, str]:
+    """从一组表格行里挑出最像计划表的那张（既有口径，不改）。"""
     best = None
     for rows in tables:
         hd = pe.find_header(rows)
@@ -252,8 +279,66 @@ def parse_plan(html_text: str) -> tuple[list[dict], str | None, str]:
         return [], None, "no_plan_table"
 
     head = "|".join(rows[hi])[:400]
-    sample = " || ".join(" | ".join(str(v) for v in r) for r in rows[hi + 1:hi + 3])
     return clean, head, "ok"
+
+
+def _major_names_look_like_category(items: list[dict]) -> bool:
+    """专业名列里出现「类别标签」即判定错位（rowspan 左补把科类顶进了专业名列）。
+
+    ★ 只看**明显的类别词**，不用「专业名里不许有 X」这类宽泛规则，
+      以免误伤「普通类专业」之类真实专业名。判定条件二选一：
+        ① 名字整体等于一个类别词（普通类/艺术类/体育类/单独考试…）；
+        ② 名字与同行的 category 列完全相同（左补的直接后果）。
+    只要有一条命中就返回 True —— 宁可多试一次展开，也不能放过静默错数。
+    """
+    cats = {"普通类", "艺术类", "体育类", "单独考试", "其他类", "师范类",
+            "文史类", "理工类", "综合类", "高职类", "中职类"}
+    for x in items:
+        major = (x.get("major_name") or "").strip()
+        if not major:
+            continue
+        if major in cats:
+            return True
+        cat = (x.get("category") or "").strip()
+        if cat and major == cat:
+            return True
+    return False
+
+
+def parse_plan(html_text: str) -> tuple[list[dict], str | None, str]:
+    """用 G15 已验证的表头识别器解析章程里的计划表。
+
+    ★ 合并单元格兜底（2026-12-12 浙江外国语学院）：
+      老口径忽略 rowspan，浙外「不提科目要求」跨 9 行，后续行少一个 td，
+      parse_rows 左补 None → 专业名读成「普通类」，合计算错（70 / 115）。
+      但**不能全局改成展开 rowspan**：那样会让浙江农林大学等 19 个已核对源
+      多读出几十行（合计 8995 人）。
+      所以展开只在「章程自述总量明确 + 老口径合计对不上 + 新口径恰好对上」
+      三条同时成立时启用；总量仍只是闸门，不参与任何一格的反推。
+
+    ★ 第二道触发条件（2026-12-12 补）：**合计对得上也可能专业名全错**。
+      若 rowspan 跨的是末尾列（科类/专业仍在行首），左补会把「普通类」顶进
+      专业名列，而计划数碰巧还对 → 合计 = 官方总量，总量闸门**完全看不出异常**，
+      却是静默错数（3 个专业名里 2 个是「普通类」）。这比少读更危险。
+      因此再加一条：只要专业名里出现**类别标签**（普通类/艺术类/体育类…）
+      或与科类列同值，就判定「专业名错位」，即使合计已对上也要试展开。
+    """
+    clean, head, status = _parse_tables(pe.parse_tables(html_text))
+    total = official_total(html_text)
+    got = sum(x["plan_count"] or 0 for x in clean)
+    misaligned = _major_names_look_like_category(clean)
+    if total and (got != total or misaligned):
+        alt, alt_head, alt_status = _parse_tables(
+            pe.parse_tables(html_text, expand_merged=True))
+        alt_got = sum(x["plan_count"] or 0 for x in alt)
+        alt_ok = alt_status == "ok" and alt_got == total
+        # 总量已对上时，只有「展开后专业名确实变干净了」才接受，
+        # 否则宁可保留原结果（不能拿展开去换一个同样错的名字）。
+        if alt_ok and (got != total or not _major_names_look_like_category(alt)):
+            why = f"{got} → {total} 人" if got != total else "专业名错位"
+            print(f"    合并单元格兜底：{why}（{len(alt)} 行）", flush=True)
+            clean, head, status = alt, alt_head, alt_status
+    return clean, head, status
 
 
 def ensure_schema(con: sqlite3.Connection) -> None:
@@ -281,6 +366,19 @@ def write_one(con: sqlite3.Connection, year: int, topic: str, src: dict,
         #   执行 `DELETE FROM g06_plan_item WHERE source_id=?`，
         #   静默删掉 **47 行 / 1320 人** 的计划，只剩 15 行温肯新增。
         #   「这次没读到」≠「这份数据不存在」。宁可留旧数据，不可抹掉。
+        return 0
+    # ★ 状态闸门（2026-12-12）：已有 `ok` 行且有证据的来源，绝不允许被
+    #   一条 `no_plan_table` 结果覆盖成「没表」。
+    #   实测：杭电/浙江海洋/浙江警察/温大等 9 校的 HTML 正文本来就没有表格
+    #   （计划在图片或 PDF 里，由 `g06_ocr_collect` 落库），而本采集器对同一
+    #   URL 只做 HTML 解析，永远返回 no_plan_table。旧版只靠 item_count>0 挡，
+    #   状态仍会被改写 —— 「抓到页面但没抽到表格」被写成既有事实，
+    #   OCR 已核过的行从此挂在一个自称没表的源上。
+    #   注意：`items` 为空时上面已经 return，所以这里只处理「有行但状态降级」。
+    prev = con.execute(
+        "SELECT item_count, parse_status FROM g06_plan_source "
+        "WHERE year=? AND charter_url=?", (year, src["charter_url"])).fetchone()
+    if prev and prev[1] == "ok" and prev[0] > 0 and status != "ok":
         return 0
     con.execute(
         """INSERT INTO g06_plan_source
