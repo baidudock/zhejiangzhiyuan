@@ -2419,3 +2419,21 @@ CREATE TABLE IF NOT EXISTS ref_school_reputation (
 );
 CREATE INDEX IF NOT EXISTS idx_reputation_school ON ref_school_reputation(school_id, year);
 -- [[DREP END]]
+
+-- [[VOCAT START]] 教育部职业教育专业目录（2021 基线 + 2024/2025 官方增补）
+-- ★ 只存官方目录中的代码/名称/层次/分类；招生系统中的目录外名称仍留在注册表，禁据此造专业。
+CREATE TABLE IF NOT EXISTS ref_major_catalog_vocational (
+    catalog_id  INTEGER PRIMARY KEY AUTOINCREMENT,
+    code        TEXT NOT NULL,
+    name        TEXT NOT NULL,
+    level       TEXT NOT NULL CHECK (level IN ('中职','高职专科','职业本科')),
+    category    TEXT,
+    major_class TEXT,
+    source_year INTEGER NOT NULL,
+    source_kind TEXT NOT NULL CHECK (source_kind IN ('base','addendum')),
+    source_url  TEXT NOT NULL,
+    UNIQUE (code, level, source_year)
+);
+CREATE INDEX IF NOT EXISTS idx_vocat_name_level ON ref_major_catalog_vocational(name, level);
+CREATE INDEX IF NOT EXISTS idx_vocat_class ON ref_major_catalog_vocational(category, major_class);
+-- [[VOCAT END]]

@@ -77,7 +77,18 @@ def main() -> None:
     ok(scan["catalog_matches"] >= 0, "G-06 只读扫描可执行")
     ok(all(f["major_exists"] for f in scan["samples"]),
        "扫描到的目录专业 major_id 全部存在")
-    ok(scan["g06_items"] == 1177, "G-06 明细仍为 1177 行")
+    # ★ 不写死行数：G-06 每天都在回收失败源，写死就等于每次回收都误报回归。
+    #   守的是「扫描确实覆盖全表」与「目录解析率不倒退」两件事。
+    import sqlite3 as _sq
+    _con = _sq.connect(f"file:{(ROOT / 'data' / 'gaokao.db').as_posix()}?mode=ro", uri=True)
+    try:
+        _n = _con.execute("SELECT COUNT(*) FROM g06_plan_item").fetchone()[0]
+    finally:
+        _con.close()
+    ok(scan["g06_items"] == _n, f"扫描覆盖全部 G-06 明细（{_n} 行）")
+    ok(scan["g06_items"] >= 1177, "G-06 明细不低于 1177 行基线")
+    ok(scan["catalog_matches"] / max(scan["g06_items"], 1) >= 0.80,
+       "G-06 明细的目录解析率不低于 80%")
 
     print(f"\ncatalog_major_map: PASS {PASS} FAIL {FAIL} "
           f"(catalog={len(rows)}, catalog_only={len(inserted)}, "

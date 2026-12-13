@@ -183,15 +183,28 @@ def main() -> int:
     stats["major_employment_metrics"] = 0
     stats["major_employment_quarantined"] = 0
     stats["major_employment_superseded"] = 0
+    # ★ 隔离行不是一个口径：重复冗余、原件阻断、口径错值必须分开报，
+    #   否则把 661 条「已有官方覆盖的冗余」算成待回采缺口，排期会失真。
+    stats["major_employment_q_duplicate"] = 0
+    stats["major_employment_q_blocked"] = 0
+    stats["major_employment_q_caliber"] = 0
     for r in con.execute(
             "SELECT source_url, count(*) n, "
             "sum(CASE WHEN coalesce(note,'') LIKE '%[QUARANTINED]%' THEN 1 ELSE 0 END) q, "
-            "sum(CASE WHEN coalesce(note,'') LIKE '%[SUPERSEDED]%' THEN 1 ELSE 0 END) s "
+            "sum(CASE WHEN coalesce(note,'') LIKE '%[SUPERSEDED]%' THEN 1 ELSE 0 END) s, "
+            "sum(CASE WHEN coalesce(note,'') LIKE '%[QUARANTINED]%' "
+            "         AND coalesce(note,'') LIKE '%重复回采%' THEN 1 ELSE 0 END) q_dup, "
+            "sum(CASE WHEN coalesce(note,'') LIKE '%[QUARANTINED]%' "
+            "         AND coalesce(note,'') LIKE '%huaue%' THEN 1 ELSE 0 END) q_blocked "
             "FROM ref_major_employment GROUP BY source_url"):
         url = r["source_url"] or ""
         stats["major_employment_metrics"] += r["n"]
         stats["major_employment_quarantined"] += (r["q"] or 0)
         stats["major_employment_superseded"] += (r["s"] or 0)
+        stats["major_employment_q_duplicate"] += (r["q_dup"] or 0)
+        stats["major_employment_q_blocked"] += (r["q_blocked"] or 0)
+        stats["major_employment_q_caliber"] += max(
+            0, (r["q"] or 0) - (r["q_dup"] or 0) - (r["q_blocked"] or 0))
         host = host_of(url)
         row = classify(host, registry)
         # 已被同表代表行覆盖的切片不再单独计入权威性错误（它们不展示），
@@ -288,8 +301,11 @@ def main() -> int:
     print(f"  G-06 源 {stats['g06_sources']} / 明细 {stats['g06_items']} / 清单总量核验 {stats['manifest_total_checks']} / 证据文件 {stats['evidence_checks']}")
     print(f"  就业指标 {stats['employment_metrics']} 行；直采 {stats['authority_ok']} / 条件采信 {stats['authority_conditional']}"
           f" / 已隔离待回采 {stats['employment_quarantined']}")
-    print(f"  专业级就业指标 {stats['major_employment_metrics']} 行；已隔离待回采 "
-          f"{stats['major_employment_quarantined']} / 同表冗余已覆盖 "
+    print(f"  专业级就业指标 {stats['major_employment_metrics']} 行；隔离待回采 "
+          f"{stats['major_employment_quarantined']}（原件阻断 "
+          f"{stats['major_employment_q_blocked']} / 口径待重解析 "
+          f"{stats['major_employment_q_caliber']} / 重复待清理 "
+          f"{stats['major_employment_q_duplicate']}）/ 同表冗余已覆盖 "
           f"{stats['major_employment_superseded']}")
     ix = stats["employment_index"]
     if ix["total"]:
