@@ -41,8 +41,29 @@ TAG_RE = re.compile(r"<[^>]+>")
 SCRIPT_RE = re.compile(r"<(script|style)[^>]*>.*?</\1>", re.I | re.S)
 
 
+def normalize_url(url: str) -> str:
+    """把路径/查询里的中文百分号编码。
+
+    urllib 直接发含汉字的 URL 会抛 `UnicodeEncodeError: ascii codec`，
+    这正是四川大学 2021 报告（`/20220517/四川大学2021届…pdf`）的失败原因。
+    已编码的 `%XX` 必须保持原样，否则会二次编码成 `%25E5...`。
+    """
+    import urllib.parse as up
+    if url.isascii():
+        return url
+    p = up.urlsplit(url)
+    path = re.sub(r"%(?![0-9A-Fa-f]{2})", "%25", p.path)
+    query = re.sub(r"%(?![0-9A-Fa-f]{2})", "%25", p.query)
+    return up.urlunsplit((
+        p.scheme, p.netloc,
+        up.quote(path, safe="/%:@&=+$,;!*'()~-._"),
+        up.quote(query, safe="/%:@&=+$,;?~!*'()_-."),
+        p.fragment,
+    ))
+
+
 def fetch_bytes(url: str, timeout: int = 30) -> bytes:
-    req = urllib.request.Request(url, headers={
+    req = urllib.request.Request(normalize_url(url), headers={
         "User-Agent": UA, "Accept-Language": "zh-CN,zh;q=0.9"})
     with urllib.request.urlopen(req, timeout=timeout, context=CTX) as r:
         return r.read(60 * 1024 * 1024)
@@ -127,6 +148,9 @@ SUBGROUP_KW = (
     "师范", "教育类", "非教育类", "学科门类", "门类",
     "学院", "学部", "系", "班级", "少数", "民族", "定向", "委培",
     "本科", "硕士", "博士", "研究生", "专科", "高职", "职教本科", "专升本",
+    # 四川大学 2021 踩坑：「重点群体 / 建档立卡毕业生 / 残疾人」是帮扶分项，
+    # 不是全校总体，必须拒收。
+    "重点群体", "建档立卡", "帮扶", "低保", "零就业",
 )
 # 「截至 6 月 30 日 / 8 月 31 日」是离校/初次口径，不是年终口径
 CALIBER_KW = ("离校", "初次", "调研", "8月31日", "6月30日", "12月30日")
@@ -192,13 +216,27 @@ def caliber_gate(cand: dict, flat: str, pos: int) -> str | None:
     #      ★ 但「学校2025届毕业生中，男性毕业生…」是**分项章节开头**：
     #        以「学校…毕业生中」收尾说明这是「其中」的展开，不是校级总体。
     #        同时，如果窗口里既有群体词、又有校名开头，按分项判（宁漏不错）。
+    #      ★★ 2026-12-12 说明：本窗口**故意不按句读切分**。分项主语常被
+    #        「落实人数2038人，」这类插话与数值隔开，切了就会漏判。
+    #        跨句噪声由下面的 ent2 用「校级标记重置主语」处理。
     ent = flat[max(0, pos - 34):pos]
     if any(k in ent for k in SUBGROUP_KW):
         return f"限定语为分项「{ent[-12:]}」"
     # 主语被 34 字窗口切掉时（「…北疆生源毕业生毕业人数2003人，落实人数
     # 1850人，年终毕业去向落实率为」），「源毕业生」只剩半个词。
     # 再往前看 14 字补齐主语，仍只做群体词匹配。
+    # ★★ 2026-12-12 修复误杀（上海财经大学浙江学院 2025 的 93.99%）：
+    #    48 字窗口会跨过**上一节标题**，把「毕业生**生源地**分布二、…」卷进来，
+    #    「生源」二字命中而误拒校级总体。
+    #    本窗口的唯一用途是「补回被插话挤走的主语」，而**校级标记会把主语
+    #    重置为全校**——「…学校2025届毕业生毕业去向落实率为」里的主语是学校，
+    #    不是前面那句标题。所以：窗口从最后一个校级标记之后开始算。
+    #    真实分项（「北疆生源毕业生…」）不含校级标记，行为不变。
     ent2 = flat[max(0, pos - 48):pos]
+    for _mk in ("学校", "我校", "本校", "全校"):
+        _j = ent2.rfind(_mk)
+        if _j >= 0:
+            ent2 = ent2[_j + len(_mk):]
     if any(k in ent2 for k in ("生源", "疆内", "疆外", "北疆", "南疆", "民族")):
         return f"限定语为分项「{ent2[-16:]}」"
     if re.search(r"毕业生中[，,]$", ent):
@@ -228,12 +266,23 @@ def caliber_gate(cand: dict, flat: str, pos: int) -> str | None:
     #     ★ 不能只看「有数字就拒」——「2025届毕业生年终毕业去向落实率」
     #       里的 2025 是届次，属正常。判据：数字出现在标签**中间**且不是
     #       2 位年份段；或标签以数字开头（纯数字串）。
-    if re.match(r"\d", label) or re.search(r"\d{2,}(?!届)", label[4:]):
+    #     ★★ 2026-12-12 修回溯漏洞：原写法 `\d{2,}(?!届)` 会**回溯**——
+    #        「2025届」先匹配 2025 再看「届」失败，退一位变「202」再看「2」，
+    #        非「届」于是判成伪值。上财浙江学院 2025 的 93.99 因此被误拒。
+    #        加 `(?<!\d)` 与 `(?![\d届])` 双端夹紧，年份段才不会被腰斩。
+    #        「达3996.30」（3996 后是「.」）与「40080.69」仍然照拒。
+    if re.match(r"\d", label) or re.search(r"(?<!\d)\d{2,}(?![\d届])", label[4:]):
         return f"表格串列伪值「{label[-12:]}」"
     # (f) 无主标签（表头被切）→ 只能靠数值后紧跟的日期/口径佐证。
     #     ★ 剥词尾后以「率/比」开头说明切在了指标名中间（「率2024届毕业生总体」）；
     #       若剥完后是正常词头（「毕业生总体」「年终」「总体」），属正常写法。
-    if label[:1] in ORPHAN_HEAD and not subject.startswith(NORMAL_HEAD):
+    #     ★★ 2026-12-12：那个开头的「率」可能只是**上一节标题**的残字
+    #        （「（一）总体毕业去向及落实率**率**学校2025届毕业生…」），
+    #        真正的标签紧随其后。先剥掉残字再判词头，否则会把
+    #        「学校2025届毕业生毕业去向落实率」这种最标准的写法判成无主。
+    #        纯残字（「率为91.51%」剥完为空）仍然照拒，判据不变。
+    _core = subject.lstrip("".join(ORPHAN_HEAD))
+    if label[:1] in ORPHAN_HEAD and not _core.startswith(NORMAL_HEAD):
         tail = flat[pos:pos + 22]
         if re.search(r"(截至|年终|12月31日|年底)", tail):
             return None
@@ -244,28 +293,43 @@ def caliber_gate(cand: dict, flat: str, pos: int) -> str | None:
     return None
 
 
+def _locate(cand: dict, flat: str) -> int:
+    """把候选数值定位到正文中的**叙述句**，避开 PDF 表格里的同串数字。
+
+    四川大学 2021：「27.29」先出现在表格残片「73612.24%731.21%80913.46%合计4401…」，
+    后出现在正文「2021届毕业生国内升学4401人，国内升学率为27.29%」。
+    旧定位命中前者，闸门把「合计4401」当限定语而误拒。
+    优先顺序：完整标签+数值 → 任意中文标签+数值 → snippet 锚点 → 全文首次。
+    """
+    val = str(cand["value"])
+    label = re.sub(r"\s+", "", (cand.get("label") or "").strip())
+    pats = []
+    if label:
+        pats.append(re.escape(label) + r"(?:为|达|是|：|:)\s*" + re.escape(val))
+    pats.append(r"[\u4e00-\u9fa5]{2,18}(?:为|达|是|：|:)\s*" + re.escape(val))
+    snip = re.sub(r"\s+", "", cand.get("snippet") or "")
+    anchor = flat.find(snip[:20]) if snip else -1
+    for pat in pats:
+        ms = list(re.finditer(pat, flat))
+        if not ms:
+            continue
+        if anchor >= 0:
+            m = min(ms, key=lambda x: abs(x.start() - anchor))
+        else:
+            m = ms[0]
+        return m.end() - len(val)
+    if anchor >= 0:
+        j = flat.find(val, anchor)
+        if j >= 0:
+            return j
+    return flat.find(val)
+
+
 def apply_gate(cands: list[dict], flat: str) -> tuple[list[dict], list[dict]]:
     """定位候选数值在 flat 中的位置，再过闸门。"""
     kept, dropped = [], []
     for c in cands:
-        # ★ 定位必须**由近及远**：直接 flat.find("91.60") 会命中 PDF 表格里
-        #   早先出现的同串（专业录取分「…356.22」），闸门就判在了别处。
-        #   顺序：标签+数值 → snippet 内 → 全文。
-        pos = -1
-        label = (c.get("label") or "").strip()
-        snip = re.sub(r"\s+", "", c.get("snippet") or "")
-        if label:
-            for m in re.finditer(re.escape(label) + r"(?:为|达|是|：|:)\s*"
-                                 + re.escape(str(c["value"])), flat):
-                pos = m.end() - len(str(c["value"]))
-                break
-        if pos < 0 and snip:
-            i = flat.find(snip[:20])
-            if i >= 0:
-                j = flat.find(str(c["value"]), i)
-                pos = j if j >= 0 else i
-        if pos < 0:
-            pos = flat.find(str(c["value"]))
+        pos = _locate(c, flat)
         if pos < 0:
             dropped.append({**c, "gate": "无法在正文定位数值"})
             continue
@@ -337,12 +401,24 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
         return None
 
     if code == "graduation_rate":
+        # 帮扶/重点群体是分项，即使句子里出现「全校平均值」也不算总体。
+        if any(k in sent for k in ("重点群体", "建档立卡", "残疾人", "帮扶",
+                                   "低保", "零就业", "困难毕业生")):
+            return "帮扶/重点群体分项，非全校总体"
         # 校级毕业去向落实率只收年终（12月31日）或明确的年度总体结论。
         m = NON_YEarend_DATE_RE.search(sent)
         if m and not (m.group(1) == "12" and m.group(2) == "31"):
             return f"非年终口径（截至{m.group(1)}月{m.group(2)}日）"
         if "离校" in sent or "初次" in sent or "调研" in sent:
             return "非年终口径（离校/初次/调研）"
+        # ★ 同一数值若在报告别处被明确系到「统计截止时间 8月31日」这类
+        #   初次口径，即使另一句没写日期也不能收（湖南农大 87.07 踩坑）。
+        v = str(cand["value"])
+        for mm in re.finditer(re.escape(v), flat):
+            ctx = flat[max(0, mm.start() - 100):mm.start()]
+            dates = list(re.finditer(r"(?:统计截止时间为|截至)[^。；]{0,28}?(\d{1,2})月(\d{1,2})日", ctx))
+            if dates and not (dates[-1].group(1) == "12" and dates[-1].group(2) == "31"):
+                return (f"报告统计截止非年终（{dates[-1].group(1)}月{dates[-1].group(2)}日）")
         # ★ 不能只凭「20XX届毕业生」放行：滁州「毕业生签约毕业去向落实率
         #   85.08%」是签约口径，不是全校总体落实率。必须有「总体/年终/全校」
         #   这类显式校级标记之一。
@@ -356,6 +432,12 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
         return None
 
     if code in ("further_study_rate", "overseas_study_rate"):
+        # 「升学（含出国出境）」「总体升学比例」是境内+境外合计，
+        # 不能写成单项出国率（淮北师大 17.19 踩坑）。
+        if code == "overseas_study_rate" and (
+                "含出国出境" in sent or "含境外" in sent or
+                ("升学比例" in sent and "出国" not in sent)):
+            return "升学合计口径，非单项出国率"
         if any(k in subject for k in BAD_STUDY_SUBJECT):
             return f"分项升学/出国率「{subject[-10:]}」"
         if not re.search(r"20\d{2}届|总体|学校|全校|本校|我校", sent[:45]):
@@ -373,21 +455,7 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
 def apply_strict_gate(cands: list[dict], flat: str) -> tuple[list[dict], list[dict]]:
     kept, dropped = [], []
     for c in cands:
-        label = (c.get("label") or "").strip()
-        snip = re.sub(r"\s+", "", c.get("snippet") or "")
-        pos = -1
-        if label:
-            for m in re.finditer(re.escape(label) + r"(?:为|达|是|：|:)\s*"
-                                 + re.escape(str(c["value"])), flat):
-                pos = m.end() - len(str(c["value"]))
-                break
-        if pos < 0 and snip:
-            i = flat.find(snip[:20])
-            if i >= 0:
-                j = flat.find(str(c["value"]), i)
-                pos = j if j >= 0 else i
-        if pos < 0:
-            pos = flat.find(str(c["value"]))
+        pos = _locate(c, flat)
         why = strict_gate(c, flat, pos) if pos >= 0 else "无法定位"
         if why:
             dropped.append({**c, "gate": why})
@@ -431,6 +499,11 @@ def find_attachment(raw: bytes, base: str) -> str | None:
     for m3 in PDF_JS_RE.finditer(h):
         url = up.urljoin(base, m3.group(1))
         cands.append((3, url))
+    # 编辑器内嵌 PDF 组件：淮北师大用 <img data-powerurl="…报告.pdf"
+    # 而不是 <a href>，原 find_attachment 看不到，误判成「正文过短」。
+    for m4 in re.finditer(
+            r'data-(?:power)?url\s*=\s*["\']([^"\']+\.pdf[^"\']*)["\']', h, re.I):
+        cands.append((3, up.urljoin(base, m4.group(1))))
     cands.sort(reverse=True)
     return cands[0][1] if cands else None
 
@@ -441,6 +514,8 @@ def main() -> int:
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--school", default="")
+    ap.add_argument("--retry", action="store_true",
+                    help="重采 career_nav_discover 来源的 no_pdf_link/pdf_error（换直链后）")
     args = ap.parse_args()
     if not args.apply and not args.dry_run:
         ap.error("必须显式指定 --dry-run 或 --apply")
@@ -450,11 +525,17 @@ def main() -> int:
     statuses = json.loads(STATUS.read_text(encoding="utf-8"))
     cands = json.loads(CANDIDATES.read_text(encoding="utf-8")) if CANDIDATES.exists() else []
     only = {s.strip() for s in args.school.split(",") if s.strip()}
-    todo = [s for s in statuses if s.get("status") == "discovered"
-            and (not only or s["school"] in only)]
+    if args.retry:
+        todo = [s for s in statuses
+                if s.get("status") in ("no_pdf_link", "pdf_error")
+                and s.get("source_type") == "career_nav_discover"
+                and (not only or s["school"] in only)]
+    else:
+        todo = [s for s in statuses if s.get("status") == "discovered"
+                and (not only or s["school"] in only)]
     if args.limit:
         todo = todo[:args.limit]
-    print(f"待抽取 discovered: {len(todo)} 条")
+    print(f"待抽取{'重试' if args.retry else 'discovered'}: {len(todo)} 条")
     OUTDIR.mkdir(parents=True, exist_ok=True)
     # 已有文本直接复用（省一次下载；伊犁 5.6MB 的 PDF 不必重抽）
     reuse = [r for r in todo if r.get("txt_path") and Path(r["txt_path"]).exists()]
@@ -493,9 +574,14 @@ def main() -> int:
         try:
             raw = fetch_bytes(url)
         except Exception as e:  # noqa: BLE001
+            msg = f"{type(e).__name__}: {e}"[:140]
+            reason = ("waf_403" if "403" in msg else
+                      "captcha_gate" if "captcha" in msg.lower() else
+                      "dead_link_404" if "404" in msg else
+                      "network_error")
             rec.update(status="pdf_error" if is_pdf else "no_pdf_link",
-                       error=f"{type(e).__name__}: {e}"[:140])
-            print(f"  [{i}] {rec['school'][:14]} 下载失败 {type(e).__name__}")
+                       error=msg, terminal_reason=reason)
+            print(f"  [{i}] {rec['school'][:14]} 下载失败 {type(e).__name__} ({reason})")
             continue
         if is_pdf or raw[:4] == b"%PDF":
             p = OUTDIR / f"{tag}.pdf"
@@ -547,8 +633,14 @@ def main() -> int:
         # 能过闸的指标极少落在这种页面上，但「附件没取到」与「正文本来就短」
         # 要分开记：前者是待办（换 PDF 直链/换导出方式），后者才是收口。
         if n < MIN_TEXT:
+            # 区分「换直链还能救」与「站点本身不给数据」——后者不再反复重试。
+            reason = ("captcha_gate" if "验证码" in text or "captcha" in text.lower() else
+                      "not_public" if "暂不公开" in text or "不公开" in text else
+                      "dead_link_404" if "404错误" in text else
+                      "short_body")
             rec.update(status="no_pdf_link", text_chars=n,
-                       error="正文过短（<200 字）")
+                       error="正文过短（<200 字）", terminal_reason=reason)
+            print(f"  [{i}] {rec['school'][:14]} 正文过短 → {reason}")
             continue
         tp = OUTDIR / f"{tag}.txt"
         tp.write_text(text, encoding="utf-8")
@@ -576,13 +668,23 @@ def main() -> int:
               + (f"（拒 {len(dropped)}）" if dropped else ""))
 
     print(f"合计新增候选 {added} 条（过闸后）")
-    if gate_log:
-        gl = OUTDIR.parent / "employment_discovered_gate_log.json"
-        gl.write_text(json.dumps(gate_log, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"口径闸门拒收 {len(gate_log)} 条，明细 {gl.name}")
+    print(f"本次口径闸门拒收 {len(gate_log)} 条")
     if args.dry_run:
+        # ★ dry-run 绝不能写拒收日志：否则一次试跑就把历史审计证据覆盖掉。
         print("dry-run：未写文件。")
         return 0
+    if gate_log:
+        gl = OUTDIR.parent / "employment_discovered_gate_log.json"
+        merged = json.loads(gl.read_text(encoding="utf-8")) if gl.exists() else []
+        seen = {(x.get("school"), x.get("metric_code"), x.get("value"), x.get("gate"))
+                for x in merged}
+        for d in gate_log:
+            key = (d.get("school"), d.get("metric_code"), d.get("value"), d.get("gate"))
+            if key not in seen:
+                seen.add(key)
+                merged.append(d)
+        gl.write_text(json.dumps(merged, ensure_ascii=False, indent=1), encoding="utf-8")
+        print(f"累计口径闸门拒收 {len(merged)} 条，明细 {gl.name}")
     write_outputs(statuses, cands)
     return 0
 
