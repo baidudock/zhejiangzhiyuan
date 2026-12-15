@@ -2437,3 +2437,66 @@ CREATE TABLE IF NOT EXISTS ref_major_catalog_vocational (
 CREATE INDEX IF NOT EXISTS idx_vocat_name_level ON ref_major_catalog_vocational(name, level);
 CREATE INDEX IF NOT EXISTS idx_vocat_class ON ref_major_catalog_vocational(category, major_class);
 -- [[VOCAT END]]
+
+-- [[DUALHIGH START]] 双高计划建设单位（教育部/财政部 教职成函〔2019〕14号 官方名单）
+-- ★ 这是「建设计划身份」，不是排名，也没有分数：不得折算成排名、不得进预测与档位。
+-- ★ 2019 名单里的校名可能与 2026 库内名不同；只在精确命中 name/alias 时挂 school_id，
+--   挂不上就留 NULL 并标 unmatched，绝不按相似度猜学校。
+CREATE TABLE IF NOT EXISTS ref_dual_high_plan (
+    entry_id      INTEGER PRIMARY KEY AUTOINCREMENT,
+    official_name TEXT NOT NULL,
+    school_id     TEXT,
+    plan_type     TEXT NOT NULL CHECK (plan_type IN ('高水平学校', '高水平专业群')),
+    grade         TEXT NOT NULL CHECK (grade IN ('A', 'B', 'C')),
+    major_groups  TEXT,
+    match_status  TEXT NOT NULL CHECK (match_status IN ('matched', 'unmatched')),
+    doc_no        TEXT NOT NULL,
+    source_url    TEXT NOT NULL,
+    source_year   INTEGER NOT NULL,
+    UNIQUE (official_name, plan_type, grade)
+);
+CREATE INDEX IF NOT EXISTS idx_dualhigh_school ON ref_dual_high_plan(school_id);
+-- [[DUALHIGH END]]
+
+-- [[MOELIST START]] 教育部《全国高等学校名单》官方全量（普通+成人）
+-- ★ 名单身份数据：普通 2952 所按学校标识码与 core_school 一一挂接；
+--   成人 244 所不参加普通高考录取，只进名单表，不进志愿引擎/档位。
+-- ★ 名单不含港澳台高校；港澳台在浙招生院校仍走 core_school 的 provisional 行。
+CREATE TABLE IF NOT EXISTS ref_moe_school_list (
+    moe_code     TEXT PRIMARY KEY,
+    name         TEXT NOT NULL,
+    category     TEXT NOT NULL CHECK (category IN ('普通','成人')),
+    level        TEXT NOT NULL,
+    authority    TEXT,
+    province     TEXT,
+    note         TEXT,
+    school_id    TEXT,
+    link_status  TEXT NOT NULL CHECK (link_status IN ('linked','adult_out_of_scope','unlinked')),
+    source_url   TEXT NOT NULL,
+    source_sha256 TEXT NOT NULL,
+    as_of        TEXT NOT NULL,
+    loaded_at    TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_moelist_school ON ref_moe_school_list(school_id);
+CREATE INDEX IF NOT EXISTS idx_moelist_cat ON ref_moe_school_list(category, level);
+-- [[MOELIST END]]
+
+-- [[WEBDECISION START]] 院校官网完整性决策台账（每个 core_school 一行；空值也必须显式归因）
+-- ★ 官网字段不是「有 URL 就算完整」：verified=首页自证；unverified=官方域名但代理/风控挡住回源；
+--   rejected=确认找不到可公开验证的官网（军网内网、占位页、无官网），**禁止猜 URL**。
+--   历史行（latest_year<2026 或已合并）单列 historical_out_of_scope，不混进当年覆盖率。
+-- ★ 本表只加不 DROP，绝不重建 core_school（被 14+ 张表引用）。
+CREATE TABLE IF NOT EXISTS ref_school_website_decision (
+    school_id    TEXT PRIMARY KEY REFERENCES core_school(school_id),
+    scope        TEXT NOT NULL CHECK (scope IN ('active2026','historical')),
+    decision     TEXT NOT NULL CHECK (decision IN (
+                     'verified_homepage','parent_shared','unverified_existing',
+                     'selfreported_blocked','no_public_site','historical_out_of_scope')),
+    url          TEXT,
+    evidence     TEXT NOT NULL,
+    source       TEXT,
+    decided_at   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_webdecision_scope ON ref_school_website_decision(scope, decision);
+CREATE INDEX IF NOT EXISTS idx_webdecision_url ON ref_school_website_decision(url);
+-- [[WEBDECISION END]]
