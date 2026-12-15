@@ -270,6 +270,24 @@ def rewrite_body(body: str, gh_repo: str, ge_repo: str) -> str:
     return body
 
 
+GITEE_MAX_ASSET = 100 * 1024 * 1024  # Gitee 单附件上限 100 MB
+
+
+def build_skip_note(gh_repo: str, tag: str, skipped: list) -> str:
+    """附件超限被跳过时，在发行版说明里补一段指路。"""
+    if not skipped:
+        return ""
+    lines = [
+        "> ⚠️ 以下附件超过 Gitee 单文件 100 MB 限制，未同步到本站，请从 GitHub 下载：",
+        "",
+    ]
+    for name in skipped:
+        lines.append(f"> - [{name}](https://github.com/{gh_repo}/releases/download/{tag}/{name})")
+    lines.append("")
+    lines.append(f"> 完整发行版：https://github.com/{gh_repo}/releases/tag/{tag}")
+    return "\n".join(lines)
+
+
 # --------------------------------------------------------------------------
 
 def sync_one(gh_repo, ge_repo, token, gh_token, rel, dry_run, workdir) -> bool:
@@ -278,33 +296,49 @@ def sync_one(gh_repo, ge_repo, token, gh_token, rel, dry_run, workdir) -> bool:
     log(f"--- {tag} ---")
 
     existing = gitee_find_release(owner, repo, token, tag)
+    assets = rel.get("assets") or []
+    skipped = [a.get("name") for a in assets if (a.get("size") or 0) > GITEE_MAX_ASSET]
     body = rewrite_body(rel.get("body") or "", gh_repo, ge_repo)
+    note = build_skip_note(gh_repo, tag, skipped)
+    if note:
+        body = (body + "\n\n" + note).strip()
     name = rel.get("name") or tag
     prerelease = bool(rel.get("prerelease"))
 
     if existing is None:
         target = rel.get("target_commitish") or "master"
         log(f"    Gitee 缺少发行版 {tag}，将创建（target_commitish={target}）")
+        if skipped:
+            log(f"    ⚠️ {len(skipped)} 个附件超过 Gitee 单文件 100 MB 上限，将跳过并在说明中标注")
         if dry_run:
-            return True
-        try:
-            created = gitee_create_release(owner, repo, token, tag=tag, name=name,
-                                           body=body, target_commitish=target,
-                                           prerelease=prerelease)
-        except ApiError as exc:
-            log(f"    ! 创建失败：{exc}")
-            return False
-        release_id = created.get("id")
-        if not release_id:
-            log(f"    ! 创建返回里没有 id：{str(created)[:300]}")
-            return False
-        log(f"    已创建发行版 id={release_id}")
+            release_id = None
+        else:
+            try:
+                created = gitee_create_release(owner, repo, token, tag=tag, name=name,
+                                               body=body, target_commitish=target,
+                                               prerelease=prerelease)
+            except ApiError as exc:
+                log(f"    ! 创建失败：{exc}")
+                return False
+            release_id = created.get("id")
+            if not release_id:
+                log(f"    ! 创建返回里没有 id：{str(created)[:300]}")
+                return False
+            log(f"    已创建发行版 id={release_id}")
     else:
         release_id = existing.get("id")
         log(f"    发行版已存在 id={release_id}")
+        old_body = (existing.get("body") or "").strip()
+        if body.strip() and body.strip() != old_body:
+            log("    说明有差异，更新发行版说明")
+            if not dry_run:
+                try:
+                    gitee_update_release(owner, repo, token, release_id, name=name,
+                                         body=body, prerelease=prerelease)
+                except ApiError as exc:
+                    log(f"    ! 更新说明失败：{exc}")
 
-    have = gitee_asset_names(owner, repo, token, release_id)
-    assets = rel.get("assets") or []
+    have = gitee_asset_names(owner, repo, token, release_id) if release_id else set()
     ok = True
     for asset in assets:
         asset_name = asset.get("name")
@@ -312,6 +346,11 @@ def sync_one(gh_repo, ge_repo, token, gh_token, rel, dry_run, workdir) -> bool:
             log(f"    = 附件已存在，跳过：{asset_name}")
             continue
         size = asset.get("size") or 0
+        if size > GITEE_MAX_ASSET:
+            # 超限是平台硬限制，重试也没用，因此不算失败，只在说明里标注
+            log(f"    ⚠️ 超过 Gitee 单附件 100 MB 上限，按设计跳过：{asset_name}"
+                f"（{size / 1024 / 1024:.1f} MB）")
+            continue
         log(f"    + 待上传附件 {asset_name}（{size / 1024 / 1024:.1f} MB）")
         if dry_run:
             continue
