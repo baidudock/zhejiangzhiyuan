@@ -10,9 +10,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: '只同步指定 tag（留空 = 全部对一遍）'
+        description: '只同步指定 tag（留空 = 按增量闸门处理）'
         required: false
         type: string
+      backfill:
+        description: '回填历史存量（会补齐 Gitee 上缺失的历史发行版，约 220 MB）'
+        required: false
+        type: boolean
+        default: false
       dry-run:
         description: '只看差异，不写入任何东西'
         required: false
@@ -75,6 +80,7 @@ jobs:
       - name: 同步发行版与附件
         env:
           TAG_INPUT: ${{ inputs.tag }}
+          BACKFILL: ${{ inputs.backfill }}
           DRY_RUN: ${{ inputs.dry-run }}
           EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ github.event.release.tag_name }}
@@ -95,8 +101,11 @@ jobs:
           elif [ "${EVENT_NAME}" = "release" ] && [ -n "${RELEASE_TAG}" ]; then
             # 发版事件：只同步刚发布的这一个
             args+=("${RELEASE_TAG}")
-          elif [ "${EVENT_NAME}" = "schedule" ]; then
-            # 定时兜底：只处理闸门之后新发布的版本，不回填历史存量
+          elif [ "${BACKFILL}" = "true" ]; then
+            # 显式要求回填历史：全量对一遍（会补齐 Gitee 上缺失的历史发行版）
+            echo "::notice::已启用回填，将全量对一遍（包含历史存量）"
+          else
+            # 默认走增量闸门：只处理闸门之后新发布的版本，不动历史存量
             args+=("--since" "${RELEASE_SINCE}")
           fi
           if [ "${DRY_RUN}" = "true" ]; then
