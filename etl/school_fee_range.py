@@ -37,6 +37,28 @@
 直接当「校区」导出会误导。本脚本剥掉电话/邮编/邮箱后提取省 + 市 + 校区名，
 落 `school_location`。提取不出城市就留 NULL —— 不猜。
 
+## ★ 第二来源：章程原文直接抽取（2026-12-13）
+
+`charter_clause` 的 tuition 只有「金额+元+/年」一种形态，导致 1,259 个
+「有章程、有学费正文」的院校一条都没有。真实写法主流是另外三种：
+
+    「每学年6000元」（单位前置，人大/北交大/北工大）
+    「每生每学年5100元」（长春师范高专）
+    「文科类专业 4700元」（裸数字，盐城幼师）
+    以及**逐专业学费表**（256 份章程 / 11,290 行，单元格是裸数字「5000」）
+
+因此本脚本在 `charter_clause` 之外增加第二来源，直接读章程 HTML：
+
+    `etl/charter_fee_table.py`  —— 逐专业学费表 → 专业级 + 校级区间
+    `etl/charter_fee_prose.py`  —— 散文三种形态 → 校级区间
+
+★ 为什么不写回 `charter_clause`：那要重跑 `etl/reextract_charters.py`，
+  会重算 17,000+ 条**全部**类别（体检/性别/语种…），回归面过大。
+  而 `school_fee_range` 本来就是每次**全量重建**，在消费侧扩展即可幂等生效。
+
+口径优先级：`charter_clause`（已清洗）> 章程表格 > 章程散文。
+`school_fee_range.source` 记录实际来源，便于审计追溯。
+
 用法：
     python etl/school_fee_range.py            # 干跑，只打印统计
     python etl/school_fee_range.py --apply    # 写库
@@ -909,6 +931,133 @@ def backfill_major_level(con: sqlite3.Connection, apply: bool) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# 第二来源：章程原文（表格 + 散文）
+# ---------------------------------------------------------------------------
+def _read_charter(path: str) -> str | None:
+    """读章程 HTML，多编码尝试（GBK 页面直接 utf-8 读会成乱码）。"""
+    p = Path(path)
+    if not p.exists():
+        return None
+    raw = p.read_bytes()
+    for enc in ("utf-8", "gbk", "gb18030"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", "replace")
+
+
+def build_charter_fee_ranges(
+    con: sqlite3.Connection,
+) -> tuple[dict[tuple[str, int], dict], dict[tuple[str, int], list[dict]]]:
+    """直接读章程原文，产出 (校级区间, 逐专业学费行)。
+
+    ★ 只处理 `school_charter` 里有 `local_path` 的章程，不联网。
+    ★ 校级区间取该校全部专业行的 min/max，与散文金额取并集 —— 两者都是
+      「这所学校的学费有哪些档」，并集才是完整区间。
+    """
+    from charter_fee_prose import extract_amounts
+    from charter_fee_table import extract_fee_rows, school_fee_range
+
+    rows = con.execute(
+        """SELECT school_id, year, local_path
+             FROM school_charter
+            WHERE school_id IS NOT NULL AND local_path IS NOT NULL"""
+    ).fetchall()
+
+    ranges: dict[tuple[str, int], dict] = {}
+    major_rows: dict[tuple[str, int], list[dict]] = {}
+    for sid, year, path in rows:
+        html_text = _read_charter(path)
+        if not html_text:
+            continue
+        fee_rows = extract_fee_rows(html_text)
+        amounts = extract_amounts(html_text)
+        t_lo, t_hi = school_fee_range(fee_rows)
+        vals = list(amounts)
+        if t_lo is not None:
+            vals += [t_lo, t_hi]
+        if not vals:
+            continue
+        lo, hi = min(vals), max(vals)
+        src = "charter_table" if t_lo is not None else "charter_prose"
+        ranges[(sid, year)] = {
+            "lo": lo, "hi": hi, "kept": len(vals), "dropped": 0, "source": src,
+        }
+        if fee_rows:
+            major_rows[(sid, year)] = fee_rows
+    return ranges, major_rows
+
+
+def backfill_from_charter_table(
+    con: sqlite3.Connection,
+    major_rows: dict[tuple[str, int], list[dict]],
+    apply: bool,
+) -> dict:
+    """把章程逐专业学费表回填 `core_program.tuition`（仅同年同校、仅 NULL）。
+
+    ★ 只回填 `fee_lo == fee_hi` 的行：`tuition` 是标量列，
+      「4000（师范）4500（非师范）」这种一格里两个价写进去就是造数。
+    ★ 匹配阶梯（从严到宽）：
+        ① 原名归一（去空白与括号符号）精确相等
+        ② 去掉括号内容后相等，但**仅当**章程名里的括号不含
+           「中外合作/合作办学/校企/定向/订单」—— 那类括号直接改变学费
+      `core_program.tuition` 已有值的一律不覆盖。
+    """
+    def _norm(n: str) -> str:
+        return re.sub(r"[\s（）()·・]", "", n or "")
+
+    def _strip_par(n: str) -> str:
+        return re.sub(r"[（(][^）)]*[）)]", "", n or "")
+
+    bad_par = re.compile(r"中外合作|合作办学|校企|定向|订单|高职本科|专升本")
+
+    stats = {"schools": 0, "matched": 0, "updated": 0, "multi_price_skipped": 0}
+    updates: list[tuple[int, int]] = []
+
+    for (sid, year), fee_rows in major_rows.items():
+        progs = con.execute(
+            "SELECT program_id, enroll_name, base_name, tuition FROM core_program "
+            "WHERE school_id=? AND year=?",
+            (sid, year),
+        ).fetchall()
+        if not progs:
+            continue
+        stats["schools"] += 1
+        idx: dict[str, int] = {}
+        idx_loose: dict[str, int] = {}
+        for pid, enr, base, _t in progs:
+            for k in {_norm(enr), _norm(base)} - {""}:
+                idx.setdefault(k, pid)
+            for k in {_norm(_strip_par(enr)), _norm(_strip_par(base))} - {""}:
+                idx_loose.setdefault(k, pid)
+
+        for r in fee_rows:
+            if r["fee_lo"] != r["fee_hi"]:
+                stats["multi_price_skipped"] += 1
+                continue
+            name = r["major_name"]
+            pid = idx.get(_norm(name))
+            if pid is None and not bad_par.search(name):
+                pid = idx_loose.get(_norm(_strip_par(name)))
+            if pid is None:
+                continue
+            stats["matched"] += 1
+            updates.append((r["fee_lo"], pid))
+
+    if apply and updates:
+        # ★ 不能用 `SELECT changes()` 统计：它只反映**最后一条**语句的影响行数，
+        #   executemany 之后拿到的永远是 1（实测报「更新 1 单元」而实际 3000+）。
+        #   用游标的 rowcount。
+        cur = con.executemany(
+            "UPDATE core_program SET tuition=? WHERE program_id=? AND tuition IS NULL",
+            updates,
+        )
+        stats["updated"] = cur.rowcount if cur.rowcount is not None else 0
+    return stats
+
+
+# ---------------------------------------------------------------------------
 # 写库
 # ---------------------------------------------------------------------------
 def ddl() -> str:
@@ -929,8 +1078,20 @@ def main() -> int:
     con.row_factory = sqlite3.Row
 
     fees = build_fee_ranges(con)
+    for v in fees.values():
+        v["source"] = "charter"
+    extra, major_rows = build_charter_fee_ranges(con)
+    added = 0
+    for k, v in extra.items():
+        if k in fees:
+            continue           # charter_clause 已清洗，优先
+        fees[k] = v
+        added += 1
     locs = build_locations(con)
-    print(f"学费区间: {len(fees)} 个 (school,year) 组合")
+    print(f"学费区间: {len(fees)} 个 (school,year) 组合"
+          f"（charter_clause {len(fees) - added} + 章程原文新增 {added}）")
+    print(f"  章程逐专业学费表: {len(major_rows)} 校 / "
+          f"{sum(len(v) for v in major_rows.values())} 行")
     print(f"办学地点: {len(locs)} 个 (school,year) 组合")
     print(f"  可提出城市: {sum(1 for v in locs.values() if v['city'])}")
     print(f"  可提出校区名: {sum(1 for v in locs.values() if v['campus_name'])}")
@@ -961,8 +1122,9 @@ def main() -> int:
     con.executemany(
         "INSERT INTO school_fee_range"
         "(school_id, year, tuition_lo, tuition_hi, n_amounts, n_dropped, source) "
-        "VALUES (?,?,?,?,?,?,'charter')",
-        [(sid, y, v["lo"], v["hi"], v["kept"], v["dropped"]) for (sid, y), v in fees.items()],
+        "VALUES (?,?,?,?,?,?,?)",
+        [(sid, y, v["lo"], v["hi"], v["kept"], v["dropped"], v["source"])
+         for (sid, y), v in fees.items()],
     )
     con.execute("DELETE FROM school_location")
     con.executemany(
@@ -973,6 +1135,7 @@ def main() -> int:
     )
 
     bf = backfill_major_level(con, apply=True)
+    bf2 = backfill_from_charter_table(con, major_rows, apply=True)
 
     # 历史方案槽位里存着 <2000 元的「学费」——那是奖学金/住宿费被当成学费
     # （引擎旧逻辑会把章程校级串解析出的第一个数字写进槽位）。已存方案不会
@@ -993,6 +1156,9 @@ def main() -> int:
     n_d = con.execute("SELECT COUNT(*) FROM core_program WHERE duration IS NOT NULL").fetchone()[0]
     print(f"\n[APPLY] school_fee_range={n_fee}  school_location={n_loc}")
     print(f"        专业级回填: 匹配 {bf['matched']} 单元 / 更新 {bf['updated']} 行")
+    print(f"        章程表格回填: {bf2['schools']} 校 / 匹配 {bf2['matched']} 行"
+          f" / 更新 {bf2['updated']} 单元"
+          f"（多价跳过 {bf2['multi_price_skipped']} 行）")
     print(f"        方案槽位学费置空（<{FEE_MIN} 元，奖助/住宿费残留）: {bad_slots} 行")
     print(f"        core_program tuition 非空={n_t}  duration 非空={n_d}")
     con.close()
