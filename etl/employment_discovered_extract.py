@@ -536,8 +536,12 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
             return "分项/分组薪酬，非全校总体"
         if not re.search(r"20\d{2}届|月均收入|平均月收入|平均薪酬", subject + sent[:30]):
             return "无届次/校级主体"
+        # ★ PDF 图表残片没有句号，sent 会从上一张图表一路拖到叙述句
+        #   （安徽卫生健康 2023：sent[:50] 全是「3.08%1.62%…」图表数字，
+        #   「学校近三届…」被挤出窗口），所以再看数值前 80 字。
         if not re.search(r"学校|全校|本校|我校|总体|毕业生月均|毕业生月收入|"
-                         r"毕业生平均月", subject + sent[:50]):
+                         r"毕业生平均月", subject + sent[:50]
+                         + flat[max(0, pos - 80):pos]):
             return "无校级总体标记"
         return None
 
