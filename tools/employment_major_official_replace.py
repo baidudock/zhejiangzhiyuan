@@ -83,7 +83,8 @@ def _counts_unreliable(header: str) -> bool:
     return "毕业人数" in h or "毕业生人数" in h
 
 
-def quarantine_stale(con, names, cand_rows, apply: bool) -> int:
+def quarantine_stale(con, names, canon_of_id, id_to_name, cand_rows,
+                     apply: bool) -> int:
     """隔离「值已不被当前候选支持」的官方回采行。
 
     场景：抽取口径修正后（例如识别出「毕业去向分布」是 6 列构成表、
@@ -93,11 +94,17 @@ def quarantine_stale(con, names, cand_rows, apply: bool) -> int:
 
     处置原则同全库：不删行，`confidence→low` + `[QUARANTINED]` 前缀，
     行数不变、可回滚；审计与视图都不再把它当存活数据。
+
+    ★ 匹配键一律用 canonical school_id，不做 sid→名→sid 的往返：
+      「杭州职业技术学院」与「杭州职业技术大学」是两个 core_school.name，
+      往返会把候选行和库内行错配成两个键，误判成「值已失效」。
     """
-    by_id = {v: k for k, v in names.items()}
     vals: dict[tuple, set[float]] = defaultdict(set)
     for r in cand_rows:
-        vals[(canon_school(r.get("school")), r["major"], r["metric"],
+        sid = names.get(canon_school(r.get("school")))
+        if not sid:
+            continue
+        vals[(sid, r["major"], r["metric"],
               r.get("level_scope") or "全体", r.get("grad_year"))].add(
             round(float(r["value"]), 4))
     stale = []
@@ -109,7 +116,9 @@ def quarantine_stale(con, names, cand_rows, apply: bool) -> int:
                 ORDER BY id"""):
         note = r["note"] or ""
         live = "[QUARANTINED]" not in note and MARK not in note
-        k = (by_id.get(r["school_id"]), r["major_name"], r["metric_code"],
+        # 库内行可能挂在别名 ID 上（SX00027 之类），先归并到 canonical。
+        sid = canon_of_id.get(r["school_id"], r["school_id"])
+        k = (sid, r["major_name"], r["metric_code"],
              r["level_scope"], r["grad_year"])
         if round(float(r["value_num"]), 4) not in vals.get(k, set()):
             stale.append(r)
@@ -130,12 +139,12 @@ def quarantine_stale(con, names, cand_rows, apply: bool) -> int:
     print(f"值已不被候选支持的官方行 {len(stale)} 行；"
           f"重复回采 {len(dupes)} 行")
     for r in stale[:10]:
-        print(f"   {by_id.get(r['school_id'])} {r['major_name'][:16]} "
+        print(f"   {id_to_name.get(r['school_id'])} {r['major_name'][:16]} "
               f"{r['metric_code']}={r['value_num']} ({r['grad_year']})")
     if len(stale) > 10:
         print(f"   … 另有 {len(stale)-10} 行")
     for r, why in dupes[:5]:
-        print(f"   DUP {by_id.get(r['school_id'])} {r['major_name'][:16]} "
+        print(f"   DUP {id_to_name.get(r['school_id'])} {r['major_name'][:16]} "
               f"{r['metric_code']}={r['value_num']} id={r['id']} | {why}")
     if len(dupes) > 5:
         print(f"   … 另有 {len(dupes)-5} 行重复")
@@ -171,19 +180,42 @@ def main() -> int:
                     help="只处理指定学校（逗号分隔）；默认处理所有已落地的官方行")
     ap.add_argument("--quarantine-stale", action="store_true",
                     help="隔离「值已不被当前候选支持」的官方行（抽取口径修正后的残留）")
+    ap.add_argument("--include-graduate", action="store_true",
+                    help="也导入「研究生」层（默认排除，与 BB81 增量导入同口径）")
     args = ap.parse_args()
 
     rows = json.loads(CAND.read_text(encoding="utf-8"))
     con = sqlite3.connect(DB)
     con.row_factory = sqlite3.Row
-    names = {r["name"]: r["school_id"]
-             for r in con.execute("SELECT school_id, name FROM core_school")}
+    # ★ 校名 → canonical school_id。`core_school.merged_into` 是权威：
+    #   更名/升格的旧记录（SX00027 杭州职业技术学院 → S4133012872
+    #   杭州职业技术大学、SX00020 绍兴文理学院 → S4133010349 绍兴大学）
+    #   必须落到现行院校，否则专业级行永远 join 不上 core_program，
+    #   在家长端表现为「该校就业数据一片空白」。
+    school_rows = con.execute(
+        "SELECT school_id, name, merged_into FROM core_school").fetchall()
+    names = {r["name"]: (r["merged_into"] or r["school_id"])
+             for r in school_rows}
+    # school_id → canonical school_id（多跳解析到终点）。
+    canon_of_id: dict[str, str] = {}
+    for r in school_rows:
+        sid, seen = r["school_id"], set()
+        while sid not in seen:
+            seen.add(sid)
+            nxt = next((x["merged_into"] for x in school_rows
+                        if x["school_id"] == sid), None)
+            if not nxt:
+                break
+            sid = nxt
+        canon_of_id[r["school_id"]] = sid
+    id_to_name = {r["school_id"]: r["name"] for r in school_rows}
     unit = {r["metric_code"]: r["unit_canonical"]
             for r in con.execute(
                 "SELECT metric_code, unit_canonical FROM ref_employment_indicator")}
 
     if args.quarantine_stale:
-        return quarantine_stale(con, names, rows, args.apply)
+        return quarantine_stale(con, names, canon_of_id, id_to_name,
+                                rows, args.apply)
 
     # ★ 不再写死校名清单：凡是已从校方官方报告抽出的候选都应落库。
     # 写死清单会让「后来才回采成功的学校」永远进不来（浙江工商大学 2024、
@@ -193,6 +225,14 @@ def main() -> int:
              if r.get("source_type") in ("official_school", "official_edu")
              and (not only or canon_school(r.get("school")) in only
                   or r.get("school") in only)]
+    n_grad = 0
+    if not args.include_graduate:
+        # ★ 与 BB81 同口径：默认排除研究生层。
+        #   硕士专业名常与在浙本科招生专业同名且共用 major_id，
+        #   混进来会把硕士就业画像挂到本科志愿上。
+        n_grad = sum(1 for r in fresh if r.get("level_scope") == "研究生")
+        fresh = [r for r in fresh if r.get("level_scope") != "研究生"]
+        print(f"研究生层 {n_grad} 行已排除（--include-graduate 可导入）")
     print(f"候选：官方行 {len(fresh)}（候选总 {len(rows)}，"
           f"涉及学校 {len({r.get('school') for r in fresh})}）")
 
@@ -208,7 +248,8 @@ def main() -> int:
     chosen: list[dict] = []
     dropped = 0
     for g in groups.values():
-        g.sort(key=lambda r: (headcount(r.get("line") or ""), -(r.get("value") or 0)))
+        g.sort(key=lambda r: (headcount(r.get("line") or "", r.get("major")),
+                              -(r.get("value") or 0)))
         chosen.append(g[-1])
         dropped += len(g) - 1
     print(f"同表冗余丢弃 {dropped} 行；待插入 {len(chosen)} 行")
@@ -223,7 +264,8 @@ def main() -> int:
              r.get("level_scope") or "全体", r.get("grad_year"),
              r.get("value"), r.get("source_url"))
         prev = seen_uniq.get(k)
-        if prev is None or headcount(r.get("line") or "") > headcount(prev.get("line") or ""):
+        if prev is None or headcount(r.get("line") or "", r.get("major")) > headcount(
+                prev.get("line") or "", prev.get("major")):
             seen_uniq[k] = r
     uniq_dropped = len(chosen) - len(seen_uniq)
     chosen = list(seen_uniq.values())
@@ -232,11 +274,14 @@ def main() -> int:
     # 已存在的官方行（幂等）—— 必须用表上真实唯一键判断，不能用 source_line：
     # 同一行数据重新抽取时 source_line 可能差一个空格，但唯一键相同，
     # 用 source_line 判断会误判成「新行」然后撞唯一约束。
+    # ★ 库内行的 school_id 一律归并到 canonical，别名 ID 上的历史行
+    #   否则会被当成「另一个学校的新行」重复插入。
     exist = set()
     for r in con.execute("""SELECT school_id, major_name, metric_code, level_scope,
                                    grad_year, value_num, source_url
                               FROM ref_major_employment"""):
-        exist.add((r["school_id"], r["major_name"], r["metric_code"],
+        exist.add((canon_of_id.get(r["school_id"], r["school_id"]),
+                   r["major_name"], r["metric_code"],
                    r["level_scope"], r["grad_year"], r["value_num"],
                    r["source_url"]))
     todo = [r for r in chosen if not (
@@ -252,7 +297,8 @@ def main() -> int:
         note = r["note"] or ""
         if MARK in note or "[QUARANTINED]" in note:
             continue
-        old_by_key[key_of(r["school_id"], r["major_name"], r["metric_code"],
+        old_by_key[key_of(canon_of_id.get(r["school_id"], r["school_id"]),
+                          r["major_name"], r["metric_code"],
                           r["level_scope"], r["grad_year"])].append(r)
 
     # ★ 已在库的官方行也要参与「能否对上」的判断。
@@ -262,7 +308,8 @@ def main() -> int:
             """SELECT id, school_id, major_name, metric_code, level_scope, grad_year
                  FROM ref_major_employment
                 WHERE note LIKE '%[OFFICIAL_RECOVERED]%'"""):
-        official_id_by_key[key_of(r["school_id"], r["major_name"], r["metric_code"],
+        official_id_by_key[key_of(canon_of_id.get(r["school_id"], r["school_id"]),
+                                  r["major_name"], r["metric_code"],
                                   r["level_scope"], r["grad_year"])].append(r["id"])
 
     new_keys = set(official_id_by_key) | {

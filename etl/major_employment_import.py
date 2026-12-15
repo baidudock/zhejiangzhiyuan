@@ -2,7 +2,11 @@
 
 用法：
     python etl/major_employment_import.py            # 试跑，只报统计
-    python etl/major_employment_import.py --apply    # 写库
+    python etl/major_employment_import.py --apply    # 写库（须显式 --allow-full-reload）
+
+    # 推荐的按校增量导入：不清空任何既有行
+    python etl/major_employment_import.py --incremental --only-school 安徽财经大学
+    python etl/major_employment_import.py --incremental --only-school 安徽财经大学 --apply
 
 输入（由 etl/major_employment_extract.py 产出）：
     data/major_employment_candidates.json —— 专业级数值指标
@@ -15,6 +19,9 @@
        在浙江普通类未招生，强行挂接只会造出错误画像。
     3. 学校必须能落到 core_school.school_id，落不进去的整校跳过并报告。
     4. 保留 source_line / source_caption，任何数值可回溯原文。
+    5. ★ 增量模式（--incremental）只写指定学校，且默认排除「研究生」
+       层：硕士专业名可能与在浙本科招生专业共用 major_id，混进来会把
+       硕士就业画像挂到本科志愿上。整表重灌必须显式 --allow-full-reload。
 """
 from __future__ import annotations
 
@@ -88,21 +95,77 @@ def resolve_school(con, matcher, name: str) -> tuple[str, str]:
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--db", default=str(DB), help="数据库路径（测试用）")
+    ap.add_argument("--num-file", default=str(NUM_CAND), help="数值候选文件")
+    ap.add_argument("--txt-file", default=str(TXT_CAND), help="文本候选文件")
+    ap.add_argument("--incremental", action="store_true",
+                    help="按校增量导入，不清空任何表；必须配合 --only-school 或 --school-id")
+    ap.add_argument("--only-school", default="", help="只导入指定校名（逗号分隔）")
+    ap.add_argument("--school-id", default="", help="直接指定 school_id，跳过校名匹配")
+    ap.add_argument("--include-graduate", action="store_true",
+                    help="增量模式下也导入研究生层（默认排除，避免串层）")
+    ap.add_argument("--allow-full-reload", action="store_true",
+                    help="显式授权整表重灌（危险；增量导入不需要）")
     args = ap.parse_args()
 
-    num_rows = json.loads(NUM_CAND.read_text(encoding="utf-8"))
-    txt_rows = json.loads(TXT_CAND.read_text(encoding="utf-8"))
+    schools = {s.strip() for s in args.only_school.split(",") if s.strip()}
 
-    con = sqlite3.connect(DB)
+    if args.apply and not args.incremental and not args.allow_full_reload:
+        print("拒绝：--apply 默认禁止整表重灌。请改用 "
+              "--incremental --only-school <校名> --apply；"
+              "确需全量重建请显式加 --allow-full-reload。")
+        return 2
+    if args.incremental and not (schools or args.school_id):
+        print("拒绝：--incremental 必须指定 --only-school 或 --school-id。")
+        return 2
+
+    num_rows = json.loads(Path(args.num_file).read_text(encoding="utf-8"))
+    txt_rows = json.loads(Path(args.txt_file).read_text(encoding="utf-8"))
+
+    def keep(r: dict) -> bool:
+        if schools and r.get("school") not in schools:
+            return False
+        if args.incremental and not args.include_graduate \
+                and r.get("level_scope") == "研究生":
+            return False
+        return True
+
+    skipped_school = sum(1 for r in num_rows + txt_rows
+                         if schools and r.get("school") not in schools)
+    skipped_graduate = sum(1 for r in num_rows + txt_rows
+                           if args.incremental and not args.include_graduate
+                           and r.get("level_scope") == "研究生")
+    num_rows = [r for r in num_rows if keep(r)]
+    txt_rows = [r for r in txt_rows if keep(r)]
+
+    if args.apply and not args.incremental:
+        # 全量重建必须留快照；apply_segment 自带 emergency_snapshot 与事务。
+        from schema_guard import apply_segment
+        apply_segment(Path(args.db), "G10",
+                      allowed={"ref_major_employment", "ref_major_target",
+                               "v_major_employment", "v_major_target",
+                               "v_major_profile", "v_program_employment"},
+                      allow_data_loss=True)
+
+    con = sqlite3.connect(args.db)
     con.row_factory = sqlite3.Row
 
     if args.apply:
-        con.executescript(ddl())
-        con.execute("DELETE FROM ref_major_employment")
-        con.execute("DELETE FROM ref_major_target")
+        if args.incremental:
+            # ★ 绝不跑 ddl()：G10 段自带 DROP TABLE，会把既有行清空。
+            for t in ("ref_major_employment", "ref_major_target"):
+                if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
+                                   (t,)).fetchone():
+                    print(f"拒绝：增量模式下目标表 {t} 不存在；请先在空库上初始化 schema。")
+                    return 2
+        else:
+            con.execute("DELETE FROM ref_major_employment")
+            con.execute("DELETE FROM ref_major_target")
 
-    from charter_extract import build_matcher
-    matcher = build_matcher(con)
+    matcher = None
+    if not args.school_id:
+        from charter_extract import build_matcher
+        matcher = build_matcher(con)
 
     school_cache: dict[str, str] = {}
     unknown_schools: list[tuple[str, str]] = []
@@ -110,10 +173,12 @@ def main() -> int:
     no_major = Counter()
     metric_ct = Counter()
     unit_map = load_unit_map(con)
+    selected: list[dict] = []
     for r in num_rows:
         sch = r.get("school") or ""
         if sch not in school_cache:
-            sid, how = resolve_school(con, matcher, sch)
+            sid, how = (args.school_id, "explicit") if args.school_id \
+                else resolve_school(con, matcher, sch)
             school_cache[sch] = sid
             if not sid:
                 unknown_schools.append((sch, how))
@@ -145,12 +210,18 @@ def main() -> int:
                  r.get("college") or None, r.get("grad_year"),
                  st, r.get("source_title"), r.get("source_url"),
                  r.get("caption"), r.get("line"), conf))
+        selected.append({"school": sch, "school_id": sid, "major": r["major"],
+                         "major_id": r.get("major_id") or "", "metric": metric,
+                         "value": r["value"], "level_scope": r.get("level_scope"),
+                         "grad_year": r.get("grad_year"),
+                         "caption": r.get("caption"), "source_url": r.get("source_url")})
         n_emp += 1
 
     for r in txt_rows:
         sch = r.get("school") or ""
         if sch not in school_cache:
-            sid, how = resolve_school(con, matcher, sch)
+            sid, how = (args.school_id, "explicit") if args.school_id \
+                else resolve_school(con, matcher, sch)
             school_cache[sch] = sid
             if not sid:
                 unknown_schools.append((sch, how))
@@ -192,6 +263,12 @@ def main() -> int:
     print("写入行数：数值", n_emp, " 文本", n_tgt)
     print("按指标：", dict(metric_ct))
     print("未能挂接 major_id：", dict(no_major))
+    if args.incremental:
+        print(f"过滤：非目标学校 {skipped_school} 条；"
+              f"研究生层 {skipped_graduate} 条（默认不导入）")
+        for r in selected:
+            print("  逐条 | {school_id} | {major}({major_id}) | {metric}={value} "
+                  "| {level_scope} | {grad_year} | {caption}".format(**r))
     if args.apply:
         print("库内计数：",
               "ref_major_employment", con.execute(

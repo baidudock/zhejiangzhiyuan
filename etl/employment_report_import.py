@@ -42,6 +42,11 @@ MAX_PDF = 60 * 1024 * 1024
 SSL_CTX = ssl._create_unverified_context()
 
 HREF_RE = re.compile(r"""href\s*=\s*(?:['"]([^'"]+)['"]|([^'">\s]+))""", re.I)
+# ★ 2026-12-15：校方 CMS 常把 PDF 挂在播放器的 `pdfsrc` 属性里，正文根本没有
+#   href（滁州学院 2024 届实测：只有 `<div pdfsrc="/_upload/...pdf">`）。
+#   只认 href 会把这类官方原件误判成「无附件/正文过短」。与 G-06 采集器同款判据。
+EMBEDDED_PDF_RE = re.compile(
+    r"""\b(?:pdfsrc|data-pdf)\s*=\s*['"]([^'"]+\.pdf(?:\?[^'"]*)?)['"]""", re.I)
 GRAD_RE = re.compile(r"(20\d{2})\s*[届年]")
 
 PATTERNS = [
@@ -133,6 +138,9 @@ def pdf_links(html: str, base: str) -> list[str]:
         url = urljoin(base, href)
         if url.lower().split("?")[0].endswith(".pdf"):
             out.append(quote(url, safe=":/?&=#%()+,;@~._-"))
+    for m in EMBEDDED_PDF_RE.finditer(html):
+        url = urljoin(base, unescape(m.group(1)))
+        out.append(quote(url, safe=":/?&=#%()+,;@~._-"))
     return list(dict.fromkeys(out))
 
 
@@ -518,6 +526,9 @@ def pdf_links_from_article(rec: dict) -> list[str]:
         url = urljoin(rec["url"], href)
         if url.lower().split("?")[0].endswith(".pdf"):
             links.append(quote(url, safe=":/?&=#%()+,;@~._-"))
+    for m in EMBEDDED_PDF_RE.finditer(html):
+        url = urljoin(rec["url"], unescape(m.group(1)))
+        links.append(quote(url, safe=":/?&=#%()+,;@~._-"))
     return list(dict.fromkeys(links))
 
 

@@ -24,6 +24,7 @@ import json
 import re
 import ssl
 import sys
+import time
 import urllib.request
 from pathlib import Path
 
@@ -356,6 +357,17 @@ BAD_EMP_SUBJECT = ("协议", "合同", "待就业", "不就业", "暂不", "单�
                    "自主创业", "待业", "升学的毕业生")
 BAD_STUDY_SUBJECT = ("待就业", "协议", "权重", "指标", "继续深造相关分析")
 NON_YEarend_DATE_RE = re.compile(r"(?:截至|到|截止)[^。；]{0,12}?(\d{1,2})月(\d{1,2})日")
+# ★ 2026-12-15：跨句/跨段找「统计截止日期」——滁州 2023 的截止日期写在
+#   总体结论段（「截止2023年12月20日…落实率96.75%」），而候选命中的
+#   是后面「（二）…落实率为96.75%」那句，只看本句会漏掉非年终口径。
+#   上下文窗口放宽到 160 字，并覆盖「截止到 / 截止日期为 / 数据统计截止日期为」。
+DATE_CTX_RE = re.compile(
+    r"(?:统计截止时间为|统计截止日期为|数据统计截止日期为|截止到|截至|截止)"
+    r"[^。；]{0,20}?(\d{1,2})月(\d{1,2})日")
+# 专业/学院层面值（中原工学院 78.46「较低的专业是工商管理（78.46%）」）。
+MAJOR_LEVEL_RE = re.compile(
+    r"(?:各|分|按)?专业(?:中|的|是|为|层面|毕业生|就业率|落实率|升学率)|"
+    r"专业是|专业中|各学院|学院中|学院为|分学院")
 
 
 def _sentence(flat: str, pos: int) -> str:
@@ -405,6 +417,15 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
         if any(k in sent for k in ("重点群体", "建档立卡", "残疾人", "帮扶",
                                    "低保", "零就业", "困难毕业生")):
             return "帮扶/重点群体分项，非全校总体"
+        # ★ 2026-12-15：用人单位「总体满意度 100.00%」被抽成落实率
+        #   （中原工学院 / 广州大学 2023）。标签必须真的是落实率。
+        if not re.search(r"落实率|去向率", subject + flat[max(0, pos - 20):pos]):
+            return "标签非毕业去向落实率（满意度/其它指标）"
+        # ★ 专业层面值：中原工学院「落实率较低的专业是工商管理（78.46%）」。
+        #   只看数值所在句的当前分句，避免上一句的「各专业」误伤校级总体。
+        _near_sent = re.split(r"[。；;]", flat[max(0, pos - 100):pos])[-1]
+        if MAJOR_LEVEL_RE.search(subject) or MAJOR_LEVEL_RE.search(_near_sent):
+            return "专业/学院层面值"
         # 校级毕业去向落实率只收年终（12月31日）或明确的年度总体结论。
         m = NON_YEarend_DATE_RE.search(sent)
         if m and not (m.group(1) == "12" and m.group(2) == "31"):
@@ -415,8 +436,8 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
         #   初次口径，即使另一句没写日期也不能收（湖南农大 87.07 踩坑）。
         v = str(cand["value"])
         for mm in re.finditer(re.escape(v), flat):
-            ctx = flat[max(0, mm.start() - 100):mm.start()]
-            dates = list(re.finditer(r"(?:统计截止时间为|截至)[^。；]{0,28}?(\d{1,2})月(\d{1,2})日", ctx))
+            ctx = flat[max(0, mm.start() - 160):mm.start()]
+            dates = list(DATE_CTX_RE.finditer(ctx))
             if dates and not (dates[-1].group(1) == "12" and dates[-1].group(2) == "31"):
                 return (f"报告统计截止非年终（{dates[-1].group(1)}月{dates[-1].group(2)}日）")
         # ★ 不能只凭「20XX届毕业生」放行：滁州「毕业生签约毕业去向落实率
@@ -432,14 +453,43 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
         return None
 
     if code in ("further_study_rate", "overseas_study_rate"):
+        tail = flat[pos:pos + 180]
         # 「升学（含出国出境）」「总体升学比例」是境内+境外合计，
         # 不能写成单项出国率（淮北师大 17.19 踩坑）。
+        # ★ 2026-12-15 滁州学院 2024 反向踩坑：`升学率12.39%，其中国内升学588人，
+        #   出国、出境20人` —— 这个升学率其实是「国内+出国」合计，
+        #   `further_study_rate` 字典定义只收境内升学，必须拒收。
+        #   说明句可能落在下一句（句号之后），所以连 tail 一起看。
+        if code == "further_study_rate" and re.search(
+                r"(?:含出国出境|含境外|含出国|其中国内升学[^。；]{0,60}(?:出国|境外))",
+                sent + tail):
+            return "升学合计口径（含出国出境），非境内升学率"
         if code == "overseas_study_rate" and (
                 "含出国出境" in sent or "含境外" in sent or
                 ("升学比例" in sent and "出国" not in sent)):
             return "升学合计口径，非单项出国率"
         if any(k in subject for k in BAD_STUDY_SUBJECT):
             return f"分项升学/出国率「{subject[-10:]}」"
+        # ★ 2026-12-15：「初次去向落实率」里的分项升学率不是年终口径
+        #   （黄淮学院 2023 17.56 / 2024 20.50）。
+        if "初次" in sent or "离校" in sent or "调研" in sent:
+            return "非年终口径（初次/离校/调研）"
+        # ★ 2026-12-15：「深造率」常含第二学士学位 + 出国出境留学
+        #   （首都经济贸易大学 2023 26.65），不是境内升学率。
+        if "深造率" in subject and re.search(r"第二学士学位|出国|出境|留学|境外", tail):
+            return "「深造率」含第二学士学位/出国出境，非境内升学率"
+        # ★ 2026-12-15：滁州 2023 全报告统计截止 12月20日，升学率 11.56 非年终。
+        if code == "further_study_rate":
+            v = str(cand["value"])
+            for mm in re.finditer(re.escape(v), flat):
+                ctx = flat[max(0, mm.start() - 160):mm.start()]
+                dates = list(DATE_CTX_RE.finditer(ctx))
+                if dates and not (dates[-1].group(1) == "12" and dates[-1].group(2) == "31"):
+                    return (f"报告统计截止非年终（{dates[-1].group(1)}月{dates[-1].group(2)}日）")
+        # ★ 专业层面升学率（「各专业升学率…」）同样不收。
+        _near_sent = re.split(r"[。；;]", flat[max(0, pos - 100):pos])[-1]
+        if MAJOR_LEVEL_RE.search(subject) or MAJOR_LEVEL_RE.search(_near_sent):
+            return "专业/学院层面值"
         if not re.search(r"20\d{2}届|总体|学校|全校|本校|我校", sent[:45]):
             return "无届次/校级主体"
         return None
@@ -454,13 +504,22 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
 
 def apply_strict_gate(cands: list[dict], flat: str) -> tuple[list[dict], list[dict]]:
     kept, dropped = [], []
+    seen: set[tuple] = set()
     for c in cands:
         pos = _locate(c, flat)
         why = strict_gate(c, flat, pos) if pos >= 0 else "无法定位"
         if why:
             dropped.append({**c, "gate": why})
-        else:
-            kept.append(c)
+            continue
+        # ★ 2026-12-15：同一份报告里同指标同值重复出现（惠州 93.57 两处、
+        #   郑州财经 19.92 两处）只保留一条，另一条记为重复观测而不是静默丢弃。
+        key = (c.get("school"), c.get("grad_year"), c.get("metric_code"),
+               c.get("value"), c.get("level_scope"))
+        if key in seen:
+            dropped.append({**c, "gate": "同报告重复观测（同指标同值）"})
+            continue
+        seen.add(key)
+        kept.append(c)
     return kept, dropped
 
 
@@ -516,6 +575,11 @@ def main() -> int:
     ap.add_argument("--school", default="")
     ap.add_argument("--retry", action="store_true",
                     help="重采 career_nav_discover 来源的 no_pdf_link/pdf_error（换直链后）")
+    ap.add_argument("--skip-ocr", action="store_true",
+                    help="文本层不足时标 image_pdf 留给 employment_pdf_ocr.py，"
+                         "批量回源不因单份扫描件阻塞整批")
+    ap.add_argument("--delay", type=float, default=0.0,
+                    help="每条之间停顿秒数，批量回源避免触发网关限流")
     args = ap.parse_args()
     if not args.apply and not args.dry_run:
         ap.error("必须显式指定 --dry-run 或 --apply")
@@ -543,11 +607,17 @@ def main() -> int:
     added = 0
     gate_log: list[dict] = []
     for i, rec in enumerate(todo, 1):
+        if args.delay:
+            time.sleep(args.delay)
         url = rec.get("pdf_url") or rec.get("official_url")
         if not url:
             rec.update(status="no_pdf_link", error="discovered 条目无 URL")
             continue
         is_pdf = url.lower().split("?")[0].endswith(".pdf")
+        # 同一来源重抽时先清掉旧候选，避免口径收紧后旧错值仍留在候选文件里
+        src_url = rec.get("pdf_url") or url
+        if src_url:
+            cands[:] = [c for c in cands if c.get("source_url") != src_url]
         tag = safe_name(f"{rec['school']}_{rec.get('grad_year')}")
         cached = rec.get("txt_path") if rec.get("txt_path") and Path(rec["txt_path"]).exists() else None
         if cached:
@@ -564,7 +634,12 @@ def main() -> int:
             dropped = dropped1 + dropped2
             del cands[before:]
             cands.extend(kept)
-            rec.update(gate_kept=len(kept), gate_dropped=len(dropped))
+            rec.update(status="ok", txt_path=cached, text_chars=n,
+                       gate_kept=len(kept), gate_dropped=len(dropped))
+            rec["gate_detail"] = [
+                {"metric": d["metric_code"], "value": d["value"],
+                 "why": d["gate"], "snippet": (d.get("snippet") or "")[:70]}
+                for d in dropped[:40]]
             gate_log.extend({"school": rec["school"], **d} for d in dropped)
             added += len(kept)
             print(f"  [{i}] {rec['school'][:14]:16s} {n:6d}字(缓存) "
@@ -593,6 +668,10 @@ def main() -> int:
                 continue
             rec["pdf_path"], rec["pages"] = str(p), pages
             if len(re.sub(r"\s+", "", text)) < MIN_TEXT:
+                if args.skip_ocr:
+                    rec.update(status="image_pdf", text_chars=len(re.sub(r"\s+", "", text)))
+                    print(f"  [{i}] {rec['school'][:14]} 扫描件 → image_pdf（待 OCR）")
+                    continue
                 try:
                     text = ocr_pdf(p)
                     rec["ocr"] = True
@@ -607,8 +686,15 @@ def main() -> int:
             if att and len(re.sub(r"\s+", "", text)) < 1500:
                 try:
                     raw2 = fetch_bytes(att)
-                except Exception:  # noqa: BLE001
-                    raw2 = b""
+                except Exception as e:  # noqa: BLE001
+                    # ★ 页面只是附件壳：附件取不到时必须记 pdf_error，
+                    #   不能拿几百字的正文壳标 ok（那样候选恒为 0，
+                    #   看起来「报告已采完」，实际原件根本没读到）。
+                    rec.update(status="pdf_error",
+                               error=f"attachment fetch: {type(e).__name__}: {e}"[:140],
+                               attachment_url=att)
+                    print(f"  [{i}] {rec['school'][:14]} 附件取回失败")
+                    continue
                 if raw2[:4] == b"%PDF":
                     p = OUTDIR / f"{tag}.pdf"
                     p.write_bytes(raw2)
@@ -616,13 +702,30 @@ def main() -> int:
                         t2, pages = pdf_text(p)
                         rec["pdf_path"], rec["pages"] = str(p), pages
                         if len(re.sub(r"\s+", "", t2)) < MIN_TEXT:
+                            if args.skip_ocr:
+                                rec.update(status="image_pdf",
+                                           attachment_url=att,
+                                           text_chars=len(re.sub(r"\s+", "", t2)))
+                                print(f"  [{i}] {rec['school'][:14]} 扫描件 → image_pdf（待 OCR）")
+                                continue
                             t2 = ocr_pdf(p)
                             rec["ocr"] = True
-                        if len(re.sub(r"\s+", "", t2)) > len(re.sub(r"\s+", "", text)):
-                            text = t2
-                            rec["attachment_url"] = att
-                    except Exception:  # noqa: BLE001
-                        pass
+                        if len(re.sub(r"\s+", "", t2)) < MIN_TEXT:
+                            rec.update(status="pdf_error",
+                                       error="attachment pdf 文本/OCR 仍过短",
+                                       attachment_url=att)
+                            print(f"  [{i}] {rec['school'][:14]} 附件 PDF 无可读文本")
+                            continue
+                        text = t2
+                        rec["attachment_url"] = att
+                    except Exception as e:  # noqa: BLE001
+                        # ★ 缺 OCR/解析库或坏 PDF：旧实现静默 pass，回落到
+                        #   884 字正文壳并标 ok；北京石油化工学院 2023 实测。
+                        rec.update(status="pdf_error",
+                                   error=f"attachment pdf: {type(e).__name__}: {e}"[:140],
+                                   attachment_url=att)
+                        print(f"  [{i}] {rec['school'][:14]} 附件 PDF 解析失败")
+                        continue
                 elif raw2:
                     t2 = html_text(raw2)
                     if len(re.sub(r"\s+", "", t2)) > len(re.sub(r"\s+", "", text)):

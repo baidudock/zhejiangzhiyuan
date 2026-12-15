@@ -164,6 +164,14 @@ HEADER_VOCAB = {
     #   出现「落实人数 > 毕业人数」。嘉兴南湖学院 2023 表1-6 整表 34 行如此，
     #   AV06 一次报 27 条。数据源本身是对的，错在列映射。
     "毕业人数", "毕业生数", "分专业毕业人数",
+    # ★ 「已就业人数」漏收过：四川工业科技学院 2022 表1-6/1-7 的表头是
+    #       专业 / 毕业生人数 / 已就业人数 / 毕业去向落实率
+    #   纵排单列一行一个词。`已就业人数` 不在词表里 → 该行不算表头 →
+    #   tbl.header 缺了就业侧列，count_role() 只能按「毕业人数在前」兜底，
+    #   结果 grad_count/employed_count 全为 None，BB54 的低落实率（28.57%、
+    #   33.33%）虽真实却无法用人数自证，被当成抽错列。补进词表后
+    #   count_role() 由子串 `就业人数` 命中，人数列恢复可读。
+    "已就业人数", "已就业数",
 }
 
 # 表头续行（如「要行业」「要职业」）：整行只有一个表头词的后缀
@@ -807,6 +815,171 @@ def collapse_columnar(lines: list[str]) -> list[str]:
     return out
 
 
+# ── 纵排「分布表」的行重组 ──────────────────────────────────────
+# ★ 2026-12-15 真实事故（NCSS 批量回源后发现）：
+#   郑州财经学院 2023 表2-1-4「各专业毕业去向及落实率分布」在 PDF 文本层里是
+#   **一格一行**：
+#       专业 | 升学 | 协议和合同就业 | 待就业 | 灵活就业 | 自主创业 | 毕业去向落实率
+#       酒店管理 | 4.11% | 82.19% | 0.00% | 12.33% | 1.37% | 100.00%
+#   collapse_columnar 只在「遇到百分比就 flush」，于是第一格 `酒店管理 4.11%`
+#   单独成行，后面 5 个百分比各自成行。解析器取「本组最后一个百分比」时，
+#   拿到的是 **第一个百分比 4.11%（升学率）**，而不是落实率 100.00% ——
+#   方向完全反了：酒店管理被记成落实率 4.11%（全省最差），
+#   郑州财经学院 48 条专业级落实率全部取错。
+#
+#   郑州经贸学院 2023 表1-9 同一版式（播音与主持艺术 94.87% ← 实为落实率 98.08%）。
+#
+# 修法：纵排表里，**同一个数据行**是「名称 + N 个百分比」，
+#   N = 表头里的百分比列数。`collapse_columnar` 不能按「遇到百分比就 flush」，
+#   必须按「表头列数」把整行收满再 flush。
+#
+#   判据（全部来自原文，不猜）：
+#     (a) 表头行里出现的百分比列名个数（升学/协议和合同就业/待就业/灵活就业/
+#         自主创业/毕业去向落实率…）→ 该表每行的百分比个数；
+#     (b) 只有「本行有名称 + 后面跟着一串纯百分比」时才收满一行；
+#     (c) 收不满就不 flush（留给既有逻辑按旧路径处理）。
+#
+#   风险控制：**只对「表头明确是分布表（有 ≥2 个构成类分项列）」启用**，
+#   普通率表（专业 | 人数 | 人数 | 落实率）仍走旧路径，避免把真行拆坏。
+PCT_COLUMN_WORDS = ("升学", "协议和合同就业", "协议和合同", "待就业", "灵活就业",
+                    "自主创业", "自主", "创业", "暂不就业", "出国", "出境",
+                    "就业", "升学率", "落实率")
+# 构成类分项（用于判断「这是分布表」）：出现 ≥2 个即认为是分布表
+DISTRIB_COLS = ("升学", "协议和合同就业", "待就业", "灵活就业", "自主创业",
+                "暂不就业", "创业", "出国")
+
+
+def _header_pct_col_count(lines: list[str], start: int, span: int = 16) -> int:
+    """从表头区数出「每行的百分比列数」。
+
+    难点（2026-12-15 实测）：纵排 PDF 的表头会被拆行并在词中间插空格：
+        郑州经贸学院：`协议和合同 就业 升学 灵活 就业 自主 创业 待就 业 毕业去 向`
+                        `落实率`
+        郑州财经学院：`升学 协议和合同就业 待就业 灵活就业 自主 创业 毕业去 向`
+                        `落实率`
+    所以必须**先去空格再匹配**，且表头可能横跨多行，要合并命中。
+
+    规则：
+      - 只扫表头区（遇到第一个含数字的行就停，避免把表体当成表头）；
+      - 构成类分项词去重（「自主创业」与「创业」算同一列）；
+      - 有末列「落实率/就业率」才 +1；
+      - 合计 ≥3 才启用按列数收行（普通率表只有 1 个率列，不启用）。
+    """
+    merged: set[str] = set()
+    has_rate = False
+    seen = 0
+    for s in lines[start:start + span]:
+        t = s.strip()
+        if not t:
+            continue
+        # 表体起点：含数字的行不是表头
+        if re.search(r"\d", t):
+            break
+        flat = re.sub(r"\s+", "", t)
+        if len(flat) > 120:
+            continue
+        merged |= {w for w in DISTRIB_COLS if w in flat}
+        if "落实率" in flat or "就业率" in flat:
+            has_rate = True
+        seen += 1
+        if seen > 8:
+            break
+    if "自主创业" in merged:
+        merged.discard("自主")
+    if "创业" in merged and "自主创业" in merged:
+        merged.discard("创业")
+    n = len(merged) + (1 if has_rate else 0)
+    return n if n >= 3 else 0
+
+
+def collapse_distribution_rows(lines: list[str]) -> list[str]:
+    """把纵排「分布表」的一格一行，重组成「名称 + 全部百分比」一行。
+
+    只处理满足下列全部条件的表：
+      - 表题含「专业」且口径是率表；
+      - 表头能数出 ≥3 个百分比列（构成类分项 ≥2 且有末列落实率/就业率）；
+      - 表体行是「名称 + 一串纯百分比」。
+
+    不满足的表原样返回，行为与旧路径完全一致。
+    """
+    out: list[str] = []
+    i = 0
+    n = len(lines)
+    while i < n:
+        s = lines[i].strip()
+        if not is_caption(s) or "专业" not in s:
+            out.append(s)
+            i += 1
+            continue
+        prof = caption_profile(s)
+        if not prof or prof[0] == "text":
+            out.append(s)
+            i += 1
+            continue
+        j = i + 1
+        ncols = _header_pct_col_count(lines, j)
+        out.append(s)
+        i += 1
+        if not ncols:
+            continue
+        # —— 收集表体：直到下一张表题/章节/注/数据来源 ——
+        cur: list[str] = []       # 当前行的全部 token（名字 + 已收百分比）
+        cur_name = ""             # 当前行的名字部分
+        cur_pcts: list[str] = []
+        started = False
+
+        def emit() -> None:
+            nonlocal cur, cur_name, cur_pcts, started
+            if cur_name:
+                out.append(" ".join([cur_name] + cur_pcts))
+            elif cur_pcts:
+                out.append(" ".join(cur_pcts))
+            cur, cur_name, cur_pcts, started = [], "", [], False
+
+        while i < n:
+            t = lines[i].strip()
+            if not t:
+                i += 1
+                continue
+            if is_caption(t) or t.startswith("数据来源") or t.startswith("注"):
+                break
+            if is_block_end(t) and not PCT_TOKEN.match(t):
+                break
+            # 表头行/表头碎片：原样吐出，并结束当前行
+            if is_header_line(t) or t in HEADER_VOCAB or HEADER_TAIL_RE.match(t):
+                emit()
+                out.append(t)
+                i += 1
+                continue
+            pcts = [x for x in t.split() if PCT_TOKEN.match(x)]
+            if pcts:
+                names = [x for x in t.split() if not PCT_TOKEN.match(x)]
+                if names and _CJK_RE.search(" ".join(names)):
+                    # 行首（名字 + 本行第一个百分比）
+                    emit()
+                    cur_name = " ".join(names)
+                    cur_pcts = list(pcts)
+                    started = True
+                else:
+                    # 续行：只有百分比，接到当前行
+                    if not started:
+                        cur_pcts = list(pcts)
+                        started = True
+                    else:
+                        cur_pcts.extend(pcts)
+                    # 收满即成行
+                    if len(cur_pcts) >= ncols:
+                        emit()
+                i += 1
+                continue
+            # 无百分比：表头续行或噪声
+            emit()
+            out.append(t)
+            i += 1
+        emit()
+    return out
+
+
 def parse_file(txt: str) -> tuple[list[dict], list[dict], dict]:
     num_rows: list[dict] = []
     txt_rows: list[dict] = []
@@ -816,6 +989,10 @@ def parse_file(txt: str) -> tuple[list[dict], list[dict], dict]:
 
     raw_lines = txt.split("\n")
     lines = collapse_columnar(raw_lines) if looks_columnar(raw_lines) else raw_lines
+    # ★ 2026-12-15：纵排「分布表」必须先按表头列数把整行收回来，
+    #   否则取到的是**第一个分项**（如升学率 4.11%）而不是末列落实率。
+    if looks_columnar(raw_lines):
+        lines = collapse_distribution_rows(lines)
     i = 0
     tbl: Table | None = None
     cur_level = ""
@@ -836,12 +1013,19 @@ def parse_file(txt: str) -> tuple[list[dict], list[dict], dict]:
                 txt_rows.append(r)
             return
         for r in t.rows:
-            # 表题口径优先于行内标记（表题写「各专业本科毕业生」时，
-            # 表内偶发的「研究生」字样不能把整表带偏）
-            r["level_scope"] = (r.get("level_prefix") or t.level
-                                or t.row_level or t.marker_level
-                                or cur_level or "全体")
+            # ★ 层次必须在**解析该行的那一刻**定，不能等到 flush 时再定。
+            #   2026-12-15 实测事故（河南工业大学 2023 表3-2）：表里先「硕士」段
+            #   （本校硕士平均 80.79、食品科学与工程 95.24…）再「本科」段
+            #   （本校本科平均 73.13、土木工程 91.75…）。旧实现把层次放在
+            #   flush 时按 marker_level 取，**最后一个标记覆盖全表** →
+            #   硕士段 8 行全被标成「本科生」，等于把研究生就业画像挂到
+            #   本科招生专业上（与安徽财经 2023 的串层是同一类事故）。
+            #   现在解析时就把当时的层次上下文记进行内（level_ctx）。
+            r["level_scope"] = (t.level
+                                or r.get("level_ctx")
+                                or "全体")
             r.pop("level_prefix", None)
+            r.pop("level_ctx", None)
             num_rows.append(r)
 
     while i < len(lines):
@@ -1046,6 +1230,11 @@ def parse_file(txt: str) -> tuple[list[dict], list[dict], dict]:
                 "line": s,
                 "caption": tbl.caption,
                 "header": tbl.header.strip(),
+                # ★ 2026-12-15：把**此刻**的层次上下文记进行内。
+                #   表里先「硕士」段后「本科」段时，flush 时统一取 marker_level
+                #   会让后一段的标记覆盖全表（河南工业大学 2023 表3-2 踩坑）。
+                "level_ctx": (lvl_prefix or tbl.row_level or tbl.marker_level
+                              or cur_level or ""),
             }
             if tbl.kind == "num":
                 if not nums:

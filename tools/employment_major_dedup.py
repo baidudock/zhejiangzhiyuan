@@ -47,14 +47,26 @@ MARK = "[SUPERSEDED]"
 NUM = re.compile(r"(\d+)")
 
 
-def headcount(line: str | None) -> int:
-    """source_line 里第一个整数＝该行样本量（毕业生人数）。
+def headcount(line: str | None, major: str | None = None) -> int:
+    """从 source_line 取该行的样本量（毕业生人数）。
 
     抽取器统一把人数放在专业名之后，如 `电气工程及其自动化 72 70 97.22%`。
-    取不到就返回 -1（排到最后，不会被选为代表行）。
+
+    ★ 2026-12-15 修正：同一行里可能**拼接了多条记录**（PDF 文本层把相邻
+      两行并成一行），此时「行首第一个整数」不是本条的人数，而是上一条的
+      人数、甚至是一个无关的序号：
+        `房地产经营与管理 42 42 100% 环境艺术设计 88 87 98.86%`
+        行首 42 是「房地产经营与管理」的人数，环境艺术设计是 88。
+      旧实现取行首整数 → 42，于是「88 人 98.86%」输给「47 人 100%」，
+      把 100% 当成代表值。黄淮学院软件工程同理（行首 28 是序号，实为 65 人）。
+      给了 `major` 时优先取「专业名之后紧邻的整数」；取不到再退回行首整数。
     """
     if not line:
         return -1
+    if major:
+        m = re.search(re.escape(major) + r"\s+(\d+)", line)
+        if m:
+            return int(m.group(1))
     m = NUM.search(line)
     return int(m.group(1)) if m else -1
 
@@ -85,10 +97,12 @@ def main() -> int:
         live = [r for r in grp if MARK not in (r["note"] or "")]
         if len(live) < 2:
             continue
-        scored = sorted(live, key=lambda r: (headcount(r["source_line"]),
+        scored = sorted(live, key=lambda r: (headcount(r["source_line"],
+                                                        r["major_name"]),
                                              -(r["value_num"] or 0)))
         best = scored[-1]
-        if headcount(best["source_line"]) == headcount(scored[-2]["source_line"]):
+        if headcount(best["source_line"], best["major_name"]) == headcount(
+                scored[-2]["source_line"], scored[-2]["major_name"]):
             # 样本量并列时不做判断，留给人看——并列往往意味着抽取器把同一行读了两遍，
             # 那是另一类缺陷，不该用「随便挑一条」掩盖。
             tie += 1
@@ -113,8 +127,8 @@ def main() -> int:
         for r, best in todo:
             note = r["note"] or ""
             new_note = (f"{MARK} 同表内更细切片，已由 id={best['id']} 覆盖"
-                        f"（样本量 {headcount(best['source_line'])}>"
-                        f"{headcount(r['source_line'])}）；原confidence={r['confidence']}；{note}")
+                        f"（样本量 {headcount(best['source_line'], best['major_name'])}>"
+                        f"{headcount(r['source_line'], r['major_name'])}）；原confidence={r['confidence']}；{note}")
             con.execute(
                 "UPDATE ref_major_employment SET confidence='low', note=? WHERE id=?",
                 (new_note, r["id"]))

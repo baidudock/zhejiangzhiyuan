@@ -166,6 +166,10 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("mode", choices=("scan", "plan", "apply"))
     ap.add_argument("--school", default="", help="只处理指定校名（逗号分隔）")
+    ap.add_argument("--source", default="", help="原件来源说明；默认「浏览器手动下载」，"
+                    "从官方索引页正常取回时务必显式写明")
+    ap.add_argument("--source-url", default="", help="status 无同校同届条目时，"
+                    "显式写入校方原文页 URL（候选的 source_url 不能为空）")
     ap.add_argument("--json", action="store_true", help="机器可读输出")
     args = ap.parse_args()
 
@@ -204,13 +208,22 @@ def main() -> int:
     cands = json.loads(CANDIDATES.read_text(encoding="utf-8")) if CANDIDATES.exists() else []
     ledger = json.loads(LEDGER.read_text(encoding="utf-8")) if LEDGER.exists() else []
     st_by = {(s.get("school"), s.get("grad_year")): s for s in statuses}
+    # ★ 2026-12-15：NCSS 发现→校方原件回源的条目还没有 status，
+    #   从取回台账里拿「校方原文页 / PDF 直链」，保证候选 source_url 非空且可追溯。
+    fetch_by = {(e.get("school"), e.get("grad_year")): e
+                for e in ledger
+                if e.get("action") == "ncss_source_fetch"
+                and e.get("result") == "downloaded"}
 
     total_kept = 0
     report = []
     for i, x in enumerate(todo, 1):
         p = Path(x["path"])
         st = st_by.get((x["school"], x["grad_year"])) or {}
-        src_url = (st.get("official_url") or st.get("pdf_url") or "")
+        fx = fetch_by.get((x["school"], x["grad_year"])) or {}
+        src_url = (st.get("official_url") or st.get("pdf_url")
+                   or fx.get("entry") or fx.get("url")
+                   or args.source_url or "")
         title = st.get("title") or f"{x['school']}{x['grad_year']}届毕业生就业质量报告"
         try:
             r = extract_one(p, x["school"], x["grad_year"], src_url, title)
@@ -254,8 +267,11 @@ def main() -> int:
         entry = st_by.get((x["school"], x["grad_year"]))
         if entry is None:
             entry = {"school": x["school"], "grad_year": x["grad_year"],
-                     "title": title, "source_type": "manual_browser",
-                     "official_url": src_url or None}
+                     "title": title,
+                     "source_type": "ncss_discovery" if fx else "official_school",
+                     "official_url": src_url or None,
+                     "pdf_url": (fx.get("url") if fx else None),
+                     "index_url": src_url or None}
             statuses.append(entry)
             st_by[(x["school"], x["grad_year"])] = entry
         elif entry.get("status") == "ok" and not entry.get("manual"):
@@ -269,9 +285,12 @@ def main() -> int:
             pdf_path=pdf_path or entry.get("pdf_path"),
             gate_kept=len(r["kept"]), gate_dropped=len(r["dropped"]),
             # ★ 人工落地必须留下「谁下的、哪来的」：原文件名 + SHA-256。
-            manual_source="浏览器手动下载（WAF/验证码阻断，未绕行）",
+            manual_source=args.source or "浏览器手动下载（WAF/验证码阻断，未绕行）",
             manual_file=x["file"], manual_sha256=sha256(p),
-            terminal_reason=None, error=None)
+            # 人工进度是事实：原件落地后从 pending 变 dropped_in，
+            # 但 terminal_reason 保留到入库核验完成才清，缺口页不会提前报「已解决」。
+            manual_status="dropped_in",
+            manual_next="PDF 已落地，待人工核对报告后执行既有入库脚本")
         entry["gate_detail"] = [
             {"metric": d["metric_code"], "value": d["value"],
              "why": d.get("gate"), "snippet": (d.get("snippet") or "")[:70]}
@@ -287,6 +306,7 @@ def main() -> int:
             "kept": len(r["kept"]), "dropped": len(r["dropped"]),
             "candidates_added": after - before,
             "source_url": src_url,
+            "provenance": args.source or "浏览器手动下载（WAF/验证码阻断，未绕行）",
         })
         LEDGER.write_text(json.dumps(ledger, ensure_ascii=False, indent=1),
                           encoding="utf-8")
