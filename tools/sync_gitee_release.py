@@ -38,6 +38,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
 import urllib.error
 import urllib.parse
@@ -228,17 +229,32 @@ def github_releases(repo: str, token: str) -> list:
     return result
 
 
-def github_download(url: str, dest: str, token: str) -> None:
+def github_download_asset(repo: str, asset: dict, dest: str, token: str) -> str:
+    """下载 Release 附件。
+
+    优先走 releases/assets/{id} API：它落在 api.github.com 上，最稳；
+    某些 runner 上 releases/download 的跳转域名解析会失败，所以保留 browser_download_url 作兜底。
+    """
     headers = {"Accept": "application/octet-stream", "User-Agent": "gitee-release-sync"}
     if token:
         headers["Authorization"] = f"Bearer {token}"
-    req = urllib.request.Request(url, headers=headers, method="GET")
-    with urllib.request.urlopen(req, timeout=TIMEOUT) as resp, open(dest, "wb") as out:
-        while True:
-            chunk = resp.read(1024 * 256)
-            if not chunk:
-                break
-            out.write(chunk)
+    attempts = []
+    asset_id = asset.get("id")
+    if asset_id:
+        attempts.append(f"{GITHUB_API}/repos/{repo}/releases/assets/{asset_id}")
+    if asset.get("browser_download_url"):
+        attempts.append(asset["browser_download_url"])
+    last = None
+    for url in attempts:
+        try:
+            req = urllib.request.Request(url, headers=headers, method="GET")
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp, open(dest, "wb") as out:
+                shutil.copyfileobj(resp, out)
+            return url
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+            log(f"      下载失败 {url} -> {exc}")
+    raise last if last else RuntimeError("没有可用的下载地址")
 
 
 def rewrite_body(body: str, gh_repo: str, ge_repo: str) -> str:
@@ -305,9 +321,9 @@ def sync_one(gh_repo, ge_repo, token, gh_token, rel, dry_run, workdir) -> bool:
             continue
         local = os.path.join(workdir, asset_name)
         try:
-            github_download(asset.get("browser_download_url"), local, gh_token)
+            source = github_download_asset(gh_repo, asset, local, gh_token)
             gitee_upload_asset(owner, repo, token, release_id, local, asset_name)
-            log(f"      上传完成：{asset_name}")
+            log(f"      上传完成：{asset_name}（来源 {source}）")
         except Exception as exc:  # noqa: BLE001
             log(f"    ! 附件 {asset_name} 上传失败：{exc}")
             ok = False
