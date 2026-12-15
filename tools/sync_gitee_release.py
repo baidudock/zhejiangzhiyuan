@@ -40,6 +40,8 @@ import json
 import os
 import shutil
 import sys
+import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -176,30 +178,112 @@ def gitee_asset_names(owner: str, repo: str, token: str, release_id) -> set:
     return names
 
 
+class MultipartBody:
+    """把「固定前缀 + 文件内容 + 固定后缀」拼成一个可流式读取的请求体。
+
+    整块读进内存在几十 MB 的附件上既费内存又看不到进度，
+    流式发送还能让上传中断后不必重新读一遍文件。
+    """
+
+    def __init__(self, prefix: bytes, path: str, suffix: bytes):
+        self._prefix = prefix
+        self._path = path
+        self._suffix = suffix
+        self._fh = None
+        self._file_done = False
+        self._done = False
+        self.total = len(prefix) + os.path.getsize(path) + len(suffix)
+        self.sent = 0
+
+    def read(self, size: int = -1) -> bytes:
+        if self._done:
+            return b""
+        if self._prefix:
+            data = self._prefix
+            self._prefix = b""
+            self.sent += len(data)
+            return data
+        if not self._file_done:
+            if self._fh is None:
+                self._fh = open(self._path, "rb")
+            data = self._fh.read(size if size and size > 0 else 1024 * 1024)
+            if data:
+                self.sent += len(data)
+                return data
+            # 文件读完：标记并关闭，后续只能走后缀，绝不能再打开文件
+            self._file_done = True
+            self._fh.close()
+            self._fh = None
+        if self._suffix:
+            data = self._suffix
+            self._suffix = b""
+            self.sent += len(data)
+            return data
+        self._done = True
+        return b""
+
+    def close(self):
+        if self._fh:
+            self._fh.close()
+            self._fh = None
+
+
+def _progress_reporter(body: MultipartBody, label: str, stop: threading.Event,
+                       every_mb: int = 10):
+    """后台线程：定期打印上传进度。跨境链路上传很慢，没有进度日志等于瞎等。"""
+    last = 0
+    while not stop.wait(3):
+        mb = body.sent // (1024 * 1024)
+        if mb >= last + every_mb:
+            last = mb - mb % every_mb
+            pct = body.sent * 100.0 / body.total if body.total else 0
+            log(f"      上传进度 {label}: {mb} MB / {body.total // 1024 // 1024} MB ({pct:.0f}%)")
+
+
 def gitee_upload_asset(owner: str, repo: str, token: str, release_id, path: str,
-                        filename: str):
-    """multipart/form-data 上传，字段名是 file。"""
-    with open(path, "rb") as handle:
-        payload = handle.read()
+                        filename: str, retries: int = 2):
+    """multipart/form-data 上传，字段名是 file。
+
+    端点是 /attach_files——/assets 这个路径在 Gitee 上不存在（404）。
+    """
     boundary = uuid.uuid4().hex
-    sep = f"--{boundary}\r\n".encode()
-    body = bytearray()
-    body += sep
-    body += (f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
-             ).encode("utf-8")
-    body += b"Content-Type: application/octet-stream\r\n\r\n"
-    body += payload
-    body += f"\r\n--{boundary}--\r\n".encode()
+    prefix = (f'--{boundary}\r\n'
+              f'Content-Disposition: form-data; name="file"; filename="{filename}"\r\n'
+              'Content-Type: application/octet-stream\r\n\r\n').encode("utf-8")
+    suffix = f"\r\n--{boundary}--\r\n".encode()
     url = f"{GITEE_API}/repos/{owner}/{repo}/releases/{release_id}/attach_files"
-    headers = gitee_auth(token)
-    headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
-    headers["Content-Length"] = str(len(body))
-    status, raw = http("POST", url, headers=headers, data=bytes(body))
-    text = raw.decode("utf-8", "replace")
-    try:
-        return json.loads(text)
-    except json.JSONDecodeError:
-        return {"_raw": text}
+
+    last_error = None
+    for attempt in range(1, retries + 1):
+        body = MultipartBody(prefix, path, suffix)
+        headers = gitee_auth(token)
+        headers["Content-Type"] = f"multipart/form-data; boundary={boundary}"
+        headers["Content-Length"] = str(body.total)
+        stop = threading.Event()
+        watcher = threading.Thread(target=_progress_reporter,
+                                   args=(body, filename, stop), daemon=True)
+        watcher.start()
+        try:
+            req = urllib.request.Request(url, data=body, method="POST", headers=headers)
+            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+                raw = resp.read()
+            text = raw.decode("utf-8", "replace")
+            try:
+                result = json.loads(text)
+            except json.JSONDecodeError:
+                result = {"_raw": text}
+            if isinstance(result, dict) and result.get("message") and not result.get("id"):
+                raise ApiError(400, text, url)
+            return result
+        except Exception as exc:  # noqa: BLE001
+            last_error = exc
+            log(f"      上传失败（第 {attempt}/{retries} 次）：{exc}")
+            if attempt < retries:
+                time.sleep(5 * attempt)
+        finally:
+            stop.set()
+            body.close()
+    raise last_error if last_error else RuntimeError("附件上传失败")
 
 
 # --------------------------------------------------------------------------
