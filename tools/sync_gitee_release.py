@@ -50,6 +50,10 @@ import uuid
 GITEE_API = "https://gitee.com/api/v5"
 GITHUB_API = "https://api.github.com"
 TIMEOUT = 600
+# 附件上传的 socket 超时单独放大：跨境链路上行很慢（实测美国 runner 到 Gitee 只有
+# 约 25 KB/s，2.4 MB 就要 97 秒），60 MB 级别的文件必然超过 600 秒的写超时。
+# 上传走的是 sendall()，超时作用于整个写入过程，不是每次分片。
+UPLOAD_TIMEOUT = 3600
 
 
 def log(msg: str = "") -> None:
@@ -265,7 +269,7 @@ def gitee_upload_asset(owner: str, repo: str, token: str, release_id, path: str,
         watcher.start()
         try:
             req = urllib.request.Request(url, data=body, method="POST", headers=headers)
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+            with urllib.request.urlopen(req, timeout=UPLOAD_TIMEOUT) as resp:
                 raw = resp.read()
             text = raw.decode("utf-8", "replace")
             try:
