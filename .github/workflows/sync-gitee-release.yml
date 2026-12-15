@@ -1,0 +1,105 @@
+name: Sync Release to Gitee
+
+# Gitee 的「仓库镜像」只同步 git 对象（分支 / tag / commit），
+# Release 是平台侧的另一套数据（标题、说明、附件），镜像不会带过去。
+# 所以发版后需要额外调 Gitee API，创建同名发行版并上传附件。
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: '只同步指定 tag（留空 = 全部对一遍）'
+        required: false
+        type: string
+      dry-run:
+        description: '只看差异，不写入任何东西'
+        required: false
+        type: boolean
+        default: false
+  schedule:
+    # 每天 03:15（北京时间 = UTC 19:15）兜底检查一次
+    - cron: '15 19 * * *'
+
+permissions:
+  contents: read
+
+# 同一仓库的发行版同步不并发
+concurrency:
+  group: sync-gitee-release-${{ github.repository }}
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: 同步发行版与附件到 Gitee
+    runs-on: ubuntu-latest
+    env:
+      GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITEE_OWNER: gastation
+    steps:
+      - name: 检出（全部分支与标签）
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: 配置 Gitee SSH 密钥
+        env:
+          GITEE_SSH_KEY: ${{ secrets.GITEE_SSH_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITEE_SSH_KEY}" ]; then
+            echo "::notice::未配置 GITEE_SSH_KEY，跳过 tag 推送（发行版仍会尝试同步）"
+            exit 0
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$GITEE_SSH_KEY" | tr -d '\r' > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -t ed25519,rsa gitee.com >> ~/.ssh/known_hosts 2>/dev/null
+
+      - name: 确保 Gitee 端存在同名 tag（发行版 API 依赖 tag 已存在）
+        run: |
+          set -euo pipefail
+          if [ ! -f ~/.ssh/id_ed25519 ]; then
+            echo "::notice::没有 SSH 密钥，跳过 tag 推送"
+            exit 0
+          fi
+          git config user.name 'gitee-sync-bot'
+          git config user.email 'gitee-sync-bot@users.noreply.github.com'
+          git remote add gitee "git@gitee.com:gastation/zhejiangzhiyuan.git"
+          git fetch --force --tags origin '+refs/heads/*:refs/remotes/origin/*'
+          git push --force gitee 'refs/tags/*:refs/tags/*'
+
+      - name: 同步发行版与附件
+        env:
+          TAG_INPUT: ${{ inputs.tag }}
+          DRY_RUN: ${{ inputs.dry-run }}
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          RELEASE_SINCE: ${{ vars.GITEE_RELEASE_SINCE || '2026-12-15' }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GITEE_TOKEN}" ]; then
+            echo "::notice::未配置 GITEE_TOKEN secret，跳过发行版同步"
+            echo "::notice::创建令牌 https://gitee.com/profile/personal_access_tokens （scope 选 projects）"
+            exit 0
+          fi
+          args=()
+          if [ -n "${TAG_INPUT}" ]; then
+            # 手动指定了 tag，就只同步它
+            for t in ${TAG_INPUT}; do
+              args+=("$t")
+            done
+          elif [ "${EVENT_NAME}" = "release" ] && [ -n "${RELEASE_TAG}" ]; then
+            # 发版事件：只同步刚发布的这一个
+            args+=("${RELEASE_TAG}")
+          elif [ "${EVENT_NAME}" = "schedule" ]; then
+            # 定时兜底：只处理闸门之后新发布的版本，不回填历史存量
+            args+=("--since" "${RELEASE_SINCE}")
+          fi
+          if [ "${DRY_RUN}" = "true" ]; then
+            args+=("--dry-run")
+          fi
+          python3 tools/sync_gitee_release.py "${args[@]}"
