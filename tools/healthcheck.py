@@ -454,6 +454,23 @@ MERGE_CHECKS: list[tuple[str, str, str]] = [
          WHERE lineage_key IS NOT NULL AND lineage_key <> ''
            AND SUBSTR(lineage_key, 1, INSTR(lineage_key,'-')-1) <> school_id""",
      "lineage_key 形如「school_id-h8」，前缀不符说明归并时漏改或被外部脚本写坏"),
+    ("AW05 专业级就业行挂在已归并院校的别名 ID 上",
+     """SELECT COUNT(*) FROM ref_major_employment e
+         JOIN core_school s ON s.school_id = e.school_id
+        WHERE s.merged_into IS NOT NULL AND s.merged_into <> ''""",
+     "别名 ID 上的专业级就业行永远 join 不上 core_program，家长端显示「该校就业数据一片空白」，"
+     "但库里明明有数据（SX00027 杭州职业技术学院 167 行、SX00020 绍兴文理学院 50 行曾如此）"),
+    ("AW06 专业级去向行挂在已归并院校的别名 ID 上",
+     """SELECT COUNT(*) FROM ref_major_target e
+         JOIN core_school s ON s.school_id = e.school_id
+        WHERE s.merged_into IS NOT NULL AND s.merged_into <> ''""",
+     "同 AW05：行业/职业去向行挂错主体就等于不存在"),
+    ("AW07 专业级就业行挂在非现行院校上",
+     """SELECT COUNT(*) FROM ref_major_employment e
+         WHERE NOT EXISTS (SELECT 1 FROM core_program p
+                            WHERE p.school_id = e.school_id)""",
+     "该 ID 下没有任何招生单元，行永远不会出现在任何专业页面上；"
+     "要么是归并遗漏，要么是该校当年不招生"),
 ]
 
 # G-06 提前批语义断言。
@@ -549,6 +566,7 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
      """SELECT COUNT(*) FROM (
             SELECT pred_rank FROM vol_rank_forecast
              WHERE target_year = 2026
+               AND method NOT LIKE 'proxy%'
              GROUP BY batch, pred_rank HAVING COUNT(*) >= 20
         )""",
      "位次预测一旦失去区分度，冲稳保三档会退化成「按分数档分层」，"
@@ -560,7 +578,235 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
      "最大一组 139 个 lineage 共用同一 pred_rank。"
      "当前口径下同一 pred_rank 最多 2 个（真实并列），阈值取 20 留足余量。"
      "★ 必须按 batch 分组：一段 / 二段位次区间不同（2026 二段 29,161–292,551），"
-     "混在一起判会把两段的正常分布当成同一份分布"),
+     "混在一起判会把两段的正常分布当成同一份分布。"
+     "\n"
+     "★ 必须排除 method LIKE 'proxy%'（2026-12-14）：代理行的位次是"
+     "**校级同层 peer 中位数**，同校无历史专业按设计拿同一个值 ——"
+     "那不是「预测失去区分度」，是「我们确实没有这所学校这个专业的历年数据」，"
+     "把两种性质混在一条断言里，会让真塌缩被假并列淹没。"
+     "实测排除后非代理行最大同值组只有 2 个；代理行的规模由 BB72 单独守。"),
+
+    ("BB72 代理位次占比过高（校级中位数顶替真实历史）",
+     """SELECT CASE WHEN
+          (SELECT COUNT(*) FROM vol_rank_forecast WHERE target_year=2026) = 0 THEN 0
+          WHEN
+            (SELECT COUNT(*) FROM vol_rank_forecast
+              WHERE target_year=2026 AND method LIKE 'proxy%') * 100
+            / (SELECT COUNT(*) FROM vol_rank_forecast WHERE target_year=2026) > 35
+          THEN 1
+          WHEN
+            (SELECT COALESCE(MAX(n),0) FROM (
+               SELECT COUNT(DISTINCT f.lineage_key) n FROM vol_rank_forecast f
+                 JOIN core_program p ON p.lineage_key = f.lineage_key
+                WHERE f.target_year=2026 AND f.method LIKE 'proxy%'
+                GROUP BY p.school_id, f.batch, f.pred_rank
+             )) >= 40
+          THEN 1
+          ELSE 0 END""",
+     "G-23q 代理口径：同校同层 peer 中位数 + 20% 同名跨校中位数。"
+     "它填的是**没有历年数据的专业**，价值在于「不让它们从方案里消失」，"
+     "代价是**同校同层的一批专业拿到同一个位次**，彼此没有梯度。"
+     "\n"
+     "两个失效姿势："
+     "① 占比过高 —— 代理一旦超过全库三分之一，方案的主体就是校级中位数，"
+     "   冲稳保退化成「按学校分档」，专业间的取舍全失真。"
+     "   实测 2026 为 20.3%（4,806/23,666），阈值 35% 留出扩面余量。"
+     "② 单校同值组过大 —— 代理把整所学校吞掉。实测最大组是兰州大学 25 个"
+     "   萃英班/基地班（全部 hist_years=0），浙江大学 23、哈工程 15。"
+     "   阈值 40 的含义是「一整校都靠代理」才算事故；"
+     "   20~39 属于已知且已披露的局限，不报警，但改代理算法时要回看这条。"
+     "\n"
+     "★ 不许把阈值下调来「通过」：调之前先查清是代理扩面了，"
+     "还是真实历史被 BB43 该拦没拦地覆盖掉了。"),
+
+    ("BB74 招生单元挂上了「2027 年及以后」的选考要求（前瞻值冒充现行值）",
+     """SELECT COUNT(*) FROM core_program p
+          JOIN core_subject_req s ON s.req_id = p.subject_req_id
+         WHERE s.version = '2027' AND p.year < 2027""",
+     "浙江的选考科目要求按**三年一版**发布：2024 版管 2024–2026 高考，"
+     "「2027 年及以后」版管 2027 起。两版的科目组合可以完全不同 ——"
+     "把 2027 版挂到 2026 年的招生单元上，家长会按一份**还没生效**的要求"
+     "判断「我的选考能不能报」，直接导致漏报或错报。"
+     "\n"
+     "★ 2026-12-14 差点踩进去：`core_program.subject_req_id` 有 7,935 个 2026 "
+     "单元为空，其中 2,174 个能在 `core_subject_req` 里按「同校+同名+同层次」"
+     "精确命中 —— 但命中的**全是 2027 版**。若照「补挂」思路写回，"
+     "覆盖率会从 68.0% 涨到 76.8%，涨的全是错值。"
+     "\n"
+     "`etl/subject_req.py` 本来就防了这一手：`load_mappings()` 的 UPDATE 带"
+     "`ps.basis_year = core_program.year` 条件，2027 版回退只落在"
+     "`core_program_subject`（basis_year=2027）供备查，**不提升**到"
+     "`subject_req_id`。这条断言守的就是「有人为了覆盖率把它提升了」。"),
+
+    ("BB76 双高计划官方名单完整性（教职成函〔2019〕14号）",
+     """SELECT CASE
+          WHEN (SELECT COUNT(*) FROM ref_dual_high_plan) <> 197 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_dual_high_plan
+                 WHERE plan_type='高水平学校' AND grade='A') <> 10 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_dual_high_plan
+                 WHERE plan_type='高水平学校' AND grade='B') <> 20 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_dual_high_plan
+                 WHERE plan_type='高水平学校' AND grade='C') <> 26 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_dual_high_plan
+                 WHERE plan_type='高水平专业群' AND grade='A') <> 26 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_dual_high_plan
+                 WHERE plan_type='高水平专业群' AND grade='B') <> 59 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_dual_high_plan
+                 WHERE plan_type='高水平专业群' AND grade='C') <> 56 THEN 1
+          WHEN EXISTS (SELECT 1 FROM ref_dual_high_plan d
+                         LEFT JOIN core_school s ON s.school_id=d.school_id
+                        WHERE d.school_id IS NOT NULL AND s.school_id IS NULL) THEN 1
+          ELSE 0 END""",
+     "双高计划名单来自教育部/财政部的 197 条官方附件（10/20/26 + 26/59/56）。"
+     "它不是排名、也没有分数，只作为办学身份展示，不进档位与预测。"
+     "\n"
+     "★ 2019 年后一批高职升格为职业本科（如温州职业技术学院→温州职业技术大学），"
+     "名单原名在 2026 库里可能只剩 `SX000xx` 占位行。挂接必须按权威别名精确命中；"
+     "挂不上就留 NULL，不能按字符串相似猜学校。本断言守条目数、档次分布、"
+     "以及已挂 school_id 的真实性。"),
+    ("BB77 教育部全国高校名单完整性（2026 官方附件）",
+     """SELECT CASE
+          WHEN (SELECT COUNT(*) FROM ref_moe_school_list) <> 3196 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_moe_school_list
+                 WHERE category='普通') <> 2952 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_moe_school_list
+                 WHERE category='成人') <> 244 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_moe_school_list
+                 WHERE category='普通' AND link_status<>'linked') <> 0 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_moe_school_list
+                 WHERE category='成人' AND link_status<>'adult_out_of_scope') <> 0 THEN 1
+          WHEN EXISTS (SELECT 1 FROM ref_moe_school_list m
+                         LEFT JOIN core_school s ON s.school_id=m.school_id
+                        WHERE m.link_status='linked'
+                          AND (s.school_id IS NULL
+                               OR REPLACE(REPLACE(REPLACE(s.name,'（','('),'）',')'),' ','')
+                                  <> REPLACE(REPLACE(REPLACE(m.name,'（','('),'）',')'),' ',''))) THEN 1
+          ELSE 0 END""",
+     "名单来自教育部 2026-06-18 官方 xls（普通 2,952 + 成人 244 = 3,196），"
+     "SHA-256 已随导入落表。普通院校必须按 10 位标识码一一挂到 core_school；"
+     "成人院校不参加普通高考，只进名单表，不能为了「覆盖率 100%」硬塞进引擎。"
+     "\n"
+     "★ 名单本身没有官网字段；官网是另一条证据链，不能用第三方目录反填名单。"
+     "本断言守条目数、分类、挂接状态和校名一致性，防止导入脚本被重跑成空表或错挂。"),
+
+    ("BB78 院校官网决策台账必须逐校闭环（空值也要显式归因）",
+     """SELECT CASE
+          WHEN (SELECT COUNT(*) FROM core_school)
+             <> (SELECT COUNT(*) FROM ref_school_website_decision) THEN 1
+          WHEN EXISTS (SELECT 1 FROM ref_school_website_decision d
+                         LEFT JOIN core_school s ON s.school_id=d.school_id
+                        WHERE s.school_id IS NULL) THEN 1
+          WHEN EXISTS (SELECT 1 FROM core_school s
+                         JOIN ref_school_website_decision d ON d.school_id=s.school_id
+                        WHERE s.latest_year>=2026 AND s.merged_into IS NULL
+                          AND (s.website IS NULL OR TRIM(s.website)='')
+                          AND d.decision<>'no_public_site') THEN 1
+          WHEN EXISTS (SELECT 1 FROM core_school s
+                         JOIN ref_school_website_decision d ON d.school_id=s.school_id
+                        WHERE s.latest_year>=2026 AND s.merged_into IS NULL
+                          AND (s.website IS NULL OR TRIM(s.website)='')
+                          AND s.website_verify<>'rejected') THEN 1
+          WHEN EXISTS (SELECT 1 FROM core_school s
+                         JOIN ref_school_website_decision d ON d.school_id=s.school_id
+                        WHERE d.decision IN ('verified_homepage','parent_shared')
+                          AND s.website_verify<>'verified') THEN 1
+          WHEN EXISTS (SELECT 1 FROM core_school s
+                         JOIN ref_school_website_decision d ON d.school_id=s.school_id
+                        WHERE d.decision='selfreported_blocked'
+                          AND s.website_verify<>'unverified') THEN 1
+          WHEN EXISTS (SELECT 1 FROM core_school s
+                         JOIN ref_school_website_decision d ON d.school_id=s.school_id
+                        WHERE s.latest_year>=2026 AND s.merged_into IS NULL
+                          AND (s.website IS NULL OR TRIM(s.website)='')
+                          AND d.decision<>'no_public_site') THEN 1
+          ELSE 0 END""",
+     "官网完整性不是「URL 非空率 100%」：军网内网、占位页和没有公开主页的院校"
+     "**不能猜 URL**。可审计口径是「每所 core_school 一条决策」——"
+     "verified_homepage（首页自证）/ parent_shared（同一法人校区共用母校主页）/"
+     "unverified_existing、selfreported_blocked（官方域名但回源被挡）/"
+     "no_public_site（明确无公开首页）/ historical_out_of_scope（非在招历史行）。"
+     "\n"
+     "★ 2026-12-14 实测：旧采集器只抓 `*.edu.cn`，把代理 502 当「无官网」，"
+     "1,704 所在招院校里有 30 所空官网。修好后仍有 10 所军校没有可公开验证的主页，"
+     "写假 URL 凑 100% 比留空更危险。本断言守决策闭环、状态与决策一致、"
+     "以及在招空值必须带 no_public_site 归因。"),
+
+    ("BB79 压线单元不得被造位次、进方案或给预测",
+     """SELECT CASE
+          WHEN (SELECT COUNT(*) FROM admit_record a
+                 JOIN core_program p ON p.program_id=a.program_id
+                 JOIN admit_control_line l
+                   ON l.year=a.year AND l.category='普通类'
+                  AND l.line_name=CASE a.batch
+                        WHEN '一段' THEN '一段线'
+                        WHEN '二段' THEN '二段线' END
+                  AND l.score=a.min_score
+                WHERE a.year=2026 AND a.batch IN ('一段','二段')
+                  AND a.min_rank IS NULL) = 0 THEN 1
+          WHEN EXISTS (
+                 SELECT 1 FROM admit_record a
+                 JOIN core_program p ON p.program_id=a.program_id
+                 JOIN admit_control_line l
+                   ON l.year=a.year AND l.category='普通类'
+                  AND l.line_name=CASE a.batch
+                        WHEN '一段' THEN '一段线'
+                        WHEN '二段' THEN '二段线' END
+                  AND l.score=a.min_score
+                 JOIN vol_rank_forecast f
+                   ON f.target_year=a.year AND f.batch=a.batch
+                  AND f.lineage_key=p.lineage_key
+                WHERE a.min_rank IS NULL) THEN 1
+          WHEN EXISTS (
+                 SELECT 1 FROM vol_plan_slot s
+                 JOIN vol_plan pl ON pl.plan_id=s.plan_id
+                 JOIN admit_record a
+                   ON a.program_id=s.program_id
+                  AND a.batch=pl.segment AND a.year=pl.target_year
+                 JOIN admit_control_line l
+                   ON l.year=a.year AND l.category='普通类'
+                  AND l.line_name=CASE a.batch
+                        WHEN '一段' THEN '一段线'
+                        WHEN '二段' THEN '二段线' END
+                  AND l.score=a.min_score
+                WHERE a.year=2026 AND a.min_rank IS NULL) THEN 1
+          ELSE 0 END""",
+     "压线单元 = 投档分恰好等于当年批次线、官方未公布末位位次的单元。"
+     "2026 一段 1,140 个、二段 541 个，必须**显式展示为「位次未公布」**，"
+     "不得把批次线对应的累计人数当作该专业位次，也不得生成预测或塞进 80 志愿。"
+     "\n"
+     "★ 这些行被 v_program_line 整层过滤，曾经既搜不到也无解释；"
+     "现在由 webapp/line_units.py 单独展示。本断言守住数据侧："
+     "压线血缘一旦被写进 vol_rank_forecast，或同批次压线单元出现在 vol_plan_slot，"
+     "说明有人为了覆盖率造了位次，必须立即失败。同一 program_id 若在**另一段**"
+     "有真实位次，仍可正常进那一段的方案，不能按 program_id 一刀切。"),
+
+    ("BB73 专科招生单元专业目录分类覆盖率跌破基线（职教目录回填）",
+     """SELECT CASE
+          WHEN (SELECT COUNT(*) FROM core_program
+                 WHERE year=2026 AND enroll_level='专科') = 0 THEN 0
+          WHEN (SELECT COUNT(*) FROM core_program p
+                  JOIN core_major m ON m.major_id = p.major_id
+                 WHERE p.year=2026 AND p.enroll_level='专科'
+                   AND m.category IS NOT NULL) * 100
+               / (SELECT COUNT(*) FROM core_program
+                   WHERE year=2026 AND enroll_level='专科') < 95
+          THEN 1 ELSE 0 END""",
+     "`core_major.category` 是「专业属于哪个大类」的唯一口径，"
+     "家长端的专业筛选、同专业类比较、就业画像全挂在它上面。"
+     "\n"
+     "★ 2026-12-14 之前专科只有 82.4%：教育部《职业教育专业目录》"
+     "（1,446 条）早就由 `tools/vocational_catalog_import.py` 导进"
+     "`ref_major_catalog_vocational` 了，**但导入时没把 category/major_class"
+     "写回 core_major**。516 个缺分类的专科专业名里 510 个能精确命中"
+     "「高职专科」层，0 个与本科目录重名 —— 这不是采集问题，是挂接问题。"
+     "回填后达 99.8%（7,686/7,701）。"
+     "\n"
+     "剩下的 15 个必须留 NULL：12 个是招生科类名（「电子商务类」「自动化类」），"
+     "3 个是目录外新专业。**拿职教目录去填它们就是编造**，BB67 守同一个姿势。"
+     "\n"
+     "这条断言守的是「回填被冲掉」：重跑职教目录导入、或从招生计划重建"
+     "core_major 时，category 会回到 NULL 而不报任何错。阈值 95% 低于"
+     "当前值 99.8%，留出目录年度更新的正常波动。"),
 
     ("BB38 预测批次越界（batch 不在 一段/二段）",
      """SELECT COUNT(*) FROM vol_rank_forecast
@@ -681,7 +927,13 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
             WHERE ((d.valid_min IS NOT NULL AND m.value_num < d.valid_min)
                 OR (d.valid_max IS NOT NULL AND m.value_num > d.valid_max))
               AND coalesce(m.note,'') NOT LIKE '%[QUARANTINED]%'
-              AND coalesce(m.note,'') NOT LIKE '%[SUPERSEDED]%')""",
+              AND coalesce(m.note,'') NOT LIKE '%[SUPERSEDED]%'
+              AND NOT (
+                    m.metric_code LIKE '%_rate'
+                AND m.grad_count IS NOT NULL AND m.grad_count > 0
+                AND m.employed_count IS NOT NULL
+                AND ABS(m.employed_count * 100.0 / m.grad_count
+                        - m.value_num) <= 0.05))""",
      "★ 对准**失效姿势**：值落在合理区间之外。"
      "区间不是用来判定「学校差」的，是**抽错列的探测器**："
      "落实率<50 几乎都来自「毕业去向分布」表——六个分项合计 100%，"
@@ -689,6 +941,12 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
      "（实测 95 条，最低 1.27%）。校级就业率<50 则来自把「灵活就业率」"
      "/「高质量就业率」/「待就业率」当成就业率（实测 6 条）。"
      "这些错误不会被抽取器报错，只会在值域边界露馅。"
+     "★ 例外（人数列可自证）：率值 = employed_count/grad_count 四舍五入到"
+     "两位小数时，说明该值不是抽错的分项占比，而是小样本的真实低值"
+     "（四川工业科技学院 2022 酿酒工程 14 人就业 4 → 28.57%，"
+     "汽车检测与维修技术 6 人就业 2 → 33.33%）。豁免**只**适用于"
+     "metric_code 以 `_rate` 结尾、且两列人数都存在并算术吻合的行；"
+     "缺人数列或算术不符的低值照旧报错，检测能力不降级。"
      "★ 与 v_major_employment / AV09 同口径：只测**存活行**。"
      "已隔离（[QUARANTINED]）与已覆盖（[SUPERSEDED]）的行是「已识别并"
      "处置过的坏值」，行数仍在 stats 里可查，不该让每次巡检都报同一条。"),
@@ -995,6 +1253,45 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
      "「河北省」后接「保定市」才是市；「大连市金普新区」不能把市名一起剥掉。"
      "市名里出现「省/治区/自治/示范/位于」或超过 6 字，说明定位偏了 ——"
      "宁可留空也不写错。"),
+
+    ("BB69 2026 招生单元学费覆盖率跌破基线（G-05 扩面）",
+     """SELECT CASE
+          WHEN (SELECT COUNT(*) FROM core_program WHERE year=2026) = 0 THEN 0
+          WHEN (SELECT COUNT(*) FROM core_program p WHERE p.year=2026
+                  AND (p.tuition IS NOT NULL
+                       OR p.school_id IN (SELECT school_id FROM school_fee_range
+                                           WHERE year=2026))) * 100
+               / (SELECT COUNT(*) FROM core_program WHERE year=2026) < 65
+          THEN 1 ELSE 0 END""",
+     "★ 2026-12-13 之前覆盖率只有 28.9%：`charter_clause` 的 tuition 正则只认"
+     "「金额+元+/年」一种形态，而真实章程主流是「每学年6000元」（单位前置）、"
+     "「每生每学年5100元」、「文科类专业 4700元」（裸数字）和**逐专业学费表**"
+     "（单元格是裸数字「5000」）—— 1,259 个有章程有学费的院校一条都没抽到。"
+     "补齐 `charter_fee_prose` / `charter_fee_table` 两个抽取器后达 72.1%。"
+     "此断言守住 65% 基线：掉下来说明抽取器被改坏或章程缓存被清。"
+     "★ 阈值只许上调，不许为「通过」而下调 —— 下调前先查清是哪一类写法丢了。"),
+
+    ("BB71 预测覆盖率必须按批次统计（G-23r）",
+     """SELECT CASE
+          WHEN (SELECT COUNT(*) FROM admit_record
+                WHERE year=2026 AND batch='一段') = 0 THEN 0
+          WHEN (
+              SELECT COUNT(*) FROM admit_record a
+              JOIN core_program p ON p.program_id=a.program_id
+              WHERE a.year=2026 AND a.batch='一段'
+                AND EXISTS (SELECT 1 FROM vol_rank_forecast f
+                            WHERE f.lineage_key=p.lineage_key
+                              AND f.target_year=2026 AND f.batch='一段')
+          ) * 100 / (SELECT COUNT(*) FROM admit_record
+                     WHERE year=2026 AND batch='一段') < 85
+          THEN 1 ELSE 0 END""",
+     "★ 查预测时不带 batch 会把「只有二段预测」的 1,117 个一段单元也算成已覆盖，"
+     "覆盖率虚高 6 个百分点（93.4%→实际 76.1%）。`attach_forecasts()` 是严格按 "
+     "`target_year + batch` 查的，这些单元实际拿不到预测，在 `build_plan()` 里被 "
+     "`if not f: continue` 整批跳过，从来进不了 80 志愿方案。"
+     "本断言守住按批次配对的 85% 下限：掉下来说明本段代理没写、被删，"
+     "或有人又用跨批次预测冒充覆盖。"
+     "★ 阈值只许上调；下调前先查清是哪一个批次的缺口扩大了。"),
 
     ("BB40 校级体检规则失效：空表 / 孤儿 / 空清单（G-23c）",
      """SELECT
@@ -1613,7 +1910,181 @@ def _gate_regression(root: Path) -> int:
         print(f"  说明  BB64 回归用例命中 {checked}/{len(fixtures)}（其余正文缓存缺失或数值改版）")
     _report_gate("BB64 G-19 口径闸门回归", len(bad), "闸门逻辑被改坏，历史口径会失效", bad)
     bad += _gate_synthetic(root)
+    bad += _pdf_link_synthetic(root)
+    bad += _major_incremental_synthetic(root)
+    bad += _ncss_discovery_synthetic(root)
+    bad += _level_guard_synthetic(root)
+    bad += _major_extract_synthetic(root)
+    bad += _xxgk_discovery_synthetic(root)
     return len(bad)
+
+
+def _level_guard_synthetic(root: Path) -> list[str]:
+    """BB83：专业级就业数据的层次必须与招生层次对齐。
+
+    2026-12-15 两个真实事故：
+    1. 硕士专业名与在浙本科招生专业同名（计算机科学与技术/法学/学前教育…），
+       展示层不筛层次 → 50 个本科专业页面把研究生数据当成自己的数据，
+       其中 7 个专业**只有**研究生数据；
+    2. 早期导入不跟随 `core_school.merged_into`，217 行挂到别名 ID 上，
+       永远 join 不上 core_program，家长端显示「该校就业数据一片空白」。
+    """
+    import subprocess
+    script = root / "tools" / "test_employment_level_guard.py"
+    if not script.exists():
+        print("  说明  BB83 层次/别名守卫回归脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=180, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB83 层次/别名守卫回归无法执行: {e}")
+        return [f"BB83 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB83 专业级就业层次对齐与别名归并", len(fails),
+                 "研究生画像冒充本科、或数据挂在别名 ID 上不可见", fails[:5])
+    return fails
+
+
+def _major_extract_synthetic(root: Path) -> list[str]:
+    """BB84：专业级抽取的两个真实事故不能复发。
+
+    1. 纵排分布表（一格一行）取到**第一个**分项百分比而不是末列落实率：
+       郑州财经学院「酒店管理 4.11%」实为升学率，落实率是 100.00%，
+       方向完全反了（全省最好记成全省最差），影响 95 行；
+    2. 层次在 flush 时统一取，最后一个标记覆盖全表：
+       河南工业大学 2023 表3-2 先硕士段后本科段，硕士段 7 行全被标成
+       「本科生」，等于把研究生就业画像挂到本科招生专业上。
+    """
+    import subprocess
+    script = root / "tools" / "test_major_employment_extract.py"
+    if not script.exists():
+        print("  说明  BB84 专业级抽取回归脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=180, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB84 专业级抽取回归无法执行: {e}")
+        return [f"BB84 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB84 专业级抽取（分布表取列 + 层次判定）", len(fails),
+                 "取错列或错挂层次会把正确就业数据变成错值", fails[:5])
+    return fails
+
+
+def _xxgk_discovery_synthetic(root: Path) -> list[str]:
+    """BB85：信息公开网（xxgk）就业报告专栏发现不能把栏目页当报告。
+
+    三峡大学 xxgk 的「毕业生就业质量年度报告」锚文本指向**无年份栏目页**；
+    旧逻辑把它当报告，导致 `len(reports)==0` 的下钻条件不成立，
+    栏目内 2020–2024 各届真实报告全部漏掉。同时必须只认同主域入口。
+    """
+    import subprocess
+    script = root / "tools" / "test_xxgk_discovery.py"
+    if not script.exists():
+        print("  说明  BB85 xxgk 发现回归脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=120, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB85 xxgk 发现回归无法执行: {e}")
+        return [f"BB85 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB85 xxgk 就业报告专栏发现（栏目页/同主域）", len(fails),
+                 "把栏目页当报告会漏掉整校历年报告，跨站链接会引入第三方", fails[:5])
+    return fails
+
+
+def _ncss_discovery_synthetic(root: Path) -> list[str]:
+    """BB82：NCSS 专题页两种版式的分省解析不能被省份导航带偏。
+
+    2026-12-15 首版按「最近的省份锚文本」给链接标省，而 2023 版把
+    31 个省份导航全部排在 31 个数据块之前，结果 365 条全标成「新疆」。
+    """
+    import subprocess
+    script = root / "tools" / "test_ncss_discovery.py"
+    if not script.exists():
+        print("  说明  BB82 NCSS 发现清单回归脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=120, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB82 NCSS 发现清单回归无法执行: {e}")
+        return [f"BB82 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB82 NCSS 发现清单分省解析（两种版式）", len(fails),
+                 "省份错标会让批量回源按错误地区取源", fails[:5])
+    return fails
+
+
+def _major_incremental_synthetic(root: Path) -> list[str]:
+    """BB81：专业级就业导入不得整表重灌，也不得把硕士层挂到本科专业。
+
+    2026-12-15 安徽财经大学 2023 届官方 PDF 抽出 63 条 relatedness 候选：
+    其中 16 条来自「表3-3 分专业硕士毕业生」，而「金融学」的 major_id
+    与在浙本科招生专业相同。裸 `--apply` 还会 DELETE 两张表再重建，
+    会抹掉既有 1,344 行活跃记录。这里在临时库上跑正反两面。
+    """
+    import subprocess
+    script = root / "tools" / "test_major_employment_incremental.py"
+    if not script.exists():
+        print("  说明  BB81 增量导入回归脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=180, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB81 增量导入回归无法执行: {e}")
+        return [f"BB81 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB81 专业级增量导入安全（不重灌/不串层）", len(fails),
+                 "整表重灌或研究生层混入会污染本科就业画像", fails[:5])
+    return fails
+
+
+def _pdf_link_synthetic(root: Path) -> list[str]:
+    """BB80：PDF 附件可能挂在播放器属性里，不能只认 <a href=...pdf>。
+
+    2026-12-15 滁州学院 2024 届官方页（NCSS 专题页给出）正文没有 href，
+    只有 `<div pdfsrc="/_upload/...pdf">`；旧解析器把它记成「无附件」，
+    与「站点阻断」混为一谈。这里跑只读合成回归，正反两面都守。
+    """
+    import subprocess
+    script = root / "tools" / "test_employment_pdf_links.py"
+    if not script.exists():
+        print("  说明  BB80 PDF 附件发现脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=120, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB80 PDF 附件发现回归无法执行: {e}")
+        return [f"BB80 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB80 PDF 附件发现回归（pdfsrc/data-pdf）", len(fails),
+                 "只认 href 会把官方 PDF 误记成取不到", fails[:5])
+    return fails
 
 
 def _gate_synthetic(root: Path) -> list[str]:
@@ -1646,6 +2117,40 @@ def _gate_synthetic(root: Path) -> list[str]:
     _report_gate("BB68 口径闸门合成回归（正反两面）", len(fails),
                  "闸门放宽或收紧过头，会静默改变历史判定", fails[:5])
     return fails
+
+
+def _physical_baseline_checks(cur: sqlite3.Cursor) -> int:
+    """BB75：国家体检基线的每个专业 token 都必须落到真实目录对象上。
+
+    这条断言故意做成 Python 侧而不是 SQL：`ref_physical_rule.major_list`
+    里的 1998 版专业类要经 `etl.physical_baseline.TOKEN_ALIAS` 映射到 2012/2024
+    目录（例如「土建类」→ 土木类 + 建筑类），SQL 表达不了这套别名。
+    解析不了的 token 会让整条限制**静默失效**，比不展示更危险，
+    所以宁可让 `--strict` 退出码非 0，也不让家长端展示半张限制表。
+    """
+    if not cur.execute(
+            "SELECT COUNT(*) FROM sqlite_master WHERE name='ref_physical_rule'"
+    ).fetchone()[0]:
+        return 0
+    # ★ 用脚本所在目录算项目根，不能用 DB 的父目录 —— `--db` 负向测试库在
+    #   data/tmp/ 下，用 DB 推根会得到 data/，etl 包根本导不进来（ERROR 而非 FAIL）。
+    root = str(Path(__file__).resolve().parent.parent)
+    if root not in sys.path:
+        sys.path.insert(0, root)
+    try:
+        from etl.physical_baseline import load_rules
+        _rules, unresolved = load_rules(cur.connection)
+    except Exception as exc:
+        print(f"  ERROR BB75 国家体检基线 token 可解析: {exc}")
+        return 1
+    if unresolved:
+        print(f"  FAIL  BB75 国家体检基线 token 可解析: {len(unresolved)}")
+        print("         未解析：" + "、".join(unresolved[:6])
+              + ("……" if len(unresolved) > 6 else ""))
+        print("         2003 年的类目改名后，别名表没跟上 = 该条限制对相关全部专业静默失效。")
+        return 1
+    print("  PASS  BB75 国家体检基线 token 可解析: 0")
+    return 0
 
 
 def main(strict: bool) -> int:
@@ -1705,6 +2210,13 @@ def main(strict: bool) -> int:
             "SELECT COUNT(*) FROM pragma_table_info('core_school')"
             " WHERE name='merged_into'").fetchone()[0]:
         checks += MERGE_CHECKS
+    if _exists("ref_moe_school_list"):
+        checks += [c for c in VOLUNTEER_CHECKS if c[0].startswith("BB77")]
+    if _exists("ref_school_website_decision"):
+        checks += [c for c in VOLUNTEER_CHECKS if c[0].startswith("BB78")]
+    if _exists("vol_rank_forecast") and _exists("vol_plan_slot") \
+            and _exists("admit_control_line"):
+        checks += [c for c in VOLUNTEER_CHECKS if c[0].startswith("BB79")]
     if _exists("admit_record"):
         checks += [c for c in PRE_BATCH_CHECKS if not c[0].startswith("AY")]
         if _exists("pre_batch_line"):
@@ -1712,7 +2224,7 @@ def main(strict: bool) -> int:
     # G-05 学费/学制/办学地点：区间与口径
     if _exists("school_fee_range") and _exists("school_location"):
         checks += [c for c in VOLUNTEER_CHECKS
-                   if c[0].startswith(("BB35", "BB36", "BB37"))]
+                   if c[0].startswith(("BB35", "BB36", "BB37", "BB69"))]
     # G-23c 校级体检结构化规则
     if _exists("school_physical_rule") and _exists("cached_physical_gate"):
         checks += [c for c in VOLUNTEER_CHECKS
@@ -1730,7 +2242,7 @@ def main(strict: bool) -> int:
                                        "BB33", "BB34", "BB38", "BB39",
                                        "BB43", "BB44", "BB45", "BB46", "BB47",
                                        "BB48", "BB49", "BB50",
-                                       "BB51", "BB52"))]
+                                       "BB51", "BB52", "BB71", "BB72"))]
     # G-19 就业指标字典：字典表在才接入，旧库缺表不刷 ERROR
     if _exists("ref_employment_indicator"):
         checks += [c for c in VOLUNTEER_CHECKS
@@ -1742,6 +2254,13 @@ def main(strict: bool) -> int:
     if _exists("g06_plan_item") and _exists("g06_plan_source"):
         checks += [c for c in VOLUNTEER_CHECKS
                    if c[0].startswith(("BB59", "BB60", "BB65", "BB66", "BB67"))]
+    if _exists("core_subject_req") and _exists("core_program"):
+        checks += [c for c in VOLUNTEER_CHECKS if c[0].startswith("BB74")]
+    if _exists("ref_dual_high_plan"):
+        checks += [c for c in VOLUNTEER_CHECKS if c[0].startswith("BB76")]
+    # 职教目录回填：core_major 分类覆盖率
+    if _exists("core_major") and _exists("ref_major_catalog_vocational"):
+        checks += [c for c in VOLUNTEER_CHECKS if c[0].startswith("BB73")]
     if _exists("g06_school_plan"):
         checks += [c for c in VOLUNTEER_CHECKS
                    if c[0].startswith("BB61")]
@@ -1771,6 +2290,8 @@ def main(strict: bool) -> int:
 
     # G-19 口径闸门：文件反查 + 固定正文回归（旧库无文件时自动跳过）
     fails += _employment_gate_checks(cur)
+    # 国家体检基线：2003 版 token → 2026 目录别名完整性（Python 侧断言）
+    fails += _physical_baseline_checks(cur)
     con.close()
     print()
     print("全部通过" if not fails else f"{fails} 项异常，需排查")
