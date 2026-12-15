@@ -214,6 +214,7 @@
     <div class="tab" data-view="qa">家长问答</div>
     <div class="tab" data-view="report">一页纸报告</div>
     <div class="tab" data-view="gaps">数据缺口</div>
+    <div class="tab" data-view="line">压线单元</div>
     <div class="tab" data-view="about">数据说明</div>
   </div>
 </header>
@@ -447,12 +448,74 @@
       <div id="gaps-catalog" class="hint" style="line-height:1.9"></div>
     </div>
     <div class="card">
+      <h2>专业级就业：覆盖缺口</h2>
+      <div class="hint" style="line-height:1.8">
+        分母是 <b>2026 年在浙招生的院校 × 专业</b>，不是「我们查到了多少行」。
+        表里列出本该有专业级数值、却一条都核不到的组合，并写明原因与可核验入口。
+        <b>没有专业级数值不代表这所学校或这个专业就业差</b> —— 只说明我们没拿到原件，
+        这里不会填任何替代数字。
+      </div>
+      <div class="stats" id="gaps-major-stats" style="margin-top:14px"></div>
+      <div id="gaps-major-catalog" class="hint" style="line-height:1.9; margin-top:12px"></div>
+      <div class="wrap" style="margin-top:10px"><table>
+        <thead><tr><th>院校</th><th class="num">2026 专业</th><th class="num">已核到</th><th class="num">缺</th><th>原因</th><th>可以怎么核</th><th>我们试过的入口</th></tr></thead>
+        <tbody id="gaps-major-rows"><tr><td colspan="7" class="muted">加载中…</td></tr></tbody>
+      </table></div>
+      <div class="hint" id="gaps-major-more" style="margin-top:8px"></div>
+      <div style="margin-top:14px; display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+        <input id="gaps-school-q" placeholder="查某所学校：输入校名" style="flex:1; min-width:220px; padding:8px 10px">
+        <button onclick="gapLookup()">查这所学校</button>
+      </div>
+      <div id="gaps-school-result" class="hint" style="line-height:1.9; margin-top:10px"></div>
+    </div>
+    <div class="card">
+      <h2>压线单元 · 位次未公布</h2>
+      <div class="hint" style="line-height:1.8">
+        这类单元投档分等于批次线，但官方没有公布末位录取位次。
+        它们被投档线视图过滤，因此这条压线记录<b>搜不到、不进方案、不给把握度</b>；
+        这不是漏数据，也不会补一个估算位次。
+      </div>
+      <div class="stats" id="gaps-line-stats" style="margin-top:12px"></div>
+      <div class="hint" id="gaps-line-note" style="margin-top:10px; line-height:1.8"></div>
+      <div style="margin-top:10px"><button class="btn ghost sm" onclick="document.querySelector('.tab[data-view=line]').click()">逐条查看压线单元 ↗</button></div>
+    </div>
+    <div class="card">
       <h2>按学校列出缺口</h2>
-      <div class="hint">同一所学校可能同时有「专业级」和「校级」两行，分别对应不同的数据层。</div>
+      <div class="hint">同一所学校可能同时有「专业级」和「校级」两行，分别对应不同的数据层；这里统计的是<b>被隔离的行</b>，和上面的覆盖缺口不是一回事。</div>
       <div class="wrap" style="margin-top:10px"><table>
         <thead><tr><th>院校</th><th>数据层</th><th class="num">缺多少行</th><th>原因</th><th>可以怎么核</th><th>我们试过的入口</th></tr></thead>
         <tbody id="gaps-rows"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
       </table></div>
+    </div>
+  </section>
+
+  <!-- ========== 压线单元：位次未公布的诚实展示 ========== -->
+  <section class="view" id="view-line">
+    <div class="card">
+      <h2>压线单元 · 位次未公布</h2>
+      <div style="margin:12px 0; padding:12px; border:1px dashed var(--warn); border-radius:10px; background:rgba(255,170,0,.06); line-height:1.9">
+        <b>投档分等于当年批次线，官方没有公布对应的末位录取位次。</b><br>
+        系统不推测位次，不把这条压线记录纳入排序与 80 志愿方案，也不给相对把握度。
+        同一专业若在另一段另有公布位次的记录，那段按该段数据单独处理。
+        这不是「漏掉的数据」，更不是「压线就能上」；请以当年实际投档结果为准。
+      </div>
+      <div class="stats" id="line-stats" style="margin-top:14px"></div>
+    </div>
+    <div class="card">
+      <h2>逐条查看压线单元</h2>
+      <div class="hint">默认展示 2026 年一段。切换到二段，或输入院校/专业名筛选；点「详情」只看到已公布的事实。</div>
+      <div style="margin-top:12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+        <select id="line-batch" onchange="LINE_PAGE=0; loadLineUnits(true)" style="padding:8px 10px">
+          <option value="一段">一段</option><option value="二段">二段</option>
+        </select>
+        <input id="line-q" placeholder="院校 / 专业名（可选）" style="flex:1; min-width:220px; padding:8px 10px">
+        <button onclick="LINE_PAGE=0; loadLineUnits(true)">筛选</button>
+      </div>
+      <div class="wrap" style="margin-top:12px"><table>
+        <thead><tr><th>院校 / 专业</th><th class="num">投档分</th><th class="num">批次线</th><th>位次</th><th class="num">计划</th><th>说明</th><th></th></tr></thead>
+        <tbody id="line-rows"><tr><td colspan="7" class="muted">加载中…</td></tr></tbody>
+      </table></div>
+      <div class="hint" id="line-pager" style="margin-top:10px"></div>
     </div>
   </section>
 
@@ -577,6 +640,7 @@ async function init() {
     if (t.dataset.view === 'history') loadHistory();
     if (t.dataset.view === 'compare') loadCompare();
     if (t.dataset.view === 'gaps') loadGaps();
+    if (t.dataset.view === 'line') loadLineUnits();
     if (t.dataset.view === 'about') loadStats();
   });
 
@@ -595,6 +659,7 @@ function routeHash() {
   if (tab === 'history') loadHistory();
   if (tab === 'compare') loadCompare();
   if (tab === 'gaps') loadGaps();
+  if (tab === 'line') loadLineUnits();
   if (tab === 'about') loadStats();
 }
 
@@ -1114,13 +1179,21 @@ async function doSearch() {
   el.querySelectorAll('[data-pid]').forEach(b => b.onclick = () => showProgram(b.dataset.pid));
 }
 
-async function showProgram(pid) {
+async function showProgram(pid, batch) {
   const el = $('#prog-detail');
   el.innerHTML = '<div class="card"><div class="empty">加载中…</div></div>';
-  const d = await api('/api/reference/program/' + encodeURIComponent(pid));
+  let url = '/api/reference/program/' + encodeURIComponent(pid);
+  // 同一 program_id 可能有一段压线 + 二段有位次两条记录；
+  // 不带 batch 就会串段，把另一段的预测位次显示在压线单元上。
+  if (batch) url += '?batch=' + encodeURIComponent(batch);
+  const d = await api(url);
   const hist = d.history || [];
   const fc = d.forecast;
   const emp = d.employment || [];
+  const lineBanner = d.line_unit
+    ? `<div style="margin:12px 0; padding:12px; border:1px dashed var(--warn); border-radius:10px; background:rgba(255,170,0,.06); line-height:1.8">
+         <b>压线单元 · 位次未公布</b><br>${esc(d.notice)}
+       </div>` : '';
 
   const risk = [];
   if (d.subject_min) risk.push(['单科要求', d.subject_min]);
@@ -1201,12 +1274,13 @@ async function showProgram(pid) {
     <div class="card">
       <h2>${esc(d.school_name)} · ${esc(d.enroll_name)}</h2>
       <div class="hint">${esc(d.program_id)} · ${d.year} ${esc(d.batch)}</div>
+      ${lineBanner}
       ${siteHtml}
       ${repHtml}
 
       <div class="stats" style="margin-bottom:18px">
-        <div class="stat"><div class="v">${d.min_score ?? '—'}</div><div class="l">2026 投档最低分</div></div>
-        <div class="stat"><div class="v">${fmt(d.min_rank)}</div><div class="l">2026 投档位次</div></div>
+        <div class="stat"><div class="v">${d.min_score ?? '—'}</div><div class="l">${d.year || 2026} 投档最低分</div></div>
+        <div class="stat"><div class="v">${d.line_unit ? '未公布' : fmt(d.min_rank)}</div><div class="l">${d.year || 2026} 投档位次</div></div>
         <div class="stat"><div class="v">${d.plan_count ?? '—'}</div><div class="l">2026 计划数</div></div>
         ${fc ? `<div class="stat"><div class="v">${fmt(fc.pred_rank)}</div><div class="l">预测位次</div></div>
         <div class="stat"><div class="v">${fmt(fc.band_lo)}–${fmt(fc.band_hi)}</div><div class="l">预测波动带</div></div>` : ''}
@@ -1251,8 +1325,10 @@ async function showProgram(pid) {
             ? '标注「第三方转载·待核验」的数值取自第三方转载的报告副本，内容与校方原文一致但尚未逐份回链核验，请以学校官网发布的就业质量报告为准。' : ''}
         </div>` : `<h2 style="font-size:14px; margin:20px 0 8px">就业指标</h2>
         <div class="muted">${d.employment_state === 'program_missing'
-          ? '该校就业质量报告未单独公布本专业数据，可参考同校其他专业的整体情况。'
-          : '该校就业质量数据尚未采集完成，不是「该校没有就业数据」。'}</div>`}
+          ? '校方报告未单独公布本专业数据；这里不填其它专业或全校的数值。'
+          : '该校就业质量数据尚未采集完成，不是「该校没有就业数据」；这里不填替代数值。'}
+          <button class="btn ghost sm" style="margin-left:8px" data-gap-name="${esc(d.school_name)}"
+            onclick="gotoGapSchool(this.dataset.gapName)">这所学校为什么没有数据 ↗</button></div>`}
     </div>`;
 }
 
@@ -1271,6 +1347,11 @@ async function loadStats() {
 
 /* ---------- 数据缺口公开页（只读，不估算） ---------- */
 let GAPS_LOADED = false;
+const GAP_ATTEMPT_CN = {waf_403:'站点反爬（403）', captcha_gate:'验证码墙',
+                        not_public:'未公开发布', dead_link_404:'链接已失效'};
+/* 人工过闸进度与阻断原因正交：前者说人做到哪，后者说自动化为什么取不到。 */
+const GAP_MANUAL_CN = {pending:'待人工过闸', dropped_in:'原件已落地，待核验',
+                       abandoned:'已放弃人工过闸'};
 async function loadGaps(force) {
   if (GAPS_LOADED && !force) return;
   const rows = $('#gaps-rows');
@@ -1293,7 +1374,57 @@ async function loadGaps(force) {
         <br><span class="muted">可核验路径：${esc(x.alternative)}</span></p>`).join('')
       + (cat.reputation ? `<p style="margin-bottom:10px"><b>${esc(cat.reputation.label)}</b>
         <br>${esc(cat.reputation.detail)}
-        <br><span class="muted">可核验路径：${esc(cat.reputation.alternative)}</span></p>` : '');
+        <br><span class="muted">可核验路径：${esc(cat.reputation.alternative)}</span></p>` : '')
+      + (cat.manual_status || []).map(x => `<p style="margin-bottom:8px"><b>${esc(x.label)}</b> · ${esc(x.code)}
+        <br>${esc(x.detail)}</p>`).join('');
+
+    // ---- 专业级覆盖缺口（分母 = 2026 在浙招生院校 × 专业） ----
+    const mg = g.major_gap || {};
+    const mc = mg.coverage || {};
+    $('#gaps-major-stats').innerHTML = `
+      <div class="stat"><div class="v">${fmt(mc.covered_schools || 0)} / ${fmt(mc.schools_2026 || 0)}</div><div class="l">院校有专业级数值</div></div>
+      <div class="stat"><div class="v">${fmt(mc.zero_coverage_schools || 0)}</div><div class="l">完全没有专业级数值</div></div>
+      <div class="stat"><div class="v">${fmt(mc.covered_pairs || 0)} / ${fmt(mc.pairs_2026 || 0)}</div><div class="l">院校 × 专业组合覆盖</div></div>
+      <div class="stat"><div class="v">${fmt(mc.gap_pairs || 0)}</div><div class="l">缺专业级数值的组合</div></div>`;
+    $('#gaps-major-catalog').innerHTML = (g.catalog?.major_gap || []).map(x => `
+      <p style="margin-bottom:8px"><b>${esc(x.label)}</b> · ${esc(x.code)}
+        <br>${esc(x.detail)}
+        <br><span class="muted">可核验路径：${esc(x.alternative)}</span></p>`).join('');
+    const MREASON_CN = GAP_ATTEMPT_CN;
+    const attemptCell = (att) => {
+      if (!att) return '—';
+      const why = MREASON_CN[att.terminal_reason] || att.terminal_reason;
+      const manual = att.manual_status
+        ? `<br><span class="flag ${att.manual_status === 'pending' ? 'warn' : 'ok'}">${esc(GAP_MANUAL_CN[att.manual_status] || att.manual_status)}</span>${
+            att.manual_next ? `<br><span class="muted">${esc(att.manual_next)}</span>` : ''}`
+        : '';
+      return `${esc(why)}` + (att.official_url
+        ? ` <a href="${esc(att.official_url)}" target="_blank" rel="noopener">原页面 ↗</a>` : '') + manual;
+    };
+    const mrows = $('#gaps-major-rows');
+    mrows.innerHTML = (mg.items || []).map(it => `
+      <tr>
+        <td>${esc(it.school_name)}<div class="hint">${esc(it.school_id)}</div></td>
+        <td class="num">${fmt(it.programs_2026)}</td>
+        <td class="num">${fmt(it.covered_pairs)}</td>
+        <td class="num">${fmt(it.missing_pairs)}</td>
+        <td><span class="pill warn">${esc(it.reason_label)}</span></td>
+        <td class="hint">${esc(it.alternative || '—')}${
+          Object.values(it.verify_urls || {}).filter(Boolean)[0]
+          ? ` <a href="${esc(Object.values(it.verify_urls).find(Boolean))}" target="_blank" rel="noopener">校方入口 ↗</a>` : ''}</td>
+        <td class="hint">${attemptCell(it.attempt)}</td>
+      </tr>`).join('') || '<tr><td colspan="7" class="muted">当前没有覆盖缺口</td></tr>';
+    $('#gaps-major-more').textContent = mg.total_items
+      ? `共 ${fmt(mg.total_items)} 所院校存在覆盖缺口，按缺口专业数列出前 ${fmt(mg.items?.length || 0)} 所。`
+        + (mg.pinned_manual ? `其中 ${fmt(mg.pinned_manual)} 所正在人工过闸，已固定列出（见「我们试过的入口」栏）。` : '')
+      : '';
+
+    // ---- 压线单元：与就业缺口正交的另一种「不知道」 ----
+    const lu = g.line_units || {};
+    $('#gaps-line-stats').innerHTML = (lu.batches || []).map(b => `
+      <div class="stat"><div class="v">${fmt(b.units)}</div><div class="l">${esc(b.batch)}压线单元 · ${fmt(b.line_score)} 分</div></div>`).join('')
+      + `<div class="stat"><div class="v">${fmt(lu.total?.schools || 0)}</div><div class="l">涉及院校</div></div>`;
+    $('#gaps-line-note').textContent = lu.notice || '';
 
     const REASON_CN = {waf_403:'站点反爬（403）', captcha_gate:'验证码墙',
                        not_public:'未公开发布', dead_link_404:'链接已失效'};
@@ -1306,12 +1437,112 @@ async function loadGaps(force) {
         <td class="hint">${esc(it.alternative || '—')}</td>
         <td class="hint">${it.attempt
           ? `${esc(REASON_CN[it.attempt.terminal_reason] || it.attempt.terminal_reason)}
-             ${it.attempt.official_url ? `<a href="${esc(it.attempt.official_url)}" target="_blank" rel="noopener">原页面 ↗</a>` : ''}`
+             ${it.attempt.official_url ? `<a href="${esc(it.attempt.official_url)}" target="_blank" rel="noopener">原页面 ↗</a>` : ''}
+             ${it.attempt.manual_status ? `<br><span class="flag ${it.attempt.manual_status === 'pending' ? 'warn' : 'ok'}">${esc(GAP_MANUAL_CN[it.attempt.manual_status] || it.attempt.manual_status)}</span>
+               ${it.attempt.manual_next ? `<br><span class="muted">${esc(it.attempt.manual_next)}</span>` : ''}` : ''}`
           : '—'}</td>
       </tr>`).join('') || '<tr><td colspan="6" class="muted">当前没有隔离缺口</td></tr>';
     GAPS_LOADED = true;
   } catch (err) {
     rows.innerHTML = `<tr><td colspan="6" class="muted">加载失败：${esc(err.message)}</td></tr>`;
+  }
+}
+
+/* ---------- 压线单元（位次未公布）诚实展示 ---------- */
+let LINE_LOADED = false, LINE_PAGE = 0;
+const LINE_SIZE = 50;
+async function loadLineUnits(force) {
+  if (LINE_LOADED && !force) return;
+  const rows = $('#line-rows');
+  rows.innerHTML = '<tr><td colspan="7" class="muted">加载中…</td></tr>';
+  try {
+    const s = await api('/api/line-units/summary');
+    $('#line-stats').innerHTML = `
+      <div class="stat"><div class="v">${fmt(s.total?.units || 0)}</div><div class="l">压线单元（当年投档分=批次线）</div></div>
+      <div class="stat"><div class="v">${fmt(s.total?.schools || 0)}</div><div class="l">涉及院校</div></div>
+      ${(s.batches || []).map(b => `<div class="stat"><div class="v">${fmt(b.units)}</div><div class="l">${esc(b.batch)} · ${fmt(b.line_score)} 分（该线位次 ${fmt(b.line_rank_at)}）</div></div>`).join('')}`;
+
+    const batch = $('#line-batch')?.value || '一段';
+    const q = ($('#line-q')?.value || '').trim();
+    const params = new URLSearchParams({batch, limit: String(LINE_SIZE), offset: String(LINE_PAGE * LINE_SIZE)});
+    if (q) params.set('keyword', q);
+    const d = await api('/api/line-units/list?' + params.toString());
+    rows.innerHTML = (d.rows || []).map(r => `
+      <tr>
+        <td>${esc(r.school_name)}<div class="hint">${esc(r.enroll_name)} · ${esc(r.school_id)}</div></td>
+        <td class="num">${fmt(r.min_score)}</td>
+        <td class="num">${fmt(r.line_score)}</td>
+        <td><span class="flag warn">未公布</span></td>
+        <td class="num">${fmt(r.plan_count)}</td>
+        <td class="hint">${esc(r.notice)}</td>
+        <td><button class="btn ghost sm" data-lp="${esc(r.program_id)}" data-batch="${esc(r.batch)}">详情</button></td>
+      </tr>`).join('') || '<tr><td colspan="7" class="muted">当前筛选下没有压线单元</td></tr>';
+    rows.querySelectorAll('[data-lp]').forEach(b => b.onclick = () => showProgram(b.dataset.lp, b.dataset.batch || d.batch));
+    const pages = Math.max(1, Math.ceil((d.total || 0) / LINE_SIZE));
+    $('#line-pager').innerHTML = `共 ${fmt(d.total)} 个单元 · 第 ${LINE_PAGE + 1} / ${pages} 页 `
+      + `<button class="btn ghost sm" onclick="linePage(-1)" ${LINE_PAGE === 0 ? 'disabled' : ''}>上一页</button> `
+      + `<button class="btn ghost sm" onclick="linePage(1)" ${LINE_PAGE + 1 >= pages ? 'disabled' : ''}>下一页</button>`;
+    LINE_LOADED = true;
+  } catch (err) {
+    rows.innerHTML = `<tr><td colspan="7" class="muted">加载失败：${esc(err.message)}</td></tr>`;
+  }
+}
+function linePage(delta) {
+  LINE_PAGE = Math.max(0, LINE_PAGE + delta);
+  loadLineUnits(true);
+}
+
+/* 从院校详情（招生单元查询 / 某校就业画像）跳到数据缺口页。
+   只把校名带过去，不预置任何结论；结论一律由 /api/gaps/school 现算。 */
+function gotoGapSchool(name) {
+  const tab = document.querySelector(".tab[data-view='gaps']");
+  if (tab) tab.click();
+  const q = $('#gaps-school-q');
+  if (q && name) q.value = name;
+  if (typeof gapLookup === 'function') gapLookup();
+}
+
+/* 单校缺口查询：表格只列前 N 所，家长要能查到自己的学校 */
+async function gapLookup() {
+  const box = $('#gaps-school-result');
+  const q = ($('#gaps-school-q')?.value || '').trim();
+  if (!q) { box.textContent = '请先输入校名。'; return; }
+  box.textContent = '查询中…';
+  try {
+    const found = await api('/api/analysis/schools?keyword=' + encodeURIComponent(q) + '&limit=8');
+    const list = found.results || [];
+    if (!list.length) { box.textContent = '按这个校名没找到院校，可试试更短的关键词。'; return; }
+    const hit = list.find(x => x.name === q) || list[0];
+    const d = await api('/api/gaps/school/' + encodeURIComponent(hit.school_id));
+    const mc = d.major_coverage || {};
+    const layers = (d.employment || []).map(x =>
+      `${esc(x.scope)}：可用 ${fmt(x.live_rows)} 行，隔离 ${fmt(x.quarantined_rows)} 行`).join('；');
+    // 届次可用性：分清「哪几届有原件」「哪几届取不到」。
+    // 同一所学校可能部分届次已入库、部分届次官网明示暂不公开。
+    const gy = d.grad_years || [];
+    const gyHtml = gy.length ? `<br><span class="muted">就业数据届次：</span>` + gy.map(y => {
+      if (y.available) return `<span class="flag ok">${esc(y.grad_year)}届 已入库</span>`;
+      const why = GAP_ATTEMPT_CN[y.terminal_reason] || y.terminal_reason || '未取得';
+      return `<span class="flag warn">${esc(y.grad_year)}届 ${esc(why)}</span>`;
+    }).join(' ') + (gy.some(y => y.available && y.blocked)
+      ? `<br><span class="muted">部分届次有校方原件、部分届次取不到，不代表该校没有任何就业数据。</span>` : '') : '';
+    box.innerHTML = `
+      <b>${esc(d.school_name)}</b> · ${esc(mc.reason_label || '未收录')}<br>
+      2026 在浙招生专业 ${fmt(mc.programs_2026 || 0)} 个，其中核到专业级数值
+      ${fmt(mc.covered_pairs || 0)} 个，缺 ${fmt(mc.missing_pairs || 0)} 个。<br>
+      ${esc(mc.detail || '')}<br>
+      <span class="muted">可核验：${esc(mc.alternative || '校方就业质量报告原件')}</span>
+      ${gyHtml}
+      ${mc.attempt ? `<br><span class="muted">我们试过：${esc(GAP_ATTEMPT_CN[mc.attempt.terminal_reason] || mc.attempt.terminal_reason)}</span>` : ''}
+      ${mc.attempt?.manual_status ? `<br><span class="flag ${mc.attempt.manual_status === 'pending' ? 'warn' : 'ok'}">${esc(GAP_MANUAL_CN[mc.attempt.manual_status] || mc.attempt.manual_status)}</span>
+        ${mc.attempt.manual_next ? `<span class="muted"> · ${esc(mc.attempt.manual_next)}</span>` : ''}` : ''}
+      ${layers ? `<br><span class="muted">${layers}</span>` : ''}
+      ${(d.line_units?.batches || []).length
+        ? `<br><span class="flag warn">压线单元 ${fmt(d.line_units.total_units)} 个（位次未公布）</span>
+           <span class="muted">${(d.line_units.batches || []).map(b => `${esc(b.batch)} ${fmt(b.units)} 个`).join('；')}；这条压线记录不进方案、不给把握度。</span>`
+        : ''}`;
+  } catch (err) {
+    box.textContent = '查询失败：' + err.message;
   }
 }
 
@@ -1367,11 +1598,30 @@ async function runSchoolEmployment() {
     if (!s.results.length) { box.innerHTML = '<div class="empty">未找到该校</div>'; return; }
     const sid = s.results[0].school_id;
     const r = await api('/api/analysis/school/' + encodeURIComponent(sid) + '/employment');
+    // 缺口原因走同一套只读接口；缺口接口不可用时不影响已核到的数据展示。
+    // 关键：这里只说明「为什么没有」，绝不拿其它学校/专业的数值补位。
+    let whyHtml = '';
+    try {
+      const g = await api('/api/gaps/school/' + encodeURIComponent(sid));
+      const mc = g.major_coverage || {};
+      if (mc.missing_pairs > 0) {
+        whyHtml = `<div class="hint" style="margin-top:10px; line-height:1.8">
+          <b>为什么不全：${esc(mc.reason_label || '未收录')}</b><br>
+          ${esc(mc.detail || '')}
+          2026 在浙招生 ${fmt(mc.programs_2026 || 0)} 个专业，核到 ${fmt(mc.covered_pairs || 0)} 个，
+          缺 ${fmt(mc.missing_pairs || 0)} 个。<br>
+          <span class="muted">可核验：${esc(mc.alternative || '校方就业质量报告原件')}</span>
+          <button class="btn ghost sm" style="margin-left:8px" data-gap-name="${esc(s.results[0].name)}"
+            onclick="gotoGapSchool(this.dataset.gapName)">看单校明细 ↗</button>
+        </div>`;
+      }
+    } catch (e) { /* 缺口接口异常时只隐藏原因块，不影响主数据 */ }
     if (!r.data.length) {
-      box.innerHTML = `<div class="hint">${esc(s.results[0].name)}：专业级就业数据尚未采集或待核验，不是「没有就业」。</div>`;
+      box.innerHTML = `<div class="hint">${esc(s.results[0].name)}：专业级就业数据尚未采集或待核验，不是「没有就业」；这里不填替代数值。</div>` + whyHtml;
       return;
     }
     box.innerHTML = `<div class="hint">${esc(s.results[0].name)}：${fmt(r.majors)} 个专业，${fmt(r.rows)} 条存活指标。</div>
+      ${whyHtml}
       <div class="wrap"><table><thead><tr><th>专业</th><th>层次</th><th>指标</th>
       <th class="num">数值</th><th>届次</th><th class="num">样本</th></tr></thead><tbody>
       ${r.data.flatMap(m => m.metrics.map(x => `<tr><td>${esc(m.major)}</td><td>${esc(m.level)}</td>
@@ -1507,6 +1757,23 @@ async function loadReport() {
         <div class="hint" style="margin-top:8px">只列同一所学校的年度变化，<b>不做校际比较</b>；本方案 ${fmt(rep.schools_with_labels)} 所院校有可回溯的榜单记录。</div>
       </div>` : '';
 
+    // 办学身份：教育部双高计划是官方「建设计划身份」，不是排名、没有分数。
+    const dh = r.dual_high || {};
+    const dhRows = (dh.items || []).map(it => `
+      <tr><td>${esc(it.school)}</td><td>${esc(it.label)}</td>
+        <td class="hint">${esc(it.official_name !== it.school ? `名单原名：${it.official_name}` : '')}</td>
+        <td class="hint">${esc(it.major_groups || '—')}</td>
+        <td>${it.source_url ? `<a href="${esc(it.source_url)}" target="_blank" rel="noopener">通知原件</a>` : '—'}</td></tr>`).join('');
+    const dhBlock = dh.available ? `
+      <div class="report-block">
+        <h3>办学身份（官方建设计划 · ${fmt(dh.schools_with_label)} / ${fmt(dh.total_schools)} 所院校）</h3>
+        <div class="hint" style="margin-bottom:8px">${esc(dh.note || '')}</div>
+        <div class="wrap"><table><thead><tr><th>院校</th><th>身份</th>
+          <th>名单原名</th><th>建设专业群</th><th>依据</th></tr></thead>
+          <tbody>${dhRows}</tbody></table></div>
+        <div class="hint" style="margin-top:8px">名单公布于 2019 年；此后升格或更名、且尚未核实别名的院校暂不列示，空白项不作判断。</div>
+      </div>` : '';
+
     // 专业级就业证据：只认「同校 + 同专业」，未命中就写未收录，不做任何替代。
     const me = r.major_employment || {};
     const meOk = (me.items || []).filter(i => i.status === 'ok');
@@ -1530,10 +1797,50 @@ async function loadReport() {
                 ${m.source_url ? `<a href="${esc(m.source_url)}" target="_blank" rel="noopener">原件 ↗</a>` : ''}</td>
             </tr>`).join('')).join('')}</tbody></table></div>
         <div class="hint" style="margin-top:8px">
-          其余 ${fmt((me.total || 0) - meOk.length)} 条志愿校方报告未提供专业级数据，
-          <b>不用全校总体数顶替</b>；可在「数据缺口」页看到原因与可核验路径。
+          其余 ${fmt((me.total || 0) - meOk.length)} 条志愿<b>没有可展示的专业级数据</b>
+          —— 可能是校方报告未发布该粒度，也可能是我们还没取到原件；
+          <b>不用全校总体数顶替</b>，也不代表该专业就业差。可在「数据缺口」页看到原因与可核验路径。
         </div>
       </div>` : '';
+
+    // 校级就业数据届次可用性：某届没发布 ≠ 这所学校没有任何就业数据。
+    const sey = r.school_employment_years || {};
+    const seyBlock = (sey.schools || []).length ? `
+      <div class="report-block">
+        <h3>就业数据届次</h3>
+        <div class="hint" style="margin-bottom:8px">${esc(sey.note || '')}</div>
+        <div class="hint">${sey.schools.map(s =>
+          `${esc(s.school_name)}：${(s.years || []).map(y => `${esc(y.grad_year)} 届`).join('、')}`
+        ).join('<br>')}</div>
+      </div>` : '';
+
+    // 国家统一体检限制（基线层）：与「校级体检限制」分两层，绝不合并展示。
+    // 用户已选「展开显示」：命中条款、涉及院校与槽位全部列出，不折叠。
+    const pb = r.physical_baseline || {};
+    const pbItems = (pb.items || []).map(it => `
+      <tr><td>${esc(it.rule_id)}</td><td>${esc(it.condition_cn)}</td>
+        <td class="num">${fmt((it.slots || []).length)}</td>
+        <td class="hint">${esc((it.schools || []).slice(0, 6).join('、'))}${(it.schools || []).length > 6 ? ` 等 ${fmt(it.schools.length)} 校` : ''}</td>
+        <td class="hint">${esc((it.slots || []).map(x => x.slot_no).join('、'))}</td></tr>`).join('');
+    const pbBlock = pb.available ? `
+      <div class="report-block">
+        <h3>国家统一体检限制（基线层 · ${fmt(pb.part2_slots)} / ${fmt(pb.total_slots)} 条志愿有专业限制）</h3>
+        <div class="hint" style="margin-bottom:8px">${esc(pb.note || '')}</div>
+        <div class="wrap"><table><thead><tr><th>条款</th><th>限制条件</th>
+          <th class="num">志愿数</th><th>涉及院校</th><th>槽位</th></tr></thead>
+          <tbody>${pbItems}</tbody></table></div>
+        <div class="hint" style="margin-top:8px">
+          全校通用条款 ${fmt((pb.part1 || []).length)} 条（与具体专业无关）：${esc((pb.part1 || []).map(x => x.condition_cn).join('；'))}。
+          ${esc(pb.part3_note || '')}本方案 ${fmt(pb.part3_slots)} 条志愿落入「不宜就读」建议范围。
+          <a href="https://www.moe.gov.cn/srcsite/A15/moe_776/s3258/200303/t20030303_79883.html" target="_blank" rel="noopener">教育部原件 ↗</a>
+        </div>
+      </div>` : `
+      <div class="report-block">
+        <h3>国家统一体检限制（基线层）</h3>
+        <div class="hint">本页暂未取得可核验的国家基线规则${pb.error ? `（${esc(pb.error)}）` : ''}。
+          请直接查阅《普通高等学校招生体检工作指导意见》原件；本页不替代该标准，
+          也不对未展示的条款作无限制判断。</div>
+      </div>`;
 
     box.innerHTML = `
       <div class="report-block">
@@ -1558,6 +1865,8 @@ async function loadReport() {
           <tbody>${snItems}</tbody></table></div>
       </div>
       ${meBlock}
+      ${seyBlock}
+      ${pbBlock}
       <div class="report-block">
         <h3>数据依据</h3>
         <div class="hint" style="margin-bottom:8px">候选池 ${esc(ev.pool_year ?? '—')} 年 · 目标 ${esc(ev.target_year ?? '—')} 年 · ${esc(ev.segment ?? '—')}；
@@ -1567,6 +1876,7 @@ async function loadReport() {
         <div class="hint" style="margin-top:10px">${esc(ev.note || '')}</div>
       </div>
       ${repBlock}
+      ${dhBlock}
       <div class="report-block">
         <h3>接下来要做的事</h3>
         <ol class="rp-todo">${(r.todo || []).map(t => `<li>${esc(t)}</li>`).join('')}</ol>

@@ -21,6 +21,7 @@ import json
 from typing import Any
 
 import service
+import line_units
 
 LIVE = ("coalesce(note,'') NOT LIKE '%[QUARANTINED]%' "
         "AND coalesce(note,'') NOT LIKE '%[SUPERSEDED]%'")
@@ -75,10 +76,60 @@ REPUTATION_GAP = {
     "alternative": "学科评估／国家一流本科专业／校方就业质量报告原件",
 }
 
+# 专业级「覆盖缺口」的原因字典（与上面的隔离原因**不同**）：
+#   上面那张表解释「有行但被隔离」，这张表解释「本该有这一层，却一行都没有」。
+#   分母是 2026 年在浙招生计划里的院校 × 专业，不是查到了多少行。
+#   ★ 文案必须避免把「没数据」读成「就业差」——这是本项目最容易被误解的地方。
+MAJOR_GAP_REASONS: list[dict[str, str]] = [
+    {
+        "code": "SOURCE_BLOCKED",
+        "label": "校方原件取不到",
+        "detail": ("该校报告曾在第三方聚合站出现过，我们逐校试过校方就业网、信息公开"
+                   "栏目与招生就业处，遇到反爬、验证码或栏目下线；也有学校明示暂不公开。"
+                   "按项目规则，没有校方原件就不启用该数字。"),
+        "alternative": "校方就业质量报告原件／`docs/架构设计/40-人工过闸清单.md`",
+    },
+    {
+        "code": "NO_GRANULARITY",
+        "label": "原件只有校级总体，没有专业明细",
+        "detail": ("该校的校级就业指标能核到，但报告里没有按专业拆开的落实率/薪酬表。"
+                   "全校总体数不能顶替某个专业的数——两个专业的去向可以完全不同。"),
+        "alternative": "校方报告原件对应表格页（人工读数须注明页码与表号）",
+    },
+    {
+        "code": "NOT_COLLECTED",
+        "label": "尚未取得该校报告原件",
+        "detail": ("我们还没有拿到这一所学校可公开下载的就业质量报告，"
+                   "因此没有任何专业级数值。这不代表该校就业情况好坏。"),
+        "alternative": "校方就业质量报告原件（信息公开栏目）／校方就业网历史栏目",
+    },
+    {
+        "code": "PARTIAL",
+        "label": "部分专业有，其余未见明细",
+        "detail": ("该校已有部分专业的数值，但报告没有覆盖 2026 年在浙招生的全部专业。"
+                   "缺的那些专业留空，不用同校其他专业的数顶替。"),
+        "alternative": "校方报告原件对应专业表／逐专业人工核对",
+    },
+]
+
+
+# 人工过闸进度：与 terminal_reason 正交。
+# terminal_reason 说的是「自动化为什么取不到」，manual_status 说的是「人做到哪一步」。
+# 原件落地后不提前清 terminal_reason——站点阻断是事实，只有入库核验完成才算解决。
+MANUAL_STATUS: list[dict[str, str]] = [
+    {"code": "pending", "label": "待人工过闸",
+     "detail": "自动化取不到原件，需要人在浏览器会话里下载后放入 reports/inbox。"},
+    {"code": "dropped_in", "label": "原件已落地，待核验",
+     "detail": "PDF 已由人工放进 inbox 并留 SHA-256；尚未核对报告、尚未入库。"},
+    {"code": "abandoned", "label": "已放弃人工过闸",
+     "detail": "人工确认取不到或不应取（如原件未公开），保留阻断结论不再重试。"},
+]
+
 
 def quarantine_catalog() -> dict[str, Any]:
     """隔离原因字典（前端图例用）。"""
-    return {"reasons": REASON_DICT, "reputation": REPUTATION_GAP}
+    return {"reasons": REASON_DICT, "reputation": REPUTATION_GAP,
+            "major_gap": MAJOR_GAP_REASONS, "manual_status": MANUAL_STATUS}
 
 
 def _reason_of(note: str) -> str:
@@ -105,8 +156,171 @@ def _blocked_urls() -> dict[str, dict[str, Any]]:
                 "official_url": r.get("official_url"),
                 "title": r.get("title"),
                 "grad_year": r.get("grad_year"),
+                # 人工进度只在 status 里真有字段时才报；不凭阻断原因猜。
+                "manual_status": r.get("manual_status"),
+                "manual_next": r.get("manual_next"),
             })
     return out
+
+
+# 同一所学校可能**部分届次已入库、部分届次取不到**（如滁州学院 2024 有
+# 校方原件、2025 官网明示暂不公开）。只报一个 terminal_reason 会让家长
+# 误以为该校完全没有就业数据，所以额外给一层「届次可用性」。
+GRAD_YEAR_BANDS = ("2026", "2025", "2024", "2023")
+
+
+def _year_availability(con, school_id: str) -> list[dict[str, Any]]:
+    """该校各届就业数据的可用性：能核到几届、哪几届被阻断。"""
+    try:
+        rows = json.loads((ROOT / "data" / "employment" /
+                           "employment_report_status.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        rows = []
+    name = con.execute("SELECT name FROM core_school WHERE school_id=?",
+                       (school_id,)).fetchone()
+    if not name:
+        return []
+    sname = name[0]
+    blocked_years = {r.get("grad_year"): r for r in rows
+                     if r.get("school") == sname and r.get("terminal_reason")}
+    live_years = {r[0] for r in con.execute(
+        "SELECT DISTINCT grad_year FROM ref_employment_metric WHERE school_id=? "
+        "AND grad_year IS NOT NULL", (school_id,)).fetchall()}
+    live_years |= {r[0] for r in con.execute(
+        "SELECT DISTINCT grad_year FROM ref_major_employment WHERE school_id=? "
+        "AND grad_year IS NOT NULL "
+        "AND coalesce(note,'') NOT LIKE '%[QUARANTINED]%' "
+        "AND coalesce(note,'') NOT LIKE '%[SUPERSEDED]%'", (school_id,)).fetchall()}
+    out: list[dict[str, Any]] = []
+    years = sorted({*live_years, *blocked_years.keys()}, reverse=True)
+    for y in years:
+        if y is None:
+            continue
+        b = blocked_years.get(y)
+        out.append({
+            "grad_year": y,
+            "available": y in live_years,
+            "blocked": bool(b),
+            "terminal_reason": (b or {}).get("terminal_reason"),
+            "manual_status": (b or {}).get("manual_status"),
+            "manual_next": (b or {}).get("manual_next"),
+        })
+    return out
+
+
+def _major_coverage(con, blocked: dict[str, dict[str, Any]],
+                    names: dict[str, str], limit: int) -> dict[str, Any]:
+    """专业级覆盖缺口：分母是 2026 在浙招生计划，不是「查到了多少行」。
+
+    为什么单独一层：
+      上面 `summary()` 的 25 条只统计**被隔离的行**。但家长真正会问的是
+      「我看到的这个专业为什么没有就业数据」——那一行可能压根没被采过，
+      和「采过但口径不合格」完全是两回事。这里按 `core_program` 的
+      2026 活跃招生单元列出所有「没有专业级数值」的院校，并按四种原因分开。
+
+    铁律：
+      - 不估算：只报「有/没有」，不填任何替代数值；
+      - 不误导：原因文案明确写出「不代表就业情况好坏」；
+      - 可回溯：每条都带 school_id、招生专业数、我们实际试过的入口。
+    """
+    # 分母：2026 年在浙招生的「院校 × 专业」组合
+    prog_rows = con.execute(
+        "SELECT school_id, COUNT(DISTINCT major_id) n FROM core_program "
+        "WHERE year=2026 AND is_active=1 AND major_id IS NOT NULL "
+        "GROUP BY school_id").fetchall()
+    programs = {r["school_id"]: r["n"] for r in prog_rows}
+    program_total = con.execute(
+        "SELECT COUNT(*) FROM core_program WHERE year=2026 AND is_active=1").fetchone()[0]
+
+    live_m = ("coalesce(m.note,'') NOT LIKE '%[QUARANTINED]%' "
+              "AND coalesce(m.note,'') NOT LIKE '%[SUPERSEDED]%'")
+    # 命中 = 该校该专业有**存活**的专业级数值（严格按 school_id + major_id）
+    covered = {r["school_id"]: r["n"] for r in con.execute(
+        f"SELECT m.school_id school_id, COUNT(DISTINCT m.major_id) n "
+        f"FROM ref_major_employment m "
+        f"JOIN core_program p ON p.school_id=m.school_id AND p.major_id=m.major_id "
+        f"WHERE m.major_id IS NOT NULL AND p.year=2026 AND p.is_active=1 "
+        f"AND {live_m} GROUP BY m.school_id").fetchall()}
+    quarantined = {r[0] for r in con.execute(
+        "SELECT DISTINCT school_id FROM ref_major_employment "
+        "WHERE coalesce(note,'') LIKE '%[QUARANTINED]%'")}
+    school_live = {r[0] for r in con.execute(
+        f"SELECT DISTINCT school_id FROM ref_employment_metric WHERE {LIVE}")}
+    verify = {r["school_id"]: {
+        "website": r["website"], "admission": r["admission_url"],
+        "career": r["career_url"],
+    } for r in con.execute(
+        "SELECT school_id, website, admission_url, career_url FROM core_school").fetchall()}
+
+    meta = {x["code"]: x for x in MAJOR_GAP_REASONS}
+    items: list[dict[str, Any]] = []
+    by_reason: dict[str, dict[str, int]] = {}
+    for sid, n in programs.items():
+        cov = covered.get(sid, 0)
+        missing = n - cov
+        if missing <= 0:
+            continue
+        nm = names.get(sid, sid)
+        att = blocked.get(nm)
+        # 判定顺序要紧：已经有值的学校先说「部分覆盖」，不要被更早的阻断记录盖掉。
+        # ★ 校级有值 + 某届被阻断 → 归「原件只有校级总体」而不是「原件取不到」：
+        #   滁州学院 2024 届原件已入库（校级落实率），2025 届官网明示暂不公开。
+        #   说成「原件取不到」会让家长误以为该校连校级数据都没有。
+        if cov > 0:
+            code = "PARTIAL"
+        elif sid in school_live:
+            code = "NO_GRANULARITY"
+        elif att or sid in quarantined:
+            code = "SOURCE_BLOCKED"
+        else:
+            code = "NOT_COLLECTED"
+        m = meta[code]
+        by_reason.setdefault(code, {"schools": 0, "pairs": 0})
+        by_reason[code]["schools"] += 1
+        by_reason[code]["pairs"] += missing
+        items.append({
+            "school_id": sid, "school_name": nm,
+            "programs_2026": n, "covered_pairs": cov, "missing_pairs": missing,
+            "reason_code": code, "reason_label": m["label"],
+            "detail": m["detail"], "alternative": m["alternative"],
+            # 只有 status 里真有终态记录才算「我们试过」，不拿校方官网假装尝试。
+            "attempt": att,
+            "verify_urls": verify.get(sid, {}),
+        })
+    items.sort(key=lambda x: (-x["missing_pairs"], x["school_name"]))
+    total_pairs = sum(programs.values())
+    total_missing = sum(x["missing_pairs"] for x in items)
+    # 人工过闸中的学校缺口专业数通常很小，按数量排序会被前 200 名淹没；
+    # 但家长最需要看到「待人工」，所以固定占位展示，不挤掉已有行。
+    pinned = [x for x in items if (x.get("attempt") or {}).get("manual_status")]
+    shown = items[:limit]
+    have = {x["school_id"] for x in shown}
+    for x in pinned:
+        if x["school_id"] not in have:
+            shown.append(x)
+    return {
+        "coverage": {
+            "programs_2026": program_total,
+            "schools_2026": len(programs),
+            "pairs_2026": total_pairs,
+            # 「有数据」与「全覆盖」不是一回事：19 所只有部分专业有数值。
+            "covered_schools": len([s for s in programs if covered.get(s, 0) > 0]),
+            "zero_coverage_schools": len([s for s in programs if not covered.get(s, 0)]),
+            "schools_with_missing_pairs": len(items),
+            "covered_pairs": sum(covered.values()),
+            "gap_pairs": total_missing,
+            "note": ("分母是 2026 年在浙招生且已入库的院校 × 专业组合。"
+                     "「没有专业级数值」只说明我们没拿到该专业的原件，"
+                     "不代表该校或该专业就业情况好坏；这里不填任何替代数值。"),
+        },
+        "by_reason": [
+            {"code": c, "label": meta[c]["label"], **v}
+            for c, v in sorted(by_reason.items(), key=lambda kv: -kv[1]["pairs"])
+        ],
+        "items": shown,
+        "pinned_manual": len(pinned),
+        "total_items": len(items),
+    }
 
 
 def summary(limit: int = 200) -> dict[str, Any]:
@@ -175,7 +389,14 @@ def summary(limit: int = 200) -> dict[str, Any]:
                 WHERE in_zj = 1 AND level = '本科'
                   AND (website IS NULL OR trim(website) = '')""").fetchone()[0]
 
+        # ---- 压线单元：位次未公布，不是漏数据，更不是可以补一个位次 ----
+        # 与「就业缺口」正交，独立一层，避免把两类「不知道」混成一句话。
+        line = line_units.summary(con, 2026)
+
         items.sort(key=lambda x: (-x["missing_rows"], x["school_name"]))
+        # 覆盖缺口是独立的一层：上面那张表讲「隔离了多少行」，这里讲
+        # 「2026 在浙招生里，有多少院校×专业本该有专业级数值却没有」。
+        major_gap = _major_coverage(con, blocked, names, limit)
         return {
             "generated_from": "data/gaokao.db（只读）",
             "policy": ("缺口一律显式列出，不插值、不用校级总体率反推专业值、"
@@ -205,6 +426,8 @@ def summary(limit: int = 200) -> dict[str, Any]:
                            "note": REPUTATION_GAP["detail"]},
             "website": {"gap": site_gap,
                         "note": "无官网地址的院校无法回源核验章程与招生信息。"},
+            "line_units": line,
+            "major_gap": major_gap,
             "items": items[:limit],
             "total_items": len(items),
             "catalog": quarantine_catalog(),
@@ -257,6 +480,48 @@ def by_school(school_id: str) -> dict[str, Any]:
                     "detail": "" if live else "我们还没有采集到该校该口径的报告原件。",
                     "alternative": "校方就业质量报告原件",
                 })
+        # ---- 专业级覆盖：这所学校 2026 在浙招生的专业里，有几个能核到专业级数值 ----
+        n_prog = con.execute(
+            "SELECT COUNT(DISTINCT major_id) FROM core_program "
+            "WHERE school_id=? AND year=2026 AND is_active=1 AND major_id IS NOT NULL",
+            (school_id,)).fetchone()[0]
+        live_m = ("coalesce(m.note,'') NOT LIKE '%[QUARANTINED]%' "
+                  "AND coalesce(m.note,'') NOT LIKE '%[SUPERSEDED]%'")
+        n_cov = con.execute(
+            f"SELECT COUNT(DISTINCT m.major_id) FROM ref_major_employment m "
+            f"JOIN core_program p ON p.school_id=m.school_id AND p.major_id=m.major_id "
+            f"WHERE m.school_id=? AND p.year=2026 AND p.is_active=1 AND {live_m}",
+            (school_id,)).fetchone()[0]
+        att = _blocked_urls().get(s["name"])
+        qn = con.execute(
+            "SELECT COUNT(*) FROM ref_major_employment "
+            "WHERE school_id=? AND coalesce(note,'') LIKE '%[QUARANTINED]%'",
+            (school_id,)).fetchone()[0]
+        if n_cov:
+            code = "PARTIAL"
+        elif any(x["scope"] == "校级" and x["live_rows"] for x in out["employment"]):
+            code = "NO_GRANULARITY"
+        elif att or qn:
+            code = "SOURCE_BLOCKED"
+        else:
+            code = "NOT_COLLECTED"
+        m = next(x for x in MAJOR_GAP_REASONS if x["code"] == code)
+        out["major_coverage"] = {
+            "programs_2026": n_prog, "covered_pairs": n_cov,
+            "missing_pairs": max(0, n_prog - n_cov),
+            "reason_code": code, "reason_label": m["label"],
+            "detail": m["detail"], "alternative": m["alternative"],
+            "attempt": att,
+        }
+        # 压线单元与就业缺口无关，独立成层：单校页要能回答
+        # 「这所学校有些专业为什么搜不到、为什么进不了方案」。
+        out["line_units"] = line_units.by_school(con, school_id, 2026)
+
+        # 届次可用性：分清「哪几届有原件」「哪几届取不到」。
+        # 滁州学院 2024 有校方原件入库、2025 官网明示暂不公开，
+        # 只报一个 terminal_reason 会让家长以为该校没有任何就业数据。
+        out["grad_years"] = _year_availability(con, school_id)
+
         rep = con.execute(
             "SELECT provider, year, rank_no, source_url FROM ref_school_reputation "
             "WHERE school_id = ? ORDER BY year DESC", (school_id,)).fetchall()
@@ -264,8 +529,7 @@ def by_school(school_id: str) -> dict[str, Any]:
             out["reputation"] = [dict(r) for r in rep]
         else:
             out["reputation_gap"] = REPUTATION_GAP
-        blocked = _blocked_urls()
-        out["attempt"] = blocked.get(s["name"])
+        out["attempt"] = att
         return out
     finally:
         con.close()

@@ -168,7 +168,9 @@ def main() -> int:
         page.goto(f"{BASE}/?e2e=2#history", wait_until="networkidle")
         page.wait_for_timeout(600)
         page.locator("[data-gates]").first.click()
-        page.wait_for_selector(".gate-panel", timeout=20000)
+        # 闸门台账要真跑一遍候选池（17k 保留 / 1.3k 排除），
+        # 在冷库上实测约 32s。20s 会误判成功能失败，放宽到 60s。
+        page.wait_for_selector(".gate-panel", timeout=60000)
         panel = page.locator(".gate-panel").first.inner_text()
         check("台账显示候选池规模", "候选池" in panel, panel[:100])
         check("台账显示排除原因", "选考科目不匹配" in panel or "办学层次" in panel)

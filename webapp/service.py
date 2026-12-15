@@ -33,6 +33,7 @@ from volunteer_pool import Profile, build_pool  # noqa: E402
 import plan_export  # noqa: E402
 from plan_boundary import boundary_notes  # noqa: E402
 from volunteer_plan import build_plan, save_plan  # noqa: E402
+import line_units  # noqa: E402
 
 # 就业指标展示门槛：同一学校同一指标至少要有这么多个专业有值，
 # 才允许出现在页面上。1 个专业构不成任何可比性，展示即误导。
@@ -276,16 +277,29 @@ def list_plans(limit: int = 50) -> list[dict[str, Any]]:
 # --------------------------------------------------------------------------
 # 单个招生单元的详情（家长点进去看"这个专业到底什么情况"）
 # --------------------------------------------------------------------------
-def program_detail(program_id: str) -> dict[str, Any] | None:
+def program_detail(program_id: str, batch: str | None = None,
+                   year: int | None = None) -> dict[str, Any] | None:
     """招生单元详情：历年投档线 + 风险门字段。
 
     这里的历年投档线**按 lineage_key** 关联 —— 同一个专业改名、
     合并招生代码后仍是同一个「血缘」，这样跨年趋势才连得起来。
+
+    ★ batch/year 必须能显式指定：同一 program_id 可能同时有一段（压线、
+      位次未公布）和二段（有位次）两条记录。不带 batch 时旧查询会任意取
+      一行，家长从压线清单点进去却看到另一段的预测位次 —— 这是静默串段。
     """
+    extra = ""
+    args: list[Any] = [program_id]
+    if year is not None:
+        extra += " AND v.year = ?"
+        args.append(year)
+    if batch is not None:
+        extra += " AND v.batch = ?"
+        args.append(batch)
     con = connect()
     try:
         base = con.execute(
-            """SELECT v.*, g.match_type AS charter_match, g.subject_min,
+            f"""SELECT v.*, g.match_type AS charter_match, g.subject_min,
                       g.language_limit, g.language_free, g.gender_limit, g.gender_free,
                       ps.program_language_limit, ps.program_gender_lock,
                       ps.program_scope_text,
@@ -306,11 +320,13 @@ def program_detail(program_id: str) -> dict[str, Any] | None:
                  LEFT JOIN school_location l
                         ON l.school_id = v.school_id AND l.year = v.year
                  LEFT JOIN core_subject_req sr ON sr.req_id = v.subject_req_id
-                WHERE v.program_id = ?
+                WHERE v.program_id = ? {extra}
                 GROUP BY v.program_id, v.batch""",
-            (program_id,)).fetchone()
+            args).fetchone()
         if base is None:
-            return None
+            # 压线单元（投档分=批次线、位次未公布）被 v_program_line 整层过滤。
+            # 不是「不存在」：要能点开，但只能讲事实，不给位次/预测/把握度。
+            return line_units.line_only_detail(con, program_id)
         detail = dict(base)
 
         # G-WEB 院校官网三入口（2026-12-12）。
@@ -388,11 +404,24 @@ def program_detail(program_id: str) -> dict[str, Any] | None:
         # ★ 已覆盖行（note 带 [SUPERSEDED]）也不展示：它们是同一张表里被
         #   学院行/实验班行拆出来的更细切片（3 人 100% vs 72 人 97.22%），
         #   保留代表行即可，否则同一指标会并排出现两个不同的数。
+        #
+        # ★ 层次必须与招生层次对齐（2026-12-15 修正）：
+        #   硕士专业名与在浙本科招生专业常常同名（「计算机科学与技术」
+        #   「法学」「学前教育」…），旧实现不筛层次，50 个本科招生专业页面
+        #   会把研究生的毕业去向落实率当成自己的数据展示，其中 12 个专业
+        #   **只有**研究生数据 —— 页面等于在拿硕士就业画像冒充本科。
+        #   本科招生单元只接受「本科生/全体」，专科只接受「专科生/全体」。
         emp = con.execute(
             """SELECT m.* FROM ref_major_employment m
                 JOIN core_program p ON p.program_id = ?
                 WHERE m.major_name = p.base_name
                   AND m.school_id  = p.school_id
+                  AND (
+                        (p.enroll_level = '专科'
+                         AND m.level_scope IN ('专科生', '全体'))
+                     OR (coalesce(p.enroll_level, '') <> '专科'
+                         AND m.level_scope IN ('本科生', '全体'))
+                      )
                   AND coalesce(m.note, '') NOT LIKE '%[QUARANTINED]%'
                   AND coalesce(m.note, '') NOT LIKE '%[SUPERSEDED]%'""",
             (program_id,)).fetchall()
@@ -433,12 +462,21 @@ def program_detail(program_id: str) -> dict[str, Any] | None:
         #   ★ 门槛必须在**全校范围**统计。上面的查询只取回本专业的行，
         #     若在本结果集里数，分母永远是「本专业有几个指标」，
         #     必然小于门槛，导致所有就业数据被静默清空。
+        #   ★ 层次筛选与上面保持一致：本科专业页面的「全校样本量」
+        #     不能把研究生的专业数算进来，否则门槛被另一层的数据撑开，
+        #     出现「本专业只有研究生数据却按全校本科样本量放行」的倒挂。
         school_wide = {
             r[0]: r[1] for r in con.execute(
                 """SELECT m.metric_code, count(DISTINCT m.major_name)
                      FROM ref_major_employment m
                      JOIN core_program p ON p.program_id = ?
                     WHERE m.school_id = p.school_id
+                      AND (
+                            (p.enroll_level = '专科'
+                             AND m.level_scope IN ('专科生', '全体'))
+                         OR (coalesce(p.enroll_level, '') <> '专科'
+                             AND m.level_scope IN ('本科生', '全体'))
+                          )
                       AND coalesce(m.note, '') NOT LIKE '%[QUARANTINED]%'
                       AND coalesce(m.note, '') NOT LIKE '%[SUPERSEDED]%'
                     GROUP BY m.metric_code""",
@@ -459,6 +497,12 @@ def program_detail(program_id: str) -> dict[str, Any] | None:
             """SELECT 1 FROM ref_major_employment m
                 JOIN core_program p ON p.program_id = ?
                 WHERE m.school_id = p.school_id
+                  AND (
+                        (p.enroll_level = '专科'
+                         AND m.level_scope IN ('专科生', '全体'))
+                     OR (coalesce(p.enroll_level, '') <> '专科'
+                         AND m.level_scope IN ('本科生', '全体'))
+                      )
                   AND coalesce(m.note, '') NOT LIKE '%[QUARANTINED]%'
                   AND coalesce(m.note, '') NOT LIKE '%[SUPERSEDED]%'
                 LIMIT 1""",

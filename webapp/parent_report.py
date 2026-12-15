@@ -186,6 +186,18 @@ def one_page_report(plan_id: str) -> dict[str, Any]:
     # 「不代表录取概率」，只能正面说它是「民间榜单，仅供参考」。
     reputation = _reputation_block(slots)
 
+    # ---- 4c. 办学身份（教育部官方建设计划；不是排名，不进排序）----
+    dual_high = _dual_high_block(slots)
+
+    # ---- 4d. 国家统一体检限制（基线层，与校级条款分层展示）----
+    phys_base = _physical_baseline_block(slots)
+
+    # ---- 4e. 校级就业数据届次可用性 ----
+    # 家长看到「这个专业没有就业数据」时容易推出「这学校就业不行」。
+    # 但真实情况常常是：某几届报告已入库、另几届官网明示暂不公开。
+    # 这里按学校给出届次可用性，避免把「某届没发布」说成「什么都没有」。
+    school_emp = _school_employment_years_block(slots)
+
     # ---- 5. 数据依据（来源徽章 + 年份 + 口径）----
     n_verified = sum(1 for s in slots if s.get("site_badge") == "verified")
     evidence = {
@@ -241,10 +253,85 @@ def one_page_report(plan_id: str) -> dict[str, Any]:
         "tiers": tiers,
         "safety_net": safety,
         "reputation": reputation,
+        "dual_high": dual_high,
         "major_employment": major_emp,
+        "school_employment_years": school_emp,
+        "physical_baseline": phys_base,
         "evidence": evidence,
         "todo": todo,
         "wording": {"metric_name": "相对把握度", "forbidden": ["录取概率"]},
+    }
+
+
+# ---------------------------------------------------------------------------
+# 校级就业数据的届次可用性：区分「该届已入库」与「该届取不到」。
+#
+# 为什么需要这一层：滁州学院 2024 届有校方原件（校级落实率 96.52% 已入库），
+# 2025 届官网明示暂不公开。如果只报一个「原件取不到」，家长会误以为该校
+# 完全没有就业数据；反过来若只报「有数据」，又会掩盖某届确实没有。
+# 规则：只报库里真实存在的届次，不推测、不补齐。
+# ---------------------------------------------------------------------------
+def _school_employment_years_block(slots: list[dict[str, Any]]) -> dict[str, Any]:
+    """方案内各校的就业数据届次可用性（只读，不补任何数值）。"""
+    sids = []
+    seen = set()
+    for s in slots:
+        sid = s.get("school_id")
+        if sid and sid not in seen:
+            seen.add(sid)
+            sids.append(sid)
+    if not sids:
+        return {"available": False, "schools": []}
+    try:
+        con = service.connect()
+        try:
+            rows = []
+            for i in range(0, len(sids), 200):
+                chunk = sids[i:i + 200]
+                ph = ",".join("?" * len(chunk))
+                rows.extend(con.execute(
+                    f"""SELECT m.school_id, s.name, m.grad_year,
+                               COUNT(*) n
+                          FROM ref_employment_metric m
+                          JOIN core_school s ON s.school_id = m.school_id
+                         WHERE m.school_id IN ({ph})
+                           AND m.grad_year IS NOT NULL
+                           AND coalesce(m.note,'') NOT LIKE '%[QUARANTINED]%'
+                           AND coalesce(m.note,'') NOT LIKE '%[SUPERSEDED]%'
+                         GROUP BY m.school_id, m.grad_year""", chunk).fetchall())
+                rows.extend(con.execute(
+                    f"""SELECT m.school_id, s.name, m.grad_year, COUNT(*) n
+                          FROM ref_major_employment m
+                          JOIN core_school s ON s.school_id = m.school_id
+                         WHERE m.school_id IN ({ph})
+                           AND m.grad_year IS NOT NULL
+                           AND coalesce(m.note,'') NOT LIKE '%[QUARANTINED]%'
+                           AND coalesce(m.note,'') NOT LIKE '%[SUPERSEDED]%'
+                         GROUP BY m.school_id, m.grad_year""", chunk).fetchall())
+        finally:
+            con.close()
+    except Exception:  # 表缺失/只读异常 → 降级为空块，不阻断报告
+        return {"available": False, "schools": []}
+
+    per: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        e = per.setdefault(r["school_id"], {"school_id": r["school_id"],
+                                            "school_name": r["name"], "years": {}})
+        e["years"][r["grad_year"]] = e["years"].get(r["grad_year"], 0) + r["n"]
+    out = []
+    for sid in sids:
+        e = per.get(sid)
+        if not e:
+            continue
+        e["years"] = [{"grad_year": y, "rows": n}
+                      for y, n in sorted(e["years"].items(), reverse=True)]
+        out.append(e)
+    return {
+        "available": bool(out),
+        "schools": out,
+        "note": ("这里只列该校**已经落库**的就业数据届次；某一届没有数据，"
+                 "可能是该校当年未公开发布，也可能我们还没取到原件，"
+                 "两种情况都不代表该校就业情况好坏。"),
     }
 
 
@@ -296,6 +383,18 @@ def _major_employment_block(slots: list[dict[str, Any]]) -> dict[str, Any]:
                 return empty
             keys = {(s["school_id"], pid2mid[s["program_id"]])
                     for s in slots if s.get("program_id") in pid2mid}
+            # ★ 层次必须与招生层次对齐（2026-12-15 修正）：
+            #   硕士专业名与在浙本科招生专业常常同名且共用 major_id，
+            #   不筛层次就会把研究生的毕业去向落实率当成本科专业的数据
+            #   写进家长报告 —— 家长看到的是「我孩子这个专业」的就业情况，
+            #   实际是硕士数据。
+            #   本科招生单元只接受「本科生/全体」，专科只接受「专科生/全体」。
+            level_of = {}
+            for s in slots:
+                pid = s.get("program_id")
+                if pid and pid in pid2mid:
+                    level_of[(s["school_id"], pid2mid[pid])] = (
+                        "专科" if s.get("enroll_level") == "专科" else "本科")
             rows = con.execute(
                 """SELECT school_id, major_id, metric_code, value_num, unit,
                           level_scope, grad_year, grad_count, confidence, note,
@@ -310,8 +409,13 @@ def _major_employment_block(slots: list[dict[str, Any]]) -> dict[str, Any]:
 
     for r in rows:
         k = (r["school_id"], r["major_id"])
-        if k in keys:
-            pairs.setdefault(k, []).append(dict(r))
+        if k not in keys:
+            continue
+        want = level_of.get(k, "本科")
+        allowed = ("专科生", "全体") if want == "专科" else ("本科生", "全体")
+        if (r["level_scope"] or "全体") not in allowed:
+            continue
+        pairs.setdefault(k, []).append(dict(r))
 
     items: list[dict[str, Any]] = []
     covered = 0
@@ -564,6 +668,136 @@ QUESTIONS: list[dict[str, Any]] = [
      "kind": "todo", "answer": "可以。系统支持导出 CSV/MD/JSON，本页的一页纸报告可直接打印成 PDF。",
      "source": "项目内 tools/plan_export.py"},
 ]
+
+
+# ---------------------------------------------------------------------------
+# 国家统一体检限制（基线层）：教学〔2003〕3号，按专业类/专业名匹配。
+# 与 `school_physical_rule`（校方章程逐专业写的补充）**分两层**，绝不合并：
+#   基线层 = 与学校无关的国家标准，覆盖全部招生单元；
+#   校级层 = 该校章程另有要求，只覆盖 17.9% 的单元。
+# 三部分不能混说：part1 全校通用（6 条）、part2 专业限制（9 条，主体）、
+# part3 建议性「不宜就读」（9 条，不是不予录取）。
+# ---------------------------------------------------------------------------
+PHYS_BASELINE_SOURCE = "教育部《普通高等学校招生体检工作指导意见》（教学〔2003〕3号）"
+
+
+def _physical_baseline_block(slots: list[dict[str, Any]]) -> dict[str, Any]:
+    """按国家统一标准给方案里的志愿打基线体检标记；任何异常都降级成空块。"""
+    empty = {"available": False, "source": PHYS_BASELINE_SOURCE, "items": []}
+    pids = [s.get("program_id") for s in slots if s.get("program_id")]
+    if not pids:
+        return empty
+    try:
+        from etl.physical_baseline import load_rules, match
+        con = service.connect()
+        try:
+            rows = con.execute(
+                f"""SELECT p.program_id, p.enroll_name, m.name, m.category, m.major_class
+                      FROM core_program p JOIN core_major m ON m.major_id = p.major_id
+                     WHERE p.program_id IN ({','.join('?' * len(pids))})""",
+                pids).fetchall()
+            rules, unresolved = load_rules(con)
+        finally:
+            con.close()
+    except Exception:  # 表缺失 / 模块异常 → 不出基线块，不影响主报告
+        return empty
+    if unresolved:
+        # token 解析不了 = 整条限制静默失效，宁可不出，也不出错的
+        return dict(empty, error=f"基线 token 未解析 {len(unresolved)} 条，已拒绝展示")
+    by_pid = {r["program_id"]: r for r in rows}
+
+    groups: dict[str, dict[str, Any]] = {}
+    part1: dict[str, dict[str, Any]] = {}
+    n_part2 = n_part3 = 0
+    for s in slots:
+        r = by_pid.get(s.get("program_id"))
+        if r is None:
+            continue
+        hits = match(rules, r["name"], r["category"], r["major_class"],
+                     r["enroll_name"])
+        p2 = [h for h in hits if h["part"] == 2]
+        p3 = [h for h in hits if h["part"] == 3]
+        if p2:
+            n_part2 += 1
+        if p3:
+            n_part3 += 1
+        for h in hits:
+            if h["part"] == 1:
+                part1.setdefault(h["rule_id"], {
+                    "rule_id": h["rule_id"], "condition_cn": h["condition_cn"]})
+            elif h["part"] == 2:
+                g = groups.setdefault(h["rule_id"], {
+                    "rule_id": h["rule_id"], "condition_cn": h["condition_cn"],
+                    "slots": [], "schools": []})
+                g["slots"].append({"slot_no": s.get("slot_no"),
+                                   "school": s.get("school_name"),
+                                   "major": s.get("enroll_name")})
+                if s.get("school_name") not in g["schools"]:
+                    g["schools"].append(s.get("school_name"))
+
+    items = sorted(groups.values(), key=lambda g: (-len(g["slots"]), g["rule_id"]))
+    return {
+        "available": True,
+        "source": PHYS_BASELINE_SOURCE,
+        "note": ("这是国家统一的体检限制，与报考哪所学校无关；"
+                 "学校章程另有加严要求的，见每条志愿的『校级体检限制』，两层要分开看。"),
+        "total_slots": len(slots),
+        "part2_slots": n_part2,
+        "part3_slots": n_part3,
+        "part1": sorted(part1.values(), key=lambda x: x["rule_id"]),
+        "items": items,
+        "part3_note": ("另有「不宜就读」类建议（如矫正视力、听力、嗅觉等），"
+                       "属指导性意见、不是不予录取，本块不逐条展开。"),
+    }
+
+
+def _dual_high_block(slots: list[dict[str, Any]]) -> dict[str, Any]:
+    """教育部「双高计划」建设单位标签：官方身份，不是排名、无分数。
+
+    名单是 2019 年公布的 197 个单位，2019 年后升格/更名的学校只按精确别名挂接，
+    挂不上的保持未挂接；本块只做事实陈述，不参与档位、排序或任何概率计算。
+    """
+    empty = {"available": False, "items": [], "total_schools": 0,
+             "schools_with_label": 0}
+    sids = sorted({s.get("school_id") for s in slots if s.get("school_id")})
+    if not sids:
+        return empty
+    try:
+        con = service.connect()
+        try:
+            rows = con.execute(
+                f"""SELECT d.school_id, d.official_name, d.plan_type, d.grade,
+                           d.major_groups, d.source_url
+                      FROM ref_dual_high_plan d
+                     WHERE d.school_id IN ({','.join('?' * len(sids))})""",
+                sids).fetchall()
+        finally:
+            con.close()
+    except Exception:
+        return empty
+    by_sid = {r["school_id"]: r for r in rows}
+    items: list[dict[str, Any]] = []
+    for s in slots:
+        r = by_sid.get(s.get("school_id"))
+        if r is None:
+            continue
+        if any(i["school_id"] == r["school_id"] for i in items):
+            continue
+        items.append({
+            "school_id": r["school_id"], "school": s.get("school_name"),
+            "official_name": r["official_name"],
+            "label": f"{r['plan_type']}{r['grade']}档",
+            "major_groups": r["major_groups"], "source_url": r["source_url"],
+        })
+    return {
+        "available": bool(items),
+        "items": items,
+        "total_schools": len({s.get("school_id") for s in slots if s.get("school_id")}),
+        "schools_with_label": len(items),
+        "note": ("教育部、财政部「中国特色高水平高职学校和专业建设计划」"
+                 "（教职成函〔2019〕14号）公布的建设单位身份；"
+                 "这是建设计划，不是排名、没有分数，也不参与本页档位与排序。"),
+    }
 
 
 def risk_cards(plan_id: str | None = None) -> dict[str, Any]:

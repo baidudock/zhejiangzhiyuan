@@ -48,6 +48,7 @@ import parent_qa  # noqa: E402
 import parent_report as parent_report_mod  # noqa: E402
 import catalog  # noqa: E402
 import gaps  # noqa: E402
+import line_units  # noqa: E402
 # ★ 必须用别名：本模块的路由函数就叫 plan_export，同名会把模块顶掉，
 #   运行期表现为 AttributeError: 'function' object has no attribute 'fetch'。
 #   旧代码把它 import 在函数体内（局部作用域）才侥幸没撞上。
@@ -181,9 +182,10 @@ def score_rank(year: int = 2026, score: int | None = None,
 
 
 @app.get("/api/reference/program/{program_id}")
-def program_detail(program_id: str) -> dict[str, Any]:
+def program_detail(program_id: str, batch: str | None = None,
+                   year: int | None = None) -> dict[str, Any]:
     """招生单元详情：历年投档线 + 章程风控 + 位次预测 + 就业画像。"""
-    detail = service.program_detail(program_id)
+    detail = service.program_detail(program_id, batch=batch, year=year)
     if detail is None:
         raise HTTPException(status_code=404, detail="招生单元不存在")
     return detail
@@ -269,6 +271,48 @@ def gaps_summary(limit: int = Query(200, ge=1, le=1000)) -> dict[str, Any]:
 def gaps_school(school_id: str) -> dict[str, Any]:
     """单校缺口明细：为什么这所学校的某项数据是空的。"""
     return gaps.by_school(school_id)
+
+
+# --------------------------------------------------------------------------
+# 压线单元（投档分=批次线、位次未公布）：显式展示，不估算、不进方案
+# --------------------------------------------------------------------------
+@app.get("/api/line-units/summary")
+def line_units_summary(year: int = 2026) -> dict[str, Any]:
+    """按批次统计压线单元。"""
+    con = service.connect()
+    try:
+        return line_units.summary(con, year)
+    finally:
+        con.close()
+
+
+@app.get("/api/line-units/list")
+def line_units_list(
+        year: int = 2026, batch: str = "一段",
+        school_id: str | None = None, keyword: str | None = None,
+        limit: int = Query(200, ge=1, le=1000),
+        offset: int = Query(0, ge=0)) -> dict[str, Any]:
+    """压线单元清单，可按院校/专业名筛选。"""
+    con = service.connect()
+    try:
+        try:
+            return line_units.units(
+                con, year=year, batch=batch, school_id=school_id,
+                keyword=keyword, limit=limit, offset=offset)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    finally:
+        con.close()
+
+
+@app.get("/api/line-units/school/{school_id}")
+def line_units_school(school_id: str, year: int = 2026) -> dict[str, Any]:
+    """单校压线单元：为何有些专业搜不到、也进不了方案。"""
+    con = service.connect()
+    try:
+        return line_units.by_school(con, school_id, year)
+    finally:
+        con.close()
 
 
 # --------------------------------------------------------------------------

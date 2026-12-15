@@ -1,17 +1,26 @@
-"""二段新专业的「同校同类」代理预测（G-23q）。
+"""本段无历史 lineage 的「同校同类」代理预测（G-23q / G-23r）。
 
 解决什么
 --------
-2026 二段有 1,941 个 lineage 在本段**没有任何历史投档位次**（1,809 个
-全库无历史、132 个只有一段历史）。`vol_rank_forecast` 只给有本段历史的
-lineage 出预测，于是这些单元在 `build_plan()` 里被整批跳过 —— 二段
-6,696 个招生单元里约 29% 从来进不了 80 志愿方案。
+`vol_rank_forecast` 只给有本段投档位次历史的 lineage 出预测，本段无历史的
+单元在 `build_plan()` 里被 `if not f: continue` 整批跳过，从来进不了 80 志愿：
+  * 2026 二段：1,941 个 lineage 无本段历史（1,809 全库无历史 / 132 只有一段历史）；
+  * 2026 一段：3,298 个在招 lineage 无本段历史（另有 1,140 个压一段线、
+    `min_rank=NULL`，它们不在 `v_program_line` 里，**不得造位次**，保持不进方案）。
 
-为什么不能直接借一段历史
-------------------------
-一段 / 二段是两次独立投档，位次量级不同（2026 一段 ≤184,813，
-二段 29,161–292,551），段线漂移方向还可能相反。这正是 G-23a 修掉的
-跨段串用缺陷（BB39）；本脚本**只使用同批次二段历史**，不碰一段。
+为什么批次是口径而不是标签
+--------------------------
+一段 / 二段是两次独立投档，位次量级不同（2026 一段 ≤184,816，
+二段 29,161–292,753），段线漂移方向还可能相反（2025→2026 一段线 490→494
+= +4，二段线 268→266 = −2）。所以：
+
+  * 只用**本批次**历史，绝不跨段（BB39 / G-23a）；
+  * 难度漂移必须用**本批次段线**：一段→`一段线`，二段→`二段线`。
+    曾经此处硬编码 `line_name='二段线'`，而 CLI 又允许 `--batch 一段`，
+    于是给一段历史套上二段线的漂移，预测系统性偏移 —— 已修（G-23r）；
+  * 带宽上限也按批次取：一段夹到当年**一段线 rank_at**（2026 = 184,816），
+    二段沿用一分一段表上限（2026 = 292,753）。用全局上限会让一段的
+    带宽越界到二段量级，在物理上宣称「预计录到第 25 万名」。
 
 代理口径
 --------
@@ -71,6 +80,28 @@ MAJOR_WEIGHT = 0.20          # 同名专业跨校中位数的权重，实测兼�
 MIN_MAJOR_PEERS = 2
 PROXY_PREFIX = "proxy_school_level"
 
+# 批次 → 难度漂移基准线。与 forecast_import.BATCH_LINE 同口径，必须显式映射：
+# 2023→2026 一段线 488→494（+6）、二段线 274→266（−8），方向相反。
+BATCH_LINE = {"一段": "一段线", "二段": "二段线"}
+
+
+def _max_rank_of_batch(con: sqlite3.Connection, target_year: int, batch: str,
+                       idx: dict) -> int | None:
+    """本批次预测位次的物理上限；取不到就返回 None，不瞎猜。
+
+    一段必须夹到当年一段线 rank_at，而不是一分一段表的全局最大位次
+    （2026 两者是 184,816 vs 292,753）。二段沿用表上限，与既有口径一致。
+    """
+    if batch == "一段":
+        row = con.execute(
+            "SELECT rank_at FROM admit_control_line "
+            "WHERE year=? AND line_name='一段线' AND rank_at IS NOT NULL",
+            (target_year,)).fetchone()
+        if row and int(row[0]) > 0:
+            return int(row[0])
+    i = idx.get(target_year)
+    return int(i.max_rank) if i is not None and i.max_rank > 0 else None
+
 
 def _method(n: int, nm: int) -> str:
     return (f"{PROXY_PREFIX}_major{int(MAJOR_WEIGHT * 100)}"
@@ -96,8 +127,10 @@ def proxy_rows(
     """构造代理预测行；不写库。返回顺序可直接 executemany 到 vol_rank_forecast。"""
     lines = load_control_lines(con)
     idx = load_score_rank_indexes(con)
-    li = idx.get(target_year)
-    max_rank = li.max_rank if li is not None and li.max_rank > 0 else None
+    max_rank = _max_rank_of_batch(con, target_year, batch, idx)
+    line_name = BATCH_LINE.get(batch)
+    if line_name is None:
+        raise ValueError(f"未知批次 {batch!r}，无法选择难度漂移基准线")
 
     active: set[str] | None = None
     if active_only:
@@ -133,7 +166,7 @@ def proxy_rows(
     for lk, sid, lvl, name, y, ms, mr, pc, ac in con.execute(sql, (batch, target_year)):
         h = HistPoint(int(y), float(ms), int(mr), int(pc) if pc else None,
                       int(ac) if ac else None)
-        adj = adjust_rank_to_target(h, target_year, lines, idx, line_name="二段线")
+        adj = adjust_rank_to_target(h, target_year, lines, idx, line_name=line_name)
         groups.setdefault((str(sid), str(lvl or "")), []).append((str(lk), int(y), adj))
         major_groups.setdefault(str(name or ""), []).append((str(lk), int(y), adj))
 
@@ -174,6 +207,11 @@ def proxy_rows(
             pred = (1.0 - MAJOR_WEIGHT) * pred + MAJOR_WEIGHT * statistics.median(mvals)
         if pred <= 0:
             continue
+        # 点估计本身也不得越过本批次上限：一段 184,816 / 二段 292,753。
+        # 只夹带宽不夹点估计会出现 pred=186,732 > band_hi=184,816 的自相矛盾行
+        # （实测修前 1 行、库内既有直接预测另有 108 行同类越界，后者属另一口径）。
+        if max_rank:
+            pred = min(pred, float(max_rank))
 
         # 波动仍按同校 peer 的相对偏差取 P99：这是「同校同类」代理的主要不确定性，
         # 把跨校专业偏差再乘进带宽会让保档过宽、稳档失真。
@@ -217,7 +255,8 @@ def apply(
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="二段本段无历史 lineage 的同校同类代理预测")
+    ap = argparse.ArgumentParser(
+        description="本段无历史 lineage 的同校同类代理预测（按批次自动选段线与位次上限）")
     ap.add_argument("--db", default="data/gaokao.db")
     ap.add_argument("--year", type=int, default=2026)
     ap.add_argument("--batch", default="二段", choices=["一段", "二段"])

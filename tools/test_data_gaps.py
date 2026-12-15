@@ -15,6 +15,7 @@
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -80,7 +81,8 @@ def check_summary() -> dict:
     # 政策声明里会**否定式**提到「不用校级总体率反推」，那是承诺不是字段；
     # 因此只检查数据字段部分（items / 计数），不检查 policy 文案。
     blob = repr({"items": s["items"], "employment": s["employment"],
-                 "reputation": s["reputation"], "website": s["website"]})
+                 "reputation": s["reputation"], "website": s["website"],
+                 "major_gap": s["major_gap"]})
     for bad in ("估算", "estimated", "interpolat", "反推", "均值填充", "imputed"):
         ok(bad not in blob, f"缺口数据不含估算类字段：{bad}")
     ok("不插值" in (s.get("policy") or ""), "总览显式声明「不插值」政策")
@@ -112,6 +114,40 @@ def check_summary() -> dict:
     return s
 
 
+COVER_CODES = {"SOURCE_BLOCKED", "NO_GRANULARITY", "NOT_COLLECTED", "PARTIAL"}
+
+
+def check_major_coverage(s: dict) -> None:
+    print("=== 5b. 专业级覆盖缺口 ===")
+    mg = s["major_gap"]
+    c = mg["coverage"]
+    ok(c["covered_schools"] + c["zero_coverage_schools"] == c["schools_2026"],
+       f"有数据院校 + 完全没数据院校 = 2026 招生院校"
+       f"（{c['covered_schools']}+{c['zero_coverage_schools']}={c['schools_2026']}）")
+    ok(c["covered_pairs"] + c["gap_pairs"] == c["pairs_2026"],
+       f"覆盖组合 + 缺口组合 = 全部院校×专业组合"
+       f"（{c['covered_pairs']}+{c['gap_pairs']}={c['pairs_2026']}）")
+    ok(c["programs_2026"] >= c["pairs_2026"] >= c["schools_2026"],
+       "招生单元数 ≥ 去重组合数 ≥ 院校数")
+    ok(sum(r["schools"] for r in mg["by_reason"]) == c["schools_with_missing_pairs"],
+       "按原因聚合的院校数 = 存在缺口的院校数")
+    ok(sum(r["pairs"] for r in mg["by_reason"]) == c["gap_pairs"],
+       "按原因聚合的组合数 = 缺口组合数")
+    ok(not any(i["reason_code"] not in COVER_CODES for i in mg["items"]),
+       "覆盖缺口原因码都在封闭集合内，没有兜底")
+    bad = [i for i in mg["items"]
+           if not i.get("school_id") or not i.get("reason_code")
+           or not i.get("detail") or not i.get("alternative")
+           or i["missing_pairs"] <= 0]
+    ok(not bad, f"每条覆盖缺口都能回溯且缺口数大于 0（异常 {len(bad)} 条）")
+    ok(all(x.get("label") and x.get("detail") and x.get("alternative")
+           for x in s["catalog"]["major_gap"]),
+       "覆盖缺口原因字典每类都有说明和可核验路径")
+    ok("不代表" in c["note"],
+       "覆盖缺口说明明确写了「没数据不代表学校差」")
+    ok(bool(mg["items"]), f"覆盖缺口明细非空（{len(mg['items'])} 行）")
+
+
 def check_school(s: dict) -> None:
     print("=== 6. 单校明细 ===")
     items = s["items"]
@@ -131,15 +167,169 @@ def check_school(s: dict) -> None:
     # 有数据 + 有隔离并存时，两层必须分别报，不能合并成一个「有/无」
     ok(all("live_rows" in x for x in d["employment"]), "每层都报可用行数")
 
+    mc = d.get("major_coverage")
+    ok(bool(mc), "单校明细带专业级覆盖信息")
+    if mc:
+        ok(mc["reason_code"] in COVER_CODES, f"单校覆盖原因码合法（{mc['reason_code']}）")
+        ok(mc["covered_pairs"] + mc["missing_pairs"] == mc["programs_2026"],
+           f"单校覆盖组合 + 缺口组合 = 该校 2026 专业数"
+           f"（{mc['covered_pairs']}+{mc['missing_pairs']}={mc['programs_2026']}）")
+        ok(bool(mc.get("alternative")) and bool(mc.get("detail")),
+           "单校覆盖缺口给出说明与可核验路径")
+
+    # 找一所有部分覆盖的学校，确认「部分有」不会被说成「全没有」
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    try:
+        sid = con.execute(
+            "SELECT m.school_id FROM ref_major_employment m "
+            "JOIN core_program p ON p.school_id=m.school_id AND p.major_id=m.major_id "
+            "WHERE coalesce(m.note,'') NOT LIKE '%[QUARANTINED]%' "
+            "AND coalesce(m.note,'') NOT LIKE '%[SUPERSEDED]%' "
+            "AND p.year=2026 AND p.is_active=1 LIMIT 1").fetchone()
+    finally:
+        con.close()
+    if sid:
+        partial = gaps.by_school(sid[0]).get("major_coverage") or {}
+        ok(partial.get("reason_code") == "PARTIAL" and partial.get("covered_pairs") > 0,
+           f"部分覆盖学校按 PARTIAL 归因（{sid[0]}: "
+           f"{partial.get('reason_code')}/{partial.get('covered_pairs')}）")
+
     print("=== 7. 不存在院校 ===")
     ok(gaps.by_school("NOT_A_SCHOOL").get("error"), "不存在的 school_id 返回 error 而非空表")
+
+
+def check_manual_status() -> None:
+    """人工过闸进度：阻断原因与人工进度正交，且前端字典与后端一致。"""
+    print("=== 7b. 人工过闸进度 ===")
+    raw = json.loads((ROOT / "data" / "employment" / "employment_report_status.json")
+                     .read_text(encoding="utf-8"))
+    blocked = [r for r in raw if r.get("terminal_reason") in
+               ("waf_403", "captcha_gate", "not_public", "dead_link_404")]
+    ok(len(blocked) == 4, f"4 所站点阻断校都有终态记录（实际 {len(blocked)}）")
+    codes = {"pending", "dropped_in", "abandoned"}
+    ok(all(r.get("manual_status") in codes for r in blocked),
+       "每条阻断记录都有合法的人工进度码")
+    ok(all((r.get("manual_next") or "").strip() for r in blocked),
+       "每条阻断记录都写明人工下一步")
+
+    catalog = gaps.quarantine_catalog().get("manual_status") or []
+    ok({x["code"] for x in catalog} == codes, "后端人工进度字典封闭且完整")
+    ok(all(x.get("label") and x.get("detail") for x in catalog),
+       "人工进度字典有家长可读的说明")
+
+    # 缺口接口要把人工进度带出来，不能只报「站点反爬」就停住。
+    s = gaps.summary(limit=1000)
+    with_manual = [it for it in s["major_gap"]["items"]
+                   if (it.get("attempt") or {}).get("manual_status")]
+    ok(len(with_manual) >= 2, f"覆盖缺口条目带出人工进度（{len(with_manual)} 条）")
+    ok(all((it["attempt"].get("manual_next") or "").strip() for it in with_manual),
+       "带人工进度的缺口条目同时带下一步")
+    default_view = gaps.summary()
+    pinned = [it for it in default_view["major_gap"]["items"]
+              if (it.get("attempt") or {}).get("manual_status")]
+    ok(len(pinned) >= 2, "默认 200 行视图固定列出人工过闸学校，不被缺口数淹没")
+    ok(default_view["major_gap"]["pinned_manual"] == len(with_manual),
+       "固定展示条数与全量人工过闸条数一致")
+
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    try:
+        row = con.execute(
+            "SELECT school_id FROM core_school WHERE name='安徽财经大学'").fetchone()
+    finally:
+        con.close()
+    if row:
+        att = gaps.by_school(row[0]).get("attempt") or {}
+        # 2026-12-15：安徽财经 2023 原件已从 NCSS 官方专题页取回，
+        # manual_status 由 pending 变 dropped_in（terminal_reason 仍是 waf_403）。
+        # 这里守的是「单校接口带出人工进度」，不是钉死某一个进度值。
+        ok(att.get("manual_status") in ("pending", "dropped_in")
+           and bool(att.get("manual_next")),
+           "单校缺口接口能取到人工进度")
+
+
+def check_line_units() -> None:
+    """压线单元是另一种「不知道」：必须进缺口页，但不能混入就业原因码。"""
+    print("=== 8b. 压线单元缺口层 ===")
+    s = gaps.summary(limit=5)
+    line = s.get("line_units") or {}
+    ok(line.get("total", {}).get("units") == 1681,
+       "缺口总览含 2026 一段 1,140 + 二段 541 压线单元")
+    ok("不估算" in (line.get("policy") or ""), "压线层明写不估算")
+    ok(line.get("ranking") == "not_included" and line.get("confidence") == "not_provided",
+       "压线层不排序、不给把握度")
+    html = (ROOT / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+    ok("d.line_units?.batches" in html, "单校缺口查询展示压线层")
+    ok("id=\"gaps-line-stats\"" in html, "缺口页有压线统计卡")
+
+
+def check_frontend_entry() -> None:
+    """院校详情 → 单校缺口的入口：既不丢入口，也不能借数值。"""
+    print("=== 8. 院校详情缺口入口 ===")
+    html = (ROOT / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+    ok("function gotoGapSchool" in html, "存在院校详情跳缺口页的统一入口")
+    ok("data-gap-name" in html and "this.dataset.gapName" in html,
+       "校名经 dataset 传递，不拼进 onclick 字符串")
+    ok(html.count("gotoGapSchool(this.dataset.gapName)") >= 2,
+       "招生单元详情与就业画像两处都接入了缺口入口")
+    ok("'/api/gaps/school/'" in html, "就业画像复用单校缺口接口现算原因")
+    ok("可参考同校其他专业的整体情况" not in html,
+       "不再暗示可用同校其它专业数值顶替")
+    ok("校方报告未单独公布本专业数据；这里不填其它专业或全校的数值" in html,
+       "未公布本专业数据时明写不借用")
+    ok("这里不填替代数值" in html, "无数据时明写不填替代数值")
+    ok("const GAP_MANUAL_CN" in html and "manual_next" in html,
+       "前端展示人工进度与下一步，而非只写阻断")
+    fe = html.split("const GAP_MANUAL_CN", 1)[1].split("};", 1)[0]
+    ok(all(f"{c}:" in fe for c in ("pending", "dropped_in", "abandoned")),
+       "前端人工进度字典与后端三种码一致")
+
+
+def check_grad_year_availability() -> None:
+    """届次可用性：部分届次已入库、部分届次取不到，不能混成一句话。"""
+    print("=== 8c. 就业数据届次可用性 ===")
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    try:
+        row = con.execute(
+            "SELECT school_id FROM core_school WHERE name='滁州学院'").fetchone()
+    finally:
+        con.close()
+    if not row:
+        ok(False, "滁州学院应在库内")
+        return
+    d = gaps.by_school(row[0])
+    gy = d.get("grad_years") or []
+    ok(bool(gy), "单校接口给出就业数据届次可用性")
+    years = {g["grad_year"]: g for g in gy}
+    ok(2024 in years and years[2024]["available"],
+       "滁州学院 2024 届校方原件已入库，届次层要标为可用")
+    ok(2025 in years and years[2025]["blocked"]
+       and years[2025]["terminal_reason"] == "not_public",
+       "滁州学院 2025 届官网明示暂不公开，届次层要标为阻断")
+    ok(any(g["available"] for g in gy) and any(g["blocked"] for g in gy),
+       "同校存在「有原件的届次」与「被阻断的届次」并存")
+    # 归因：校级有值 + 某届阻断 → 说「原件只有校级总体」，不能说「原件取不到」
+    mc = d.get("major_coverage") or {}
+    ok(mc.get("reason_code") == "NO_GRANULARITY",
+       f"滁州学院按「原件只有校级总体」归因（实际 {mc.get('reason_code')}）")
+    html = (ROOT / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+    ok("d.grad_years" in html, "前端单校查询展示届次可用性")
+    ok("部分届次有校方原件、部分届次取不到" in html,
+       "前端明写部分届次缺失不代表没有就业数据")
+    pr = (ROOT / "webapp" / "parent_report.py").read_text(encoding="utf-8")
+    ok("_school_employment_years_block" in pr, "家长报告含就业数据届次块")
+    ok("school_employment_years" in html, "前端渲染家长报告的届次块")
 
 
 def main() -> int:
     before = _fp()
     s = check_summary()
+    check_major_coverage(s)
     check_school(s)
-    print("=== 8. 只读性 ===")
+    check_manual_status()
+    check_line_units()
+    check_grad_year_availability()
+    check_frontend_entry()
+    print("=== 9. 只读性 ===")
     after = _fp()
     ok(before == after, f"接口调用后 DB 未被写入（{before} -> {after}）")
 
