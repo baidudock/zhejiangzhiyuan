@@ -413,10 +413,25 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
         return None
 
     if code == "graduation_rate":
+        # ★ 分校区候选不得套用主校报告（合肥工业大学(宣城校区) 2023 实测：
+        #   来源标题是《合肥工业大学2023年毕业生就业质量报告》，数据是主校的）。
+        _m = re.search(r"[（(]([^）)]*(?:校区|分校))[）)]", school)
+        if _m:
+            _campus = _m.group(1)
+            _title = cand.get("source_title") or ""
+            _core = _campus.replace("校区", "").replace("分校", "")
+            if _campus not in _title and _core not in _title:
+                return f"分校区候选指向主校报告（{_campus}）"
         # 帮扶/重点群体是分项，即使句子里出现「全校平均值」也不算总体。
         if any(k in sent for k in ("重点群体", "建档立卡", "残疾人", "帮扶",
-                                   "低保", "零就业", "困难毕业生")):
-            return "帮扶/重点群体分项，非全校总体"
+                                   "低保", "零就业", "困难毕业生",
+                                   "参培", "参训", "培训学生")):
+            return "帮扶/重点群体/参培学生分项，非全校总体"
+        # 性别分项：浙江药科职业大学 2023「男生的…98.05% 略高于女生的…98.00%」
+        # 曾被当成总体落实率（98.0）抽出来，与真实总体 98.02 并存。
+        if any(k in subject for k in ("男生", "女生", "男性", "女性")) or \
+                re.search(r"(?:男生|女生|男性|女性)[^。；]{0,30}(?:落实率|去向率)", sent):
+            return "性别分项，非全校总体"
         # ★ 2026-12-15：用人单位「总体满意度 100.00%」被抽成落实率
         #   （中原工学院 / 广州大学 2023）。标签必须真的是落实率。
         if not re.search(r"落实率|去向率", subject + flat[max(0, pos - 20):pos]):
@@ -454,16 +469,25 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
 
     if code in ("further_study_rate", "overseas_study_rate"):
         tail = flat[pos:pos + 180]
+        # 珠海科技学院 2023「出国（境）留学深造专业一致性 87.57%」被抽成
+        # 出国率——这是专业对口一致性指标，不是升学率。
+        if "一致性" in subject or "一致性" in sent:
+            return "升学专业一致性，不是升学率"
         # 「升学（含出国出境）」「总体升学比例」是境内+境外合计，
         # 不能写成单项出国率（淮北师大 17.19 踩坑）。
         # ★ 2026-12-15 滁州学院 2024 反向踩坑：`升学率12.39%，其中国内升学588人，
         #   出国、出境20人` —— 这个升学率其实是「国内+出国」合计，
         #   `further_study_rate` 字典定义只收境内升学，必须拒收。
         #   说明句可能落在下一句（句号之后），所以连 tail 一起看。
-        if code == "further_study_rate" and re.search(
-                r"(?:含出国出境|含境外|含出国|其中国内升学[^。；]{0,60}(?:出国|境外))",
-                sent + tail):
-            return "升学合计口径（含出国出境），非境内升学率"
+        # ★ 广西大学 2024「总体升学 20.28%，其中境内升学 19.22%；境外留学 1.06%」
+        #   是同一坑的另一版措辞（境内/境外而非国内/出国）。
+        if code == "further_study_rate" and not re.search(r"境内|国内", subject):
+            if re.search(
+                    r"(?:含出国出境|含境外|含出国|其中国内升学[^。]{0,80}(?:出国|境外)"
+                    r"|其中境内升学[^。]{0,80}(?:出国|境外|留学)"
+                    r"|总体升学[^。]{0,80}(?:境外|出国|留学))",
+                    sent + tail):
+                return "升学合计口径（含出国出境），非境内升学率"
         if code == "overseas_study_rate" and (
                 "含出国出境" in sent or "含境外" in sent or
                 ("升学比例" in sent and "出国" not in sent)):
@@ -495,8 +519,26 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
         return None
 
     if code == "avg_monthly_salary":
+        pre = flat[max(0, pos - 36):pos]
+        # 「比其求职时期待的月收入（6712.62 元）低」——期待值不是实际月收入。
+        # 只按数值前文判，不能按整句判（同一句里 5303.58 才是实际值）。
+        if re.search(r"(?:期待|期望|意向)[^。；，]{0,12}$", pre):
+            return "期望/期待薪酬，不是实际月收入"
+        ctx = subject + sent
+        # 分单位/分专业/分行业/性别等分组薪酬：徐州工程学院 2023 同一报告抽出
+        # 学校总体 5303.58 + 期待 6712.62 + 专业最高 6357.14 + 专业最低 3813.51
+        # + 外资企业 5799.40；浙江药科 2023 抽出三资 5910.34 / 民营 4929.24；
+        # 安徽警官 2023 抽出「非公安与司法大类专业」4960.98。都不是全校总体。
+        if re.search(
+                r"三资|民营|个体|外资|港澳台|国家机关|事业单位|国有企业|"
+                r"不同单位|主要就业单位|各专业|专业|学院|行业|地区|性别|"
+                r"学历|层次|最高|最低|较高|较低|样本|岗位|职业", ctx):
+            return "分项/分组薪酬，非全校总体"
         if not re.search(r"20\d{2}届|月均收入|平均月收入|平均薪酬", subject + sent[:30]):
             return "无届次/校级主体"
+        if not re.search(r"学校|全校|本校|我校|总体|毕业生月均|毕业生月收入|"
+                         r"毕业生平均月", subject + sent[:50]):
+            return "无校级总体标记"
         return None
 
     return "未纳入严格闸门的指标"

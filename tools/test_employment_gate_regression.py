@@ -55,7 +55,8 @@ def ok(cond: bool, name: str) -> None:
 
 
 def strict_only(flat: str, value: float, label: str, code: str,
-                school: str = "测试校", unit: str = "%") -> tuple[str, str | None]:
+                school: str = "测试校", unit: str = "%",
+                source_title: str = "") -> tuple[str, str | None]:
     """只跑第二道闸门：绕过 caliber_gate，专门钉住 strict_gate 的判据。
 
     此前 13 条用例里 strict_gate 只被顺带覆盖 3 条，放宽时可能静默漏值
@@ -63,7 +64,7 @@ def strict_only(flat: str, value: float, label: str, code: str,
     """
     c = {"school": school, "grad_year": 2025, "metric_code": code,
          "value": value, "unit": unit, "level_scope": "全体",
-         "label": label, "snippet": flat}
+         "label": label, "snippet": flat, "source_title": source_title}
     pos = G._locate(c, flat)
     if pos < 0:
         return "NO_LOC", "无法定位"
@@ -227,6 +228,35 @@ strict_cases = [
     ("明确不含出国出境的升学率放行", "further_study_rate",
      "说明：升学人数统计不包括类别为“出国、出境”的。2023届毕业生升学人数共727人，升学率为11.06%。",
      11.06, "升学率", "长沙医学院", "PASS", None),
+    # ── 2026-12-16 xxgk 批量回源后新增：分组/口径误收 ──
+    ("女生落实率不得当总体", "graduation_rate",
+     "2023届毕业生中，男生的毕业去向落实率（98.05%）略高于女生的毕业去向落实率（98.00%）。",
+     98.00, "毕业去向落实率", "浙江药科职业大学", "REJECT", "性别分项"),
+    ("参培学生落实率不得当总体", "graduation_rate",
+     "学校对参培学生提供岗位信息，参培学生毕业去向落实率高达96.00%以上。",
+     96.00, "毕业去向落实率", "桂林旅游学院", "REJECT", "参培"),
+    ("留学专业一致性不得当出国率", "overseas_study_rate",
+     "毕业生境内升学深造专业一致性为85.98%，出国（境）留学深造专业一致性为87.57%。",
+     87.57, "出国（境）", "珠海科技学院", "REJECT", "一致性"),
+    ("总体升学（含境外）不得当境内升学率", "further_study_rate",
+     "2024届毕业生总体升学人数2086人，升学率为20.28%。其中境内升学1977人，境内升学率为19.22%；境外留学109人，境外留学率为1.06%。",
+     20.28, "升学率", "广西大学", "REJECT", "升学合计口径"),
+    ("期望月收入不得当实际月收入", "avg_monthly_salary",
+     "学校2023届毕业生月均收入为5303.58元，比其求职时期待的月收入（6712.62元）低1409.04元。",
+     6712.62, "月收入", "徐州工程学院", "REJECT", "期望"),
+    ("同一句里的学校总体实际月收入放行", "avg_monthly_salary",
+     "学校2023届毕业生月均收入为5303.58元，比其求职时期待的月收入（6712.62元）低1409.04元。",
+     5303.58, "月均收入", "徐州工程学院", "PASS", None),
+    ("分专业月收入不得当总体", "avg_monthly_salary",
+     "各专业月均收入：月收入较高的专业是应用统计学（6357.14元），月收入较低的专业是学前教育（3813.51元）。",
+     6357.14, "月均收入", "徐州工程学院", "REJECT", "分项/分组薪酬"),
+    ("三资企业薪酬不得当总体", "avg_monthly_salary",
+     "主要就业单位的薪酬水平：在“三资企业”就业的毕业生薪酬水平较高，月均收入为5910.34元。",
+     5910.34, "月均收入", "浙江药科职业大学", "REJECT", "分项/分组薪酬"),
+    ("学校总体月收入放行", "avg_monthly_salary",
+     "学校近三届毕业生的薪酬水平整体呈先上升后下降的趋势，其中2023届毕业生的月均收入水平为3372.00元。",
+     3372.00, "月均收入",
+     "安徽卫生健康职业学院", "PASS", None),
 ]
 for name, code, text, value, label, school, want, kw in strict_cases:
     verdict, why = strict_only(text, value, label, code, school=school)
@@ -235,6 +265,19 @@ for name, code, text, value, label, school, want, kw in strict_cases:
     else:
         ok(verdict == "REJECT" and kw in (why or ""),
            f"⑥strict拒收：{name}，原因须含「{kw}」（得到 {verdict}/{why}）")
+
+# 分校区不得套用主校报告（合肥工业大学(宣城校区) 2023 实测）
+verdict, why = strict_only(
+    "学校2023届毕业生毕业去向落实率为96.83%。", 96.83, "毕业去向落实率",
+    "graduation_rate", school="合肥工业大学(宣城校区)",
+    source_title="合肥工业大学2023年毕业生就业质量报告")
+ok(verdict == "REJECT" and "分校区" in (why or ""),
+   f"⑥strict拒收：分校区套用主校报告（得到 {verdict}/{why}）")
+verdict, why = strict_only(
+    "宣城校区2023届毕业生年终毕业去向落实率为96.83%。", 96.83, "毕业去向落实率",
+    "graduation_rate", school="合肥工业大学(宣城校区)",
+    source_title="合肥工业大学(宣城校区)2023年毕业生就业质量报告")
+ok(verdict == "PASS", f"⑥strict放行：分校区自己的报告（得到 {verdict}/{why}）")
 
 print(f"PASS {PASS} FAIL {FAIL}")
 raise SystemExit(1 if FAIL else 0)
