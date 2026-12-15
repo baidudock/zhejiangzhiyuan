@@ -116,6 +116,11 @@ _QUOTED = re.compile(r"[“\"「『]([^”\"」』]{2,24})[”\"」』]")
 def _clean_major(tok: str) -> str:
     tok = tok.strip("的了等及与和（）()[]【】 ：:，,。；;" + _QUOTE_STRIP)
     tok = re.sub(r"^(?:我校|学校)", "", tok)
+    # 「（1）智慧健康养老服务与管理专业」的**全角序号**要在 strip 之后单独剥：
+    # strip() 遇到「1」就停，残留的「1）」会让整格专业名查不到。
+    tok = re.sub(r"^(?:[（(]\s*\d+\s*[）)]\s*)+", "", tok)
+    # strip() 先剥掉左括号就停在「1」上，所以还要处理残留的「1）」
+    tok = re.sub(r"^\d+\s*[）)]\s*", "", tok)
     tok = re.sub(r"^[\d\.、,，：:]+", "", tok)
     tok = re.sub(r"专业$", "", tok)
     return tok[:20]
@@ -210,8 +215,20 @@ def _before_majors(text: str, anchor: int, names: set[str],
     并用真实专业名校验，**一个都认不出就返回空**（宁可漏报，绝不误杀）。
     """
     out: list[str] = []
-    left = text[max(0, anchor - window):anchor]
-    for m in re.finditer(r"([^，。；：]{2,30}?)专业", left):
+    start = max(0, anchor - window)
+    # ★ 不能从固定窗口中间直接开切：实测「增材制造技术」被截成「材制造技术」、
+    #   「城市轨道交通运营管理」被截成「市轨道交通运营管理」，截出来的
+    #   残缺名靠 `any(tok in n)` 的子串兜底仍会被判有效 → 落成一条永远匹配不到
+    #   真专业的死规则（G-23t 抽检 10 条里 4 条中招）。
+    #   窗口起点先向前对齐到最近句读边界，宁可少看一句，不从专名中间下刀。
+    boundary = max(text.rfind(ch, start, anchor) for ch in "。；;")
+    if boundary > start:
+        start = boundary + 1
+    left = text[start:anchor]
+    # 捕获上限原来是 30 字：一段 15 个专业用「、」连写时整段 100+ 字，
+    # 正则只能咬住最后 30 字 → 第一个专业必被截头（「生物制药技术」→「物制药技术」）。
+    # 放宽到 240 字，逐项交给 SPLIT + _valid_major 校验。
+    for m in re.finditer(r"([^，。；：]{2,240}?)专业", left):
         raw = m.group(1).rsplit("报考", 1)[-1]
         raw = re.sub(r"^[\d\.、,，]+", "", raw)
         for part in SPLIT.split(raw):
@@ -219,6 +236,46 @@ def _before_majors(text: str, anchor: int, names: set[str],
             if _valid_major(tok, names, classes) and tok not in out:
                 out.append(tok)
     return out
+
+
+# ★ G-23t（2026-12-13）：正向**要求式**色觉限制。
+#   章程里最常见的写法不是「色盲不予录取」，而是「X专业报考条件：无色盲色弱」
+#   「护理和学前教育专业要求体检无色盲、色弱」「报读A、B专业的考生…无色盲色弱」。
+#   旧抽取器的 `keys = condition_keys(text) if has_neg else []` 要求**必须有否定词**，
+#   这类正向要求一条都进不来 —— 实测 207 条此类条款涉及 185 校，
+#   其中 174 校完全没有结构化规则（色盲考生在这些校的专业上被静默放行）。
+#
+#   为什么只认「有明确专业名」的：裸的「五官端正，无斜视，无色盲色弱」是全校
+#   一般体检要求，把它做成全校硬限会把所有专业都降级（误杀），不符合「宁可漏，
+#   绝不误杀」。`_before_majors()` 一个专业名都认不出就返回空，这里直接放弃。
+_POS_COLOR = re.compile(
+    r"无色盲|无色弱|无色觉|不得有(?:色盲|色弱|色觉)|不能准确识别.{0,30}颜色"
+)
+
+
+def positive_color_rules(text: str, names: set[str],
+                         classes: set[str]) -> list[dict]:
+    """正向要求式色觉限制：专业名在条件**前面**，没有否定词。
+
+    只在 `has_neg == False` 时调用 —— 有否定词的走 G-23c 老路径，避免重复落库。
+    """
+    m = _POS_COLOR.search(text)
+    if not m or NEG.search(text):
+        return []
+    # 正向要求式的枚举清单可能很长（实测 13 个专业/120+ 字），60 字窗口
+    # 会把清单头部截掉；这里放宽到 240 字，起点仍由 _before_majors 对齐句读。
+    majors = _before_majors(text, m.start(), names, classes, window=240)
+    if not majors:
+        return []
+    if re.search(r"不能准确识别.{0,30}颜色", text):
+        keys = ["color_recognition"]
+    else:
+        keys = []
+        if "色盲" in text:
+            keys.append("color_blind")
+        if "色弱" in text:
+            keys.append("color_weak")
+    return [{"key": k, "severity": "major", "majors": majors} for k in keys]
 
 
 def _hepa_majors(text: str, names: set[str], classes: set[str]) -> list[str]:
@@ -347,6 +404,16 @@ def build_rows(con: sqlite3.Connection) -> tuple[list[tuple], dict]:
                     rows.append((f"S-{school_id}-{key}-{clause_id}", school_id, int(year),
                                  key, "major", "|".join(majors), None, None,
                                  int(clause_id), str(value), "charter"))
+
+        # G-23t：正向要求式色觉限制（无色盲色弱，专业名在条件前）。
+        #   ★ 必须在下面的 `continue` **之前**：这类条款没有否定词，
+        #     走到那里会被整条跳过。
+        if not has_neg:
+            for r in positive_color_rules(text, names, classes):
+                stat[f"G23t-{r['key']}"] = stat.get(f"G23t-{r['key']}", 0) + 1
+                rows.append((f"S-{school_id}-{r['key']}-{clause_id}", school_id, int(year),
+                             r["key"], r["severity"], "|".join(r["majors"]),
+                             None, None, int(clause_id), str(value), "charter"))
 
         # G-23r：非色觉专项（身高/视力/乙肝表面抗原）
         if not (has_neg or REQUIRE.search(text)):

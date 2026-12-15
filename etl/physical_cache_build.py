@@ -47,6 +47,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="体检判定缓存重建与清理")
     ap.add_argument("--apply", action="store_true", help="真正写入（默认只报告）")
     ap.add_argument("--dry-run", action="store_true", help="只报告（与默认行为相同）")
+    ap.add_argument(
+        "--force", action="store_true",
+        help="★ 规则/判定器变了之后必须加：先删掉该指纹分区旧缓存再重建。"
+             "默认看到分区 >1000 行就跳过 —— 那条判据原本是防止重复跑，"
+             "但它会让 school_physical_rule 的改动**永远不生效**（缓存还是旧结论）。")
     args = ap.parse_args()
 
     con = sqlite3.connect(DB)
@@ -105,8 +110,13 @@ def main() -> int:
     for pid, cond in sorted(need.items()):
         rows = con.execute(
             "SELECT COUNT(*) FROM cached_physical_gate WHERE profile_id=?", (pid,)).fetchone()[0]
-        if rows > 1000:
-            print(f"[跳过] {pid} 已有 {rows:,} 行")
+        if args.force and args.apply and rows:
+            con.execute("DELETE FROM cached_physical_gate WHERE profile_id=?", (pid,))
+            con.commit()
+            print(f"[强制重建] {pid}: 已删除旧缓存 {rows:,} 行")
+        elif rows > 1000:
+            print(f"[跳过] {pid} 已有 {rows:,} 行"
+                  f"（若规则刚变更，请加 --force 重建）")
             continue
         conds = [(k, v) for k, v in sorted(cond.items())]
         res = judge(con, pid, conds)
