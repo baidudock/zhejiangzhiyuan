@@ -151,20 +151,27 @@ def gitee_update_release(owner: str, repo: str, token: str, release_id, *, name:
 
 
 def gitee_asset_names(owner: str, repo: str, token: str, release_id) -> set:
-    data = gitee_call("GET", f"/repos/{owner}/{repo}/releases/{release_id}/assets", token,
-                       params={"per_page": 100})
+    """取发行版下已存在的附件名集合。
+
+    注意：Gitee 没有 /releases/{id}/assets 这个路径（返回 404），
+    附件列表随发行版详情或发行版列表一起返回。
+    """
     names = set()
-    if isinstance(data, list):
-        for item in data:
+
+    def collect(container) -> None:
+        for item in (container or {}).get("assets", []) or []:
             if item.get("name"):
                 names.add(item["name"])
+
+    detail = gitee_call("GET", f"/repos/{owner}/{repo}/releases/{release_id}", token)
+    collect(detail if isinstance(detail, dict) else {})
     if names:
         return names
-    # 退路：发行版详情里也会带 assets
-    detail = gitee_call("GET", f"/repos/{owner}/{repo}/releases/{release_id}", token)
-    for item in (detail or {}).get("assets", []) or []:
-        if item.get("name"):
-            names.add(item["name"])
+    # 退路：从发行版列表里找对应 id
+    for rel in gitee_release_list(owner, repo, token):
+        if str(rel.get("id")) == str(release_id):
+            collect(rel)
+            break
     return names
 
 
