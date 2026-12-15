@@ -9,6 +9,8 @@ data/*
 data/registry/*
 !data/registry/DATA_LAYOUT.md
 !data/registry/authority_sources.csv
+!data/registry/zjzs_source_ledger.json
+!data/registry/zjzs_source_ledger.csv
 
 # 小型规则 / 种子 JSON：代码运行需要，纳入版本管理（逐个白名单，勿用通配）
 !data/admit_detail_stats.json
