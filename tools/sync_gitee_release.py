@@ -60,6 +60,30 @@ def log(msg: str = "") -> None:
     print(msg, flush=True)
 
 
+def urlopen_retry(req, timeout: int = TIMEOUT, attempts: int = 3):
+    """带重试的 urlopen。
+
+    跨境链路上 api.github.com 偶尔会直接断开连接（RemoteDisconnected）或者超时，
+    这类瞬时故障不该让整个同步任务崩掉——重试几次即可。
+    """
+    last = None
+    for attempt in range(1, attempts + 1):
+        try:
+            return urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError as exc:
+            # 4xx/5xx 里只有 5xx 和 429 值得重试
+            if exc.code < 500 and exc.code != 429:
+                raise
+            last = exc
+        except Exception as exc:  # noqa: BLE001
+            last = exc
+        if attempt < attempts:
+            wait = 3 * attempt
+            log(f"      请求失败（第 {attempt}/{attempts} 次，{wait}s 后重试）：{last}")
+            time.sleep(wait)
+    raise last if last else RuntimeError("请求失败")
+
+
 class ApiError(RuntimeError):
     def __init__(self, status: int, body: str, url: str = ""):
         super().__init__(f"HTTP {status} {url}\n{body[:500]}")
@@ -303,7 +327,7 @@ def github_releases(repo: str, token: str) -> list:
     result = []
     while url:
         req = urllib.request.Request(url, headers=headers, method="GET")
-        with urllib.request.urlopen(req, timeout=TIMEOUT) as resp:
+        with urlopen_retry(req, timeout=TIMEOUT) as resp:
             raw = resp.read()
             link = resp.headers.get("Link", "")
         data = json.loads(raw.decode("utf-8", "replace"))
@@ -322,6 +346,9 @@ def github_download_asset(repo: str, asset: dict, dest: str, token: str) -> str:
 
     优先走 releases/assets/{id} API：它落在 api.github.com 上，最稳；
     某些 runner 上 releases/download 的跳转域名解析会失败，所以保留 browser_download_url 作兜底。
+
+    没有 token 时（公开仓库），API 端点会返回 200 + JSON 元数据而不是二进制，
+    所以每次下载后都核对字节数，对不上就当这次失败，换下一个地址重试。
     """
     headers = {"Accept": "application/octet-stream", "User-Agent": "gitee-release-sync"}
     if token:
@@ -332,12 +359,17 @@ def github_download_asset(repo: str, asset: dict, dest: str, token: str) -> str:
         attempts.append(f"{GITHUB_API}/repos/{repo}/releases/assets/{asset_id}")
     if asset.get("browser_download_url"):
         attempts.append(asset["browser_download_url"])
+    expected = asset.get("size")
     last = None
     for url in attempts:
         try:
             req = urllib.request.Request(url, headers=headers, method="GET")
-            with urllib.request.urlopen(req, timeout=TIMEOUT) as resp, open(dest, "wb") as out:
+            with urlopen_retry(req, timeout=TIMEOUT) as resp, open(dest, "wb") as out:
                 shutil.copyfileobj(resp, out)
+            if expected:
+                actual = os.path.getsize(dest)
+                if actual != int(expected):
+                    raise IOError(f"下载内容大小不符：期望 {expected} 实际 {actual}")
             return url
         except Exception as exc:  # noqa: BLE001
             last = exc
@@ -498,7 +530,11 @@ def main() -> int:
         log(f"! Gitee 令牌无效或权限不足：{exc}")
         return 1
 
-    releases = github_releases(gh_repo, gh_token) if gh_repo else []
+    try:
+        releases = github_releases(gh_repo, gh_token) if gh_repo else []
+    except Exception as exc:  # noqa: BLE001
+        log(f"! 取 GitHub 发行版列表失败：{exc}")
+        return 1
     wanted = set(args.tags)
     if wanted:
         releases = [r for r in releases if r.get("tag_name") in wanted]
