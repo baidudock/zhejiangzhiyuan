@@ -1,11 +1,11 @@
 # 浙江高考志愿智能决策平台
 
-> 以「位次」为唯一可比货币，把浙江省普通类 **80 个平行志愿** 从「凭感觉排」变成「可解释、可复核、可回测」的方案生成系统。
+> 浙江高考志愿填报与院校专业数据平台：以位次为唯一可比口径生成 **80 个平行志愿** 的冲稳保方案，也供你查询院校、专业目录与已采集院校的就业质量。每条结论可解释、可复核、可回测。
 
 [![Python](https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-1.x-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![SQLite](https://img.shields.io/badge/SQLite-single--file-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
-[![Docs](https://img.shields.io/badge/设计文档-36%20篇-blue)](#文档索引)
+[![Docs](https://img.shields.io/badge/设计文档-41%20篇-blue)](#文档索引)
 [![Free](https://img.shields.io/badge/收费-核心功能永久免费-brightgreen)](#关于收费)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
 
@@ -84,7 +84,7 @@
 ## 目录结构
 
 ```
-etl/                    数据地基与决策引擎（75 个模块）
+etl/                    数据地基与决策引擎（91 个模块）
 ├── build.py              多源原始数据 → data/gaokao.db
 ├── schema_guard.py       DDL 变更守卫（快照 + 单事务）
 ├── volunteer_engine.py   位次归一 / 位次预测 / 冲稳保分档
@@ -101,14 +101,14 @@ webapp/                 FastAPI 服务 + 单页前端
 ├── analysis.py           数据分析
 └── static/index.html
 
-tools/                  巡检、验收与修复（84 个脚本）
+tools/                  巡检、验收与修复（121 个脚本）
 ├── healthcheck.py        数据「物理不可能」断言，--strict 进 CI
 ├── pool_acceptance.py    候选池分档验收（--all-years --both）
 ├── volunteer_backtest.py 历史回测
 ├── test_parent_perspective.py  家长视角表述诚实性回归
 └── README.md             各脚本用途与幂等性说明
 
-docs/架构设计/          36 篇架构决策 / 落地报告 / 踩坑清单（另有 1 份 HTML 总览）
+docs/架构设计/          41 篇架构决策 / 落地报告 / 踩坑清单（另有 1 份 HTML 总览）
 data/                   本地数据（不入库，见下节）
 ```
 
@@ -140,7 +140,7 @@ uvicorn webapp.main:app --port 8848
 
 **不随仓库分发**：`data/` 全量约 2.2 GB（原始 PDF / 扫描件 / 快照）加 300 MB SQLite。原因有两个——体积远超平台限制，且原始招生简章、就业质量报告的版权归各发布机构。
 
-**入库的只有三类**（共 11 个文件，全部是结构、台账与规则，不含原始件）：
+**入库的只有三类**（共 13 个文件，全部是结构、台账与规则，不含原始件）：
 
 | 文件 | 作用 |
 |---|---|
@@ -168,13 +168,13 @@ python tools/volunteer_backtest.py                    # 历史年份回测
 python tools/test_parent_perspective.py               # 表述诚实性（与数据正确性分工不同）
 ```
 
-`tools/healthcheck.py` 目前有 166 项断言，覆盖录取、章程、体检、计划、军警准入、就业薪资等各面；`tools/README.md` 记录了主要脚本的用途与幂等性。
+`tools/healthcheck.py` 目前有 181 项断言，覆盖录取、章程、体检、计划、军警准入、就业薪资等各面；`tools/README.md` 记录了主要脚本的用途与幂等性。
 
 ---
 
 ## 文档索引
 
-设计文档在 `docs/架构设计/`，共 36 篇。建议按这个顺序读：
+设计文档在 `docs/架构设计/`，共 41 篇。建议按这个顺序读：
 
 | 文档 | 内容 |
 |---|---|
@@ -226,7 +226,7 @@ python tools/test_parent_perspective.py               # 表述诚实性（与数
 
 **数据从哪来。** 本项目的全部数据收集自公开的互联网信息，绝大部分来自权威渠道：浙江省教育考试院（`zjzs.net`）、教育部及省级教育主管部门、各高校官网（`edu.cn`）。每条数据源的等级与核验方式都记录在 `data/registry/authority_sources.csv` 里，可逐条复核。
 
-**难免有错。** 从公开页面到结构化字段，中间要过采集、OCR、人工转录、口径归一好几道工序。页面改版、扫描件模糊、表头错位、跨年口径变化，任何一处都可能留下疏漏、滞后或偏差。我尽力核验，也写了 166 项断言守着，但**不敢保证没有错**——数据规模摆在这里，疏漏在所难免。
+**难免有错。** 从公开页面到结构化字段，中间要过采集、OCR、人工转录、口径归一好几道工序。页面改版、扫描件模糊、表头错位、跨年口径变化，任何一处都可能留下疏漏、滞后或偏差。我尽力核验，也写了 181 项断言守着，但**不敢保证没有错**——数据规模摆在这里，疏漏在所难免。
 
 **请以官方文件为准。** 招生计划、招生章程、选科要求、体检标准、学费，这几项**务必以浙江省教育考试院和各高校当年正式发布的文件为准**。本系统只帮你理解规则、缩小范围，不能替代官方文件，也不能替代你和孩子、和老师的判断。
 
