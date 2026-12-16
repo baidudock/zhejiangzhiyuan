@@ -69,8 +69,10 @@ jobs:
             if git push --force --prune gitee 'refs/remotes/origin/*:refs/heads/*'; then
               break
             fi
-            echo "::warning::分支推送第 \ 次失败，10 秒后重试"
+            echo "::warning::分支推送第 $i 次失败，重新 fetch 后重试"
             sleep 10
+            # 必须重新 fetch：本地视图过期时 Gitee 会以 "incorrect old value provided" 拒绝
+            git fetch --force --prune --tags origin '+refs/heads/*:refs/remotes/origin/*' || true
           done
 
           # 强制对齐标签，并清理 Gitee 上多余的标签
@@ -78,7 +80,7 @@ jobs:
             if git push --force --prune gitee --tags; then
               break
             fi
-            echo "::warning::标签推送第 \ 次失败，10 秒后重试"
+            echo "::warning::标签推送第 $i 次失败，10 秒后重试"
             sleep 10
           done
 
