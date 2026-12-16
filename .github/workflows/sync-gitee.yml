@@ -20,9 +20,11 @@ jobs:
   sync:
     name: 强制同步到 Gitee
     runs-on: ubuntu-latest
+    # 跨境链路到 Gitee 偶尔会挂住，作业不能无限等
+    timeout-minutes: 20
     env:
       GIT_TERMINAL_PROMPT: '0'
-      GIT_SSH_COMMAND: ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes
+      GIT_SSH_COMMAND: ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4
     steps:
       - name: 检出全部分支与标签
         uses: actions/checkout@v4
@@ -62,10 +64,23 @@ jobs:
           # 强制对齐所有分支；--prune 删除 Gitee 上游已不存在的分支
           # 注意：refs/remotes/origin/HEAD 只有 clone 才会生成，actions/checkout 不会生成，
           # 因此通配符不会误建名为 HEAD 的分支
-          git push --force --prune gitee 'refs/remotes/origin/*:refs/heads/*'
+          # 跨境链路抖动很常见，失败重试 3 次
+          for i in 1 2 3; do
+            if git push --force --prune gitee 'refs/remotes/origin/*:refs/heads/*'; then
+              break
+            fi
+            echo "::warning::分支推送第 \ 次失败，10 秒后重试"
+            sleep 10
+          done
 
           # 强制对齐标签，并清理 Gitee 上多余的标签
-          git push --force --prune gitee --tags
+          for i in 1 2 3; do
+            if git push --force --prune gitee --tags; then
+              break
+            fi
+            echo "::warning::标签推送第 \ 次失败，10 秒后重试"
+            sleep 10
+          done
 
           echo '--- 同步后 Gitee 端状态 ---'
           git ls-remote --heads --tags gitee
