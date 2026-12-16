@@ -1916,6 +1916,7 @@ def _gate_regression(root: Path) -> int:
     bad += _level_guard_synthetic(root)
     bad += _major_extract_synthetic(root)
     bad += _xxgk_discovery_synthetic(root)
+    bad += _xxgk_second_hop_synthetic(root)
     return len(bad)
 
 
@@ -2003,6 +2004,34 @@ def _xxgk_discovery_synthetic(root: Path) -> list[str]:
         fails = [f"退出码 {p.returncode}"]
     _report_gate("BB85 xxgk 就业报告专栏发现（栏目页/同主域）", len(fails),
                  "把栏目页当报告会漏掉整校历年报告，跨站链接会引入第三方", fails[:5])
+    return fails
+
+
+def _xxgk_second_hop_synthetic(root: Path) -> list[str]:
+    """BB86：xxgk 二级栏目下钻不能把无年份栏目页当报告、不能跨站、不能吞失败。
+
+    首轮只下钻 xxgk 页前 4 个栏目，「就业质量年度报告」这类无年份锚文本
+    被记成栏目页；二级下钻若不按年份/主域判定，就会把第三方链接或无年份
+    栏目页当校方报告写进候选。
+    """
+    import subprocess
+    script = root / "tools" / "test_xxgk_second_hop.py"
+    if not script.exists():
+        print("  说明  BB86 xxgk 二级下钻回归脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=120, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB86 xxgk 二级下钻回归无法执行: {e}")
+        return [f"BB86 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB86 xxgk 二级栏目下钻（无年份栏目/同主域/失败留证）",
+                 len(fails),
+                 "把栏目页当报告或混入第三方链接会污染可回采候选", fails[:5])
     return fails
 
 

@@ -147,7 +147,10 @@ def safe_name(s: str) -> str:
 SUBGROUP_KW = (
     "男", "女", "生源", "疆内", "疆外", "北疆", "南疆", "困难", "残疾",
     "师范", "教育类", "非教育类", "学科门类", "门类",
-    "学院", "学部", "系", "班级", "少数", "民族", "定向", "委培",
+    "学院", "学部", "系", "班级", "少数", "民族", "汉族", "定向", "委培",
+    # 上海交大 2023「校本部 98.51%」与「医学院 95.71%」并列，
+    # 校本部不是全校口径（二下回采实测）。
+    "校本部",
     "本科", "硕士", "博士", "研究生", "专科", "高职", "职教本科", "专升本",
     # 四川大学 2021 踩坑：「重点群体 / 建档立卡毕业生 / 残疾人」是帮扶分项，
     # 不是全校总体，必须拒收。
@@ -294,6 +297,20 @@ def caliber_gate(cand: dict, flat: str, pos: int) -> str | None:
     return None
 
 
+def _val_re(val: str) -> str:
+    """按数值等价匹配数值串：98.0 命中 98 / 98.00，但不得命中 98.02。
+
+    浙江药科 2023 的性别分项 98.00% 曾被定位到总体 98.02% 上（"98.0"
+    是 "98.02" 的前缀），闸门看到的是总体那句，于是分项值被放行。
+    """
+    v = val.strip()
+    if "." in v:
+        v = v.rstrip("0").rstrip(".")
+    if "." in v:
+        return r"(?<![\d.])" + re.escape(v) + r"0*(?![\d.])"
+    return r"(?<![\d.])" + re.escape(v) + r"(?:\.0+)?(?![\d.])"
+
+
 def _locate(cand: dict, flat: str) -> int:
     """把候选数值定位到正文中的**叙述句**，避开 PDF 表格里的同串数字。
 
@@ -303,27 +320,32 @@ def _locate(cand: dict, flat: str) -> int:
     优先顺序：完整标签+数值 → 任意中文标签+数值 → snippet 锚点 → 全文首次。
     """
     val = str(cand["value"])
+    vre = _val_re(val)
     label = re.sub(r"\s+", "", (cand.get("label") or "").strip())
-    pats = []
+    pres = []
     if label:
-        pats.append(re.escape(label) + r"(?:为|达|是|：|:)\s*" + re.escape(val))
-    pats.append(r"[\u4e00-\u9fa5]{2,18}(?:为|达|是|：|:)\s*" + re.escape(val))
+        pres.append(re.escape(label) + r"(?:为|达|是|：|:)\s*")
+    pres.append(r"[\u4e00-\u9fa5]{2,18}(?:为|达|是|：|:)\s*")
     snip = re.sub(r"\s+", "", cand.get("snippet") or "")
     anchor = flat.find(snip[:20]) if snip else -1
-    for pat in pats:
-        ms = list(re.finditer(pat, flat))
+    for pre in pres:
+        ms = list(re.finditer("(?P<num>" + vre + r")", flat))
+        # 只保留前面紧接标签短语的匹配
+        ms = [m for m in ms
+              if re.search("(?:" + pre + ")$", flat[max(0, m.start() - 24):m.start()])]
         if not ms:
             continue
         if anchor >= 0:
             m = min(ms, key=lambda x: abs(x.start() - anchor))
         else:
             m = ms[0]
-        return m.end() - len(val)
+        return m.start()
     if anchor >= 0:
-        j = flat.find(val, anchor)
-        if j >= 0:
-            return j
-    return flat.find(val)
+        m = re.compile(vre).search(flat, anchor)
+        if m:
+            return m.start()
+    m = re.compile(vre).search(flat)
+    return m.start() if m else flat.find(val)
 
 
 def apply_gate(cands: list[dict], flat: str) -> tuple[list[dict], list[dict]]:
@@ -391,6 +413,13 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
         return "公式/权重表，不是实测值"
     if "同类院校" in sent or "比对分析" in sent:
         return "同类院校对比段"
+    # ★ 反向校区错配：标题写「某某大学珠海校区」但候选学校是校本部时，
+    #   这是分校区数据，不能当校本部指标（二级下钻实测：北京师范大学珠海校区）。
+    _title = cand.get("source_title") or ""
+    for _campus in re.findall(r"[\u4e00-\u9fa5]{2,10}(?:校区|分校)", _title):
+        _core = _campus.replace("校区", "").replace("分校", "")
+        if _core and _core not in school:
+            return f"主校候选指向分校区报告（{_campus}）"
 
     # ★ 字段语义：region_zhejiang_share 是「浙江省内就业占比」专用列，
     #   外省高校的「省内就业」指的是它自己那个省，绝不能写进这一列。
@@ -445,7 +474,18 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
         m = NON_YEarend_DATE_RE.search(sent)
         if m and not (m.group(1) == "12" and m.group(2) == "31"):
             return f"非年终口径（截至{m.group(1)}月{m.group(2)}日）"
-        if "离校" in sent or "初次" in sent or "调研" in sent:
+        # 只写「截至/截止 2024 年 12 月」而无「年终/12月31日/年底」佐证，
+        # 也不能当校级年终落实率（河南师大 2023/2024 实测：正文在
+        # 「初次毕业去向落实率」章节，12月上报值是补充，不是年终结论）。
+        if re.search(r"(?:截至|截止)20\d{2}年\d{1,2}月(?!\d)", sent) and not \
+                re.search(r"年终|年底|12月31日", sent):
+            return "截止到月（无年终佐证）"
+        # ★ 只看标签/紧贴数值的口径词：同一句里「常态化就业调研」是工作举措，
+        #   「初次…83.55%，年终…95.33%」里两个口径并列，
+        #   不能因为同句别处有这些词就拒掉真正的年终总体值（辽宁金融 2023 实测）。
+        _pre_caliber = flat[max(0, pos - 24):pos]
+        if any(k in subject for k in ("离校", "初次", "调研")) or \
+                re.search(r"(?:初次|离校|调研)[^。；，,]{0,14}$", _pre_caliber):
             return "非年终口径（离校/初次/调研）"
         # ★ 同一数值若在报告别处被明确系到「统计截止时间 8月31日」这类
         #   初次口径，即使另一句没写日期也不能收（湖南农大 87.07 踩坑）。
