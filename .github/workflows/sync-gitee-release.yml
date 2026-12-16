@@ -39,11 +39,14 @@ jobs:
   sync:
     name: 同步发行版与附件到 Gitee
     runs-on: ubuntu-latest
+    # 大附件上传可能很久，但也不能无限等
+    timeout-minutes: 120
     env:
       GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GITEE_OWNER: gastation
-    steps:
+      # ConnectTimeout：连不上就快速失败；ServerAlive*：连接半死不活时主动断开
+      GIT_SSH_COMMAND: ssh -i ~/.ssh/id_ed25519 -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o BatchMode=yes -o ConnectTimeout=30 -o ServerAliveInterval=15 -o ServerAliveCountMax=4    steps:
       - name: 检出（全部分支与标签）
         uses: actions/checkout@v4
         with:
@@ -75,7 +78,14 @@ jobs:
           git config user.email 'gitee-sync-bot@users.noreply.github.com'
           git remote add gitee "git@gitee.com:gastation/zhejiangzhiyuan.git"
           git fetch --force --tags origin '+refs/heads/*:refs/remotes/origin/*'
-          git push --force gitee 'refs/tags/*:refs/tags/*'
+          # 跨境链路抖动常见，失败重试 3 次
+          for i in 1 2 3; do
+            if git push --force gitee 'refs/tags/*:refs/tags/*'; then
+              break
+            fi
+            echo "::warning::tag 推送第 \ 次失败，10 秒后重试"
+            sleep 10
+          done
 
       - name: 同步发行版与附件
         env:
