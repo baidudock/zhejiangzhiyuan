@@ -83,7 +83,7 @@ jobs:
             if git push --force gitee 'refs/tags/*:refs/tags/*'; then
               break
             fi
-            echo "::warning::tag 推送第 \ 次失败，10 秒后重试"
+            echo "::warning::tag 推送第 $i 次失败，10 秒后重试"
             sleep 10
           done
 
