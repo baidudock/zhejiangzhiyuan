@@ -1989,6 +1989,7 @@ def _gate_regression(root: Path) -> int:
     bad += _subject_req_resolution_synthetic(root)
     bad += _schema_ddl_alignment_synthetic(root)
     bad += _db_inventory_doc_alignment_synthetic(root)
+    bad += _model_doc_alignment_synthetic(root)
     return len(bad)
 
 
@@ -2319,6 +2320,36 @@ def _db_inventory_doc_alignment_synthetic(root: Path) -> list[str]:
     _report_gate("BB95 DB 信息清单与活库一致（表行数/视图数/覆盖率）",
                  len(fails),
                  "清单数字与活库脱节，家长端/文档读到的覆盖率会是错的",
+                 fails[:5])
+    return fails
+
+
+def _model_doc_alignment_synthetic(root: Path) -> list[str]:
+    """BB96：`02-数据模型落地与缺口报告.md` 的表规模/结论/一分一段行数必须与活库一致。
+
+    2026-12-19 架构评审 F-04 查出该页 14 行表规模中 12 行已脱节
+    （ref_discipline_eval 写 0 实库 5,160；core_program 写 116,198 实库 128,727），
+    且同页 G-08 叙述已修为 35.8%、表格仍写 0，自相矛盾。
+    BB95 守的是 42 全量清单，本守卫守 02 这份历史 P0 报告的对外承诺数字。
+    """
+    import subprocess
+    script = root / "tools" / "test_model_doc_alignment.py"
+    if not script.exists():
+        print("  说明  BB96 数据模型报告一致性回归脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=300, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB96 数据模型报告一致性回归无法执行: {e}")
+        return [f"BB96 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB96 数据模型报告与活库一致（表规模/结论/一分一段）",
+                 len(fails),
+                 "02 报告数字与活库脱节，README 必读第二篇会误导决策",
                  fails[:5])
     return fails
 
