@@ -18,7 +18,8 @@ BB95 守的是 `42-数据库信息清单.md`；本文是历史 P0 报告，两�
   1. §3.1 表规模表中每张表的行数 == 活库（不漏不增）。
   2. §0 一句话结论的投档记录/招生单元/院校数 == 活库。
   3. §2 一分一段行数 == 活库。
-  4. **合成漂移自检**：把文档数字改坏 6 种方式，校验器必须报错
+  4. §3.3 归并口径（ADR-006）存在且含 `lineage_key` 与 `(lineage_key, batch)` 约束。
+  5. **合成漂移自检**：把文档数字/口径改坏 7 种方式，校验器必须报错
      （守卫只会通过 = 等于没有守卫）。
 
 用法
@@ -124,6 +125,19 @@ def check_all(doc: str, live: dict[str, int]) -> list[str]:
     elif rows != live["admit_score_rank"]:
         fails.append(f"§2 一分一段 {rows:,} ≠ 活库 {live['admit_score_rank']:,}")
 
+    # ADR-006：§3.3 归并口径必须存在且写明 lineage_key + 批次约束
+    m33 = re.search(r"^### 3\.3 跨年可衔接性(.*?)(?=^### )", doc, re.S | re.M)
+    if not m33:
+        fails.append("§3.3 跨年可衔接性章节缺失")
+    else:
+        sec = m33.group(1)
+        if "lineage_key" not in sec:
+            fails.append("§3.3 归并口径未提 lineage_key")
+        if "(lineage_key, batch)" not in sec:
+            fails.append("§3.3 归并口径未写明按 (lineage_key, batch) 比较")
+        if "core_school_alias" not in sec or "core_school_parent" not in sec:
+            fails.append("§3.3 归并口径未覆盖别名/母子表")
+
     return fails
 
 
@@ -141,6 +155,8 @@ def synthetic_selftest(doc: str, live: dict[str, int]) -> None:
     must_catch("一句话结论改旧值", doc.replace("136,654 条投档记录", "123,383 条投档记录", 1))
     must_catch("一分一段改旧值", doc.replace("共 2,921 行", "共 2,089 行", 1))
     must_catch("表规模段标题改坏", doc.replace("### 3.1 表规模", "### 3.1 表规模（旧）", 1))
+    m33 = re.search(r"^### 3\.3 跨年可衔接性(.*?)(?=^### )", doc, re.S | re.M)
+    must_catch("归并口径整段删除", doc.replace(m33.group(0), "### 3.3 跨年可衔接性\n\n（略）\n\n", 1) if m33 else doc)
 
 
 def main() -> int:
