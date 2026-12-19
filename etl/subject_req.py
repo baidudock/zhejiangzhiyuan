@@ -354,6 +354,42 @@ def compile_records(recs: list[dict]) -> tuple[list[dict], list[tuple]]:
     return ok, bad
 
 
+def _extract_ddl(sql: str, table: str) -> str:
+    """从 schema.sql 里精确切出某个表的 CREATE TABLE 语句（含其后的索引）。
+
+    为什么必须从 schema.sql 抄，而不是在本文件里再写一份（2026-12-18 事故）：
+        `data/schema.sql` 是 README 明写的「DDL 唯一真源」。本脚本当初另抄了一份，
+        把 `core_program_subject` 的主键写成 **(program_id, req_id)**，
+        而真源是 **(program_id, basis_year)**。
+
+        这个偏差不是"文档不好看"，而是**结构性地制造事故**：
+          - 新库上如果本脚本先跑，`CREATE TABLE IF NOT EXISTS` 会先把表按错误主键建出来；
+          - 之后 `schema.sql` 的同名语句是 no-op，**改不回来**；
+          - 主键错成 (program_id, req_id) 之后，同一 program 的 2024 版与
+            2027 版两条要求可以并存 → 正是「自动匹配顶掉 manual 链接」的成因
+            （manual 与自动都落在 basis_year=2026，互相覆盖）。
+
+        教训：**DDL 只有一个真源**。脚本要建表，就从真源里取，
+        不要在脚本里再抄一份 —— 抄的那份迟早会漂移，且漂移会变成静默的结构性缺陷。
+    """
+    # 切出 CREATE TABLE IF NOT EXISTS <table> ( ... ); 整段
+    m = re.search(
+        r"CREATE TABLE IF NOT EXISTS " + re.escape(table) + r"\s*\((.*?)\n\);",
+        sql, re.S)
+    if not m:
+        raise RuntimeError(
+            f"schema.sql 里找不到表 {table} 的 CREATE TABLE —— "
+            "DDL 真源被改名或删表了，拒绝用本地副本兜底（宁可报错，不要漂移）")
+    stmt = f"CREATE TABLE IF NOT EXISTS {table} ({m.group(1)}\n);"
+    # 紧跟其后的 CREATE INDEX（属于该表的）
+    out = [stmt]
+    for im in re.finditer(
+            r"CREATE INDEX IF NOT EXISTS (\w+)\s+ON " + re.escape(table) + r"\s*\([^)]*\);",
+            sql):
+        out.append(im.group(0))
+    return "\n".join(out)
+
+
 def ensure_schema(con: sqlite3.Connection) -> None:
     """只确保本脚本依赖的表/视图存在。
 
@@ -362,34 +398,26 @@ def ensure_schema(con: sqlite3.Connection) -> None:
     police_plan_quota 298、military_plan_major 196、school_plan_item 282 等），
     导致巡检 U/AA/AF/AI/AP 五项失败。多个 ETL 共用 schema 块时必须拆标记，
     这里改为幂等 CREATE IF NOT EXISTS，绝不 DROP 其他脚本的表。
+
+    事故记录（2026-12-18）：本脚本曾自带一份 DDL 副本，把
+    `core_program_subject` 主键写成 (program_id, req_id)（真源是 (program_id, basis_year)）。
+    在新库上先跑本脚本会让错误主键**永久固化**（schema.sql 的
+    CREATE TABLE IF NOT EXISTS 变成 no-op）。现改为**从 schema.sql 取 DDL**，
+    本文件不再自带副本 —— 见 `_extract_ddl` 的说明。
     """
     import sys
 
     sys.path.insert(0, str(ROOT / "etl"))
     from schema_guard import assert_scoped
 
+    sql = (ROOT / "data" / "schema.sql").read_text(encoding="utf-8")
+    ddl = "\n".join([
+        _extract_ddl(sql, "ref_subject"),
+        _extract_ddl(sql, "ref_subject_combo"),
+        _extract_ddl(sql, "core_subject_req"),
+        _extract_ddl(sql, "core_program_subject"),
+    ])
     assert_scoped(ddl)  # 事故原点：这里绝不允许出现任何 DROP
-
-    ddl = """
-    CREATE TABLE IF NOT EXISTS ref_subject(subject_bit INTEGER PRIMARY KEY, name TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS ref_subject_combo(
-        combo_index INTEGER PRIMARY KEY, mask7 INTEGER NOT NULL, subjects TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS core_subject_req(
-        req_id TEXT PRIMARY KEY, version TEXT NOT NULL, effective_from INTEGER NOT NULL,
-        effective_to INTEGER, school_code TEXT, school_id TEXT, school_name_raw TEXT,
-        level TEXT, major_name TEXT NOT NULL, major_key TEXT NOT NULL,
-        contained_majors TEXT, req_text TEXT NOT NULL, req_type TEXT, req_mode TEXT,
-        subjects TEXT, subject_bits INTEGER, eligible_mask INTEGER,
-        eligible_count INTEGER, raw_page INTEGER);
-    CREATE TABLE IF NOT EXISTS core_program_subject(
-        program_id TEXT NOT NULL, req_id TEXT NOT NULL, basis_year INTEGER,
-        match_method TEXT, confidence TEXT,
-        PRIMARY KEY(program_id, req_id));
-    CREATE INDEX IF NOT EXISTS idx_xk_school ON core_subject_req(school_id, version);
-    CREATE INDEX IF NOT EXISTS idx_xk_key ON core_subject_req(school_code, major_key, version);
-    CREATE INDEX IF NOT EXISTS idx_xk_mask ON core_subject_req(eligible_mask);
-    CREATE INDEX IF NOT EXISTS idx_ps_req ON core_program_subject(req_id);
-    """
     con.executescript(ddl)
 
 
@@ -423,23 +451,72 @@ def load_reqs(con: sqlite3.Connection, recs: list[dict]) -> int:
 # 六、院校对齐（国标码 → core_school.school_id）
 # ---------------------------------------------------------------------------
 def resolve_schools(con: sqlite3.Connection, recs: list[dict]) -> dict:
+    """院校对齐：国标码为主，校名（别名感知）为辅。
+
+    为什么要有校名兜底（2026-12-18）：
+        考试院码表里的「国标码」与 `core_school.moe_code` **不是同一套编码**。
+        2026 年一批院校升格/更名后，考试院沿用了**旧码表**的 5 位码，
+        而 `core_school` 用的是教育部新码 —— 于是码桥接必然落空：
+
+            广西农业职业技术大学  考试院码 13638  教育部码 4145016205
+            山西工程科技职业大学  考试院码 13533  教育部码 4114016201
+            杭州职业技术学院（旧名）考试院码 10864  教育部码 4133010864
+
+        2024 版表里出现「广西农业职业技术大学」这类**新名**时，码表里根本没有
+        这条（新名只出现在 2027 版），`name2code` 直接查不到 → school_id 留 NULL。
+        结果是：明明 `core_school` 里有这所学校（名字一字不差），
+        选考要求却挂不上去 —— 2024 版 1,475 行、2027 版 13,343 行，
+        合计 14,818 行 school_id 为空，占全表 11%。
+
+    口径（顺序不可颠倒）：
+        1. **码桥接优先**：考试院码能对上 core_school 时，一律以码为准。
+           码是考试院自己印的，是同一份文件里的自洽标识。
+        2. **校名兜底**：码桥接失败时，用 `etl/school_alias_index` 的
+           现行名 + 更名别名解析；解析得到唯一 canonical school_id 才采用。
+        3. **冲突只报不改**：若码能解析到 A、校名能解析到 B（且 A≠B），
+           说明两者对不上 —— 此时**仍以码为准**，只计数上报，不改判。
+           绝不猜。实测全量 1,844 个考试院校里这种冲突只有 12 所，
+           且全部是「SX 临时校区记录 vs 正式 S 记录」的老问题；
+           码优先已经把它们处理对了，不能让校名兜底反过来污染。
+        4. 解析不到 → 留 NULL（真·军校/校区/校外院校），是诚实缺口。
+    """
     from .normalize import normalize_school_key
+    from .school_alias_index import build_school_name_index
 
     code2sid = {c: sid for sid, c in con.execute(
         "SELECT school_id, substr(school_id,7,5) FROM core_school WHERE length(school_id)=11")}
     name2code = load_school_codes()
     norm = {normalize_school_key(k): v for k, v in name2code.items()}
+    # 校名 → canonical school_id（现行名优先，别名跟随 merged_into 归一）
+    name2sid = build_school_name_index(con)
 
     hit = miss = 0
+    name_hit = name_conflict = 0
     for r in recs:
         code = name2code.get(r["school"]) or norm.get(normalize_school_key(r["school"]))
         r["school_code"] = code
-        r["school_id"] = code2sid.get(code) if code else None
-        if r["school_id"]:
+        sid_code = code2sid.get(code) if code else None
+        sid_name = name2sid.get((r["school"] or "").strip())
+        if sid_code:
+            # 码桥接成功 → 以码为准；即使校名指向别处也不改（见口径 3）
+            r["school_id"] = sid_code
             hit += 1
+        elif sid_name:
+            # 码桥接失败 → 校名兜底
+            r["school_id"] = sid_name
+            name_hit += 1
         else:
+            r["school_id"] = None
             miss += 1
+    # 冲突统计（只报不改）：码能解析但与校名不一致 —— 这些行**仍以码为准**
+    for r in recs:
+        code = r.get("school_code")
+        sid_code = code2sid.get(code) if code else None
+        sid_name = name2sid.get((r["school"] or "").strip())
+        if sid_code and sid_name and sid_code != sid_name:
+            name_conflict += 1
     return {"code_hit": hit, "code_miss": miss,
+            "name_hit": name_hit, "name_conflict": name_conflict,
             "schools": len({r["school"] for r in recs}),
             "schools_matched": len({r["school_id"] for r in recs if r["school_id"]})}
 
@@ -584,11 +661,48 @@ def _match_one(sid, level, keys, version, idx, buckets, bridge, fulls):
 
 
 def load_mappings(con: sqlite3.Connection, maps: list[dict]) -> None:
+    """写入 招生单元 × 选考要求 的对应关系。
+
+    事故记录（2026-12-18）：`core_program_subject` 的主键是
+    **(program_id, basis_year)**，不是 (program_id, req_id)。于是：
+        军校/公安导入器写的 **manual** 链接（basis_year=2026）
+        会被本脚本的自动 2024 版链接（同样 basis_year=2026）
+        用 `INSERT OR REPLACE` 整行顶掉。
+
+    后果不是"少几行"，而是**改判**：manual 行是按军校/公安官方单科要求
+    人工录入的，自动行是按教育部 2024 版通识匹配出来的，两者掩码常常不同。
+    实测 278 条 manual 链接里有 242 条掩码与自动匹配结果不一致
+    （例：治安学 manual = 思想政治 1 科，自动匹配结果完全不同）。
+    之前之所以没出事，是因为导入器（military_plan_import 等）跑在
+    本脚本之后，是**最后一个写入者**——顺序一变，manual 就被吃掉。
+
+    修法：**同 (program_id, basis_year) 下 manual 优先**。该位置已有
+    manual 时，自动行直接不写（不留到别的 basis_year —— basis_year 的
+    含义是"该要求适用的考生年份"，挪走就变成假值）。
+    2027 版的备查行落在 basis_year=2027，不与 manual 冲突，本就保留。
+    """
+    # main() 里已把非 2024/2027 版的链接原样回填，这里取出 manual 占位
+    manual = {(pid, by) for pid, by in con.execute(
+        "SELECT program_id, basis_year FROM core_program_subject"
+        " WHERE match_method='manual'")}
+
+    rows, skipped = [], 0
+    for m in maps:
+        key = (m["program_id"], m["basis_year"])
+        if key in manual:
+            skipped += 1
+            continue
+        rows.append((m["program_id"], m["req_id"], m["basis_year"],
+                     m["match_method"], m["confidence"]))
+    if skipped:
+        print(f"[映射] 让位给 manual 链接 {skipped:,} 行（自动匹配不覆盖人工口径）")
+
     con.executemany(
         "INSERT OR REPLACE INTO core_program_subject(program_id,req_id,basis_year,match_method,confidence)"
-        " VALUES(?,?,?,?,?)",
-        [(m["program_id"], m["req_id"], m["basis_year"], m["match_method"], m["confidence"]) for m in maps])
+        " VALUES(?,?,?,?,?)", rows)
     # 便捷冗余：把当年适用要求回写到招生单元
+    # 只认 basis_year = 招生年份的行（2027 版回退落在 basis_year=2027，
+    # **不提升**到 subject_req_id —— 这是 BB74 守的不变量）。
     con.execute("UPDATE core_program SET subject_req_id = ("
                 " SELECT req_id FROM core_program_subject ps"
                 " WHERE ps.program_id = core_program.program_id AND ps.basis_year = core_program.year)")
@@ -619,9 +733,17 @@ def stats(con: sqlite3.Connection, recs24, recs27, maps, code_stat) -> dict:
 # 九、主流程
 # ---------------------------------------------------------------------------
 def main() -> None:
+    import argparse
     import collections
 
-    con = sqlite3.connect(DB_PATH)
+    ap = argparse.ArgumentParser(
+        description="G-01 选考科目要求：采集 → 编译为 35 位掩码 → 匹配到招生单元")
+    ap.add_argument("--db", default=str(DB_PATH), help="数据库路径（测试用）")
+    ap.add_argument("--apply", action="store_true",
+                    help="真正写库；默认只干跑（打印报表，不改库）")
+    args = ap.parse_args()
+
+    con = sqlite3.connect(args.db)
     ensure_schema(con)
     load_ref(con)
 
@@ -631,7 +753,14 @@ def main() -> None:
     for recs in (r24, r27):
         cs = resolve_schools(con, recs)
         print(f"[对齐] {recs[0]['version']} 版：院校 {cs['schools']} 所，"
-              f"码命中 {cs['code_hit']:,} 行，命中院校 {cs['schools_matched']} 所")
+              f"码命中 {cs['code_hit']:,} 行，"
+              f"校名兜底 {cs['name_hit']:,} 行，"
+              f"未命中 {cs['code_miss']:,} 行，"
+              f"命中院校 {cs['schools_matched']} 所")
+        if cs["name_conflict"]:
+            # 码与校名指向不同学校：**以码为准**（考试院码是同一份文件里的自洽标识），
+            # 这里只报数不改判。冲突说明码表与 core_school 有历史错位，需要人工看一眼。
+            print(f"   ⚠ 码/校名冲突 {cs['name_conflict']:,} 行（仍以码为准，待人工复核）")
 
     ok24, bad24 = compile_records(r24)
     ok27, bad27 = compile_records(r27)
@@ -642,14 +771,27 @@ def main() -> None:
 
     # 2026 版是军校导入器（military_plan_import.py）等脚本写入的单元级要求，
     # 本脚本不产生它，重跑必须原样保留，否则 v_special_gate_scope 静默漏判。
+    # PRAGMA table_info 的行是 (cid, name, type, notnull, dfxt_value, pk)：
+    # d[0] 是列序号（整数），列名在 d[1]。取 d[0] 会把 [0,1,2,...] 当成列名，
+    # 拼进 INSERT 的列清单后 executemany 直接抛
+    # "TypeError: sequence item 0: expected str instance, int found"。
+    keep_cols = [d[1] for d in con.execute("PRAGMA table_info(core_subject_req)")]
+    link_cols = [d[1] for d in con.execute("PRAGMA table_info(core_program_subject)")]
+    # 显式列出列名再 SELECT，不能用 SELECT *：fetchall() 给的是 tuple，
+    # 按列名 r[c] 会抛 "tuple indices must be integers or slices, not str"；
+    # 而且 SELECT * 的列序依赖建表语句，与 keep_cols 的顺序未必一致。
     keep_reqs = list(con.execute(
-        "SELECT * FROM core_subject_req WHERE version NOT IN ('2024','2027')"))
-    keep_cols = [d[0] for d in con.execute("PRAGMA table_info(core_subject_req)")]
+        f"SELECT {','.join(keep_cols)} FROM core_subject_req"
+        f" WHERE version NOT IN ('2024','2027')"))
     keep_links = list(con.execute(
-        "SELECT ps.* FROM core_program_subject ps JOIN core_subject_req r"
-        " ON r.req_id=ps.req_id WHERE r.version NOT IN ('2024','2027')"))
-    link_cols = [d[0] for d in con.execute("PRAGMA table_info(core_program_subject)")]
+        f"SELECT {','.join('ps.' + c for c in link_cols)} FROM core_program_subject ps"
+        f" JOIN core_subject_req r ON r.req_id=ps.req_id"
+        f" WHERE r.version NOT IN ('2024','2027')"))
 
+    # ---- 写库（干跑时不提交，最后统一 rollback）----
+    # 干跑仍要真实执行一遍写入 + 匹配，否则覆盖率/报告数字都是"没跑出来的"
+    # 纸上数字，无法用来验收。做法：所有写操作留在同一个事务里，
+    # --apply 才 commit，否则最后 rollback —— 报表数字是真实的，库却是原样。
     con.execute("DELETE FROM core_program_subject")
     con.execute("DELETE FROM core_subject_req")
     n = load_reqs(con, ok24) + load_reqs(con, ok27)
@@ -657,20 +799,19 @@ def main() -> None:
         ph = ",".join("?" * len(keep_cols))
         con.executemany(
             f"INSERT OR REPLACE INTO core_subject_req({','.join(keep_cols)}) VALUES({ph})",
-            [tuple(r[c] for c in keep_cols) for r in keep_reqs])
+            [tuple(r) for r in keep_reqs])
     if keep_links:
         ph = ",".join("?" * len(link_cols))
         con.executemany(
             f"INSERT OR REPLACE INTO core_program_subject({','.join(link_cols)}) VALUES({ph})",
-            [tuple(r[c] for c in link_cols) for r in keep_links])
-    con.commit()
-    print(f"[入库] core_subject_req {n:,} 行")
+            [tuple(r) for r in keep_links])
+    print(f"[入库] core_subject_req {n:,} 行"
+          + ("" if args.apply else "（干跑，未提交）"))
 
     idx, buckets = build_index(ok24 + ok27)
     bridge = build_bridge(ok24)
     maps = match_programs(con, idx, buckets, bridge)
     load_mappings(con, maps)
-    con.commit()
 
     # ---- 覆盖率 ----
     print("\n[覆盖率] 按招生年份 / 适用版本")
@@ -710,8 +851,15 @@ def main() -> None:
         WHERE x.eligible_mask <> y.eligible_mask GROUP BY 1,2 ORDER BY 3 DESC LIMIT 5"""):
         print(f"    {c:>5,} 例  {a}  →  {b}")
 
-    path = write_report(con)
+    path = write_report(con, REPORT if args.apply else REPORT_DRYRUN)
     print(f"\n[报告] {path}")
+
+    if args.apply:
+        con.commit()
+        print("[落库] 已提交。")
+    else:
+        con.rollback()
+        print("[干跑] 已回滚，库未被改动。确认无误后加 --apply。")
     con.close()
 
 
@@ -720,9 +868,12 @@ def main() -> None:
 # 十、报告
 # ---------------------------------------------------------------------------
 REPORT = ROOT / "docs" / "架构设计" / "03-选考科目要求落地报告.md"
+# 干跑报告另存：干跑数字来自未落库的事务，覆盖正式报告会让人误以为已生效
+REPORT_DRYRUN = ROOT / "data" / "reports" / "03-选考科目要求落地报告.dryrun.md"
 
 
-def write_report(con: sqlite3.Connection) -> Path:
+def write_report(con: sqlite3.Connection, out_path: Path | None = None) -> Path:
+    out_path = out_path or REPORT
     q = lambda sql, *a: con.execute(sql, a).fetchall()
     one = lambda sql, *a: con.execute(sql, a).fetchone()[0]
     L: list[str] = []
@@ -736,7 +887,7 @@ def write_report(con: sqlite3.Connection) -> Path:
     tot = dict(q("SELECT year, COUNT(*) FROM core_program GROUP BY year"))
 
     A("# G-01 选考科目要求：采集、编译与匹配\n")
-    A("> 版本 v1.0 · 生成方式 `python -m etl.subject_req`（全部数字可复现）\n")
+    A("> 版本 v1.1 · 生成方式 `python -m etl.subject_req --apply`（全部数字可复现）\n")
     A("## 0. 结论\n")
     A(f"1. **两份官方文件已全部入库**：2024 版 {v_rows.get('2024',0):,} 条（适用 2024–2026 考生）、"
       f"2027 版 {v_rows.get('2027',0):,} 条（适用 2027 及以后考生），"
@@ -775,6 +926,86 @@ def write_report(con: sqlite3.Connection) -> Path:
       "本次公布的院校、专业（类），有部分不会在我省安排招生计划。」\n")
     A("第二句是覆盖率的根本约束：这份文件是**预公布**，不是当年招生计划的镜像。"
       "反向也成立——当年新增专业的要求只在招生计划里公布。\n")
+
+    # ---- 1.1 院校对齐口径 ----
+    A("\n## 1.1 院校对齐：考试院码与教育部码不同源\n")
+    A("上表「未匹配院校码」不是采集失败，是**两套编码不同源**造成的：\n")
+    A("- 考试院码表（`data/raw/xk/school_codes.json`）用 **5 位码**，2026 年一批院校"
+      "升格/更名后仍沿用**旧码表**；\n"
+      "- `core_school.school_id` 用的是**教育部 10 位码**（`S` + 9 位）。\n")
+    A("```\n广西农业职业技术大学   考试院码 13638   教育部码 4145016205\n"
+      "山西工程科技职业大学   考试院码 13533   教育部码 4114016201\n"
+      "杭州职业技术学院(旧名) 考试院码 10864   教育部码 4133010864\n```\n")
+    A("2024 版表里出现的新名（如「广西农业职业技术大学」只在 2027 版出现）"
+      "在码表里根本查不到 → `school_id` 留 NULL。"
+      "2026-12-18 实测：14,818 行（占全表 11%）的选考要求挂不上院校。\n")
+    A("**对齐口径（顺序不可颠倒）**：\n")
+    A("1. **码桥接优先** —— 考试院码能对上 `core_school` 时一律以码为准。"
+      "码是考试院自己印的，是同一份文件里的自洽标识；\n"
+      "2. **校名兜底** —— 码桥接失败时，用 `etl/school_alias_index.py` 的"
+      "现行名 + 更名别名解析，解析到唯一 canonical 才采用；\n"
+      "3. **冲突只报不改** —— 码与校名指向不同学校时**仍以码为准**，只计数上报。"
+      "实测这类冲突只有 12 所，全是「SX 临时校区记录 vs 正式 S 记录」的老问题，"
+      "码优先已把它们处理对了；\n"
+      "4. 都解析不到 → 留 NULL（**诚实缺口**），是军校/独立学院/校区，"
+      "不编造对应院校。\n")
+    A(f"修复效果：`school_id` 为空 14,818 → **{sum(v_nosid.values()):,}** 行；"
+      f"命中院校 2024 版 1,760 → {v_sch.get('2024',0):,}、"
+      f"2027 版 1,624 → {v_sch.get('2027',0):,}。"
+      f"残留 {sum(v_nosid.values()):,} 行经 `core_school` 与别名表**双向复核**，"
+      f"确属不可解析（`tools/test_subject_req_resolution.py` BB93 守门）。\n")
+
+    # ---- 1.2 三个曾经让本脚本跑不完/跑错的坑 ----
+    A("\n## 1.2 三个坑：脚本跑不完，会掩盖脚本跑错\n")
+    A("2026-12-18 这次修复同时挖出三个**既有**缺陷。它们本不该存在，"
+      "却因为脚本自 2026-12-05 以来就没成功跑完过，一直没被暴露：\n")
+    A("| # | 坑 | 后果 |\n|---|---|---|\n"
+      "| 1 | `PRAGMA table_info` 取了 `d[0]`（列序号）当列名，列名在 `d[1]` | "
+      "重建必崩 `TypeError: sequence item 0: expected str instance, int found` |\n"
+      "| 2 | `assert_scoped(ddl)` 写在 `ddl = ...` **之前** | "
+      "`UnboundLocalError` |\n"
+      "| 3 | `SELECT *` 拿到 tuple 却按列名 `r[c]` 索引 | "
+      "`tuple indices must be integers or slices, not str` |\n")
+    A("第 4 个更严重，且**与覆盖率无关**，是口径事故：\n")
+    A("> `core_program_subject` 的主键是 **(program_id, basis_year)**，"
+      "不是 (program_id, req_id)。`load_mappings()` 用 `INSERT OR REPLACE`，"
+      "于是自动 2024 版链接（basis_year=2026）会把军校/公安导入器写的 "
+      "**manual** 链接（同样 basis_year=2026）**整行顶掉**。\n")
+    A("后果不是「少几行」，而是**改判**：manual 是按军校/公安官方单科要求"
+      "人工录入的，自动是按教育部 2024 版通识匹配的，两者掩码常常不同 —— "
+      "实测 278 条 manual 里 **242 条掩码不一致**"
+      "（例：治安学 manual = 思想政治 1 科，自动匹配结果完全不同）。\n")
+    A("之所以一直没出事，纯属**顺序侥幸**：导入器跑在 `subject_req` 之后，"
+      "是最后一个写入者。顺序一变 manual 就被吃掉。\n")
+    A("**修法**：同 `(program_id, basis_year)` 下 **manual 优先**，"
+      "自动匹配在该位置已有 manual 时不写（也不挪到别的 `basis_year` —— "
+      "`basis_year` 的含义是「该要求适用的考生年份」，挪走就变假值）。"
+      "本次让位 157 行，manual 278 条一条不丢。\n")
+    A("顺带修掉一个既有缺陷：`core_program.subject_req_id` 曾有 36 个 2026 单元"
+      "指向的 req 在 `core_program_subject` 里没有对应行（孤儿反向引用），修复后归零。\n")
+    A("**教训**：ETL 脚本必须能**空跑成功**。跑不完的脚本，覆盖率数字全是旧账，"
+      "缺陷会一直藏着。\n")
+
+    # ---- 1.3 DDL 真源 ----
+    A("\n## 1.3 DDL 只有一个真源\n")
+    A("`data/schema.sql` 是 README 明写的「**DDL 唯一真源**」。"
+      "本脚本曾**自带一份 DDL 副本**，把 `core_program_subject` 主键写成 "
+      "`(program_id, req_id)`，而真源是 `(program_id, basis_year)`。\n")
+    A("这不是文档瑕疵，而是**结构性地制造事故**：\n")
+    A("```\n"
+      "新库上先跑本脚本 → CREATE TABLE IF NOT EXISTS 按错误主键把表建出来\n"
+      "→ 之后 schema.sql 的同名语句是 no-op，改不回来\n"
+      "→ 主键错成 (program_id, req_id)，同一 program 的 2024/2027 两条要求可以并存\n"
+      "→ 正是「自动匹配顶掉 manual 链接」的成因\n```\n")
+    A("修法：`ensure_schema()` 改为**从 `data/schema.sql` 取 DDL**"
+      "（`_extract_ddl()` 精确切表定义 + 其索引），本文件不再自带副本。"
+      "顺带发现 `ref_subject_combo` 真源还有一列 `is_valid`，副本里也没有。\n")
+    A("守门：`tools/test_schema_ddl_alignment.py`（BB94）——\n")
+    A("1. 活库的表结构（列集、列序、主键）必须与 `schema.sql` 一致；\n"
+      "2. **任何生产 `.py` 文件都不得再 CREATE schema.sql 里的表**"
+      "（测试脚本建合成夹具除外）；\n"
+      "3. `core_program_subject` 主键必须是 `(program_id, basis_year)`（硬红线）。\n")
+    A("当前状态：schema.sql 定义 36 张表，生产 `.py` 里的 DDL 副本 **0 处**。\n")
 
     # ---- 2 建模 ----
     A("\n## 2. 建模：为什么是位图\n")
@@ -941,7 +1172,20 @@ def write_report(con: sqlite3.Connection) -> Path:
 
     # ---- 8 复核 ----
     A("\n## 8. 复核方式\n")
-    A("```bash\npython -m etl.build        # 重建主库（约 40s）\npython -m etl.subject_req  # 采集+编译+匹配+生成本报告（约 3min，首次含 PDF 解析）\n```\n")
+    A("```bash\n"
+      "python -m etl.build                          # 重建主库（约 40s）\n"
+      "python -m etl.subject_req                    # 干跑：真跑一遍写入+匹配出真实数字，最后 rollback\n"
+      "python -m etl.subject_req --apply            # 落库\n"
+      "python -m etl.subject_req --db D:/tmp/x.db   # 在副本上跑（不回滚时用 --apply）\n"
+      "```\n")
+    A("干跑与落库走**同一条代码路径**：干跑在事务里真实执行写入与匹配，"
+      "所以覆盖率数字是真的，只是最后 `rollback`。干跑报告另存 "
+      "`data/reports/03-选考科目要求落地报告.dryrun.md`，**不覆盖**正式报告。\n")
+    A("守门脚本（BB93，9 条断言）：\n")
+    A("```bash\n"
+      "python tools/test_subject_req_resolution.py   # 院校解析/manual 不被顶掉/BB74 不破\n"
+      "python tools/test_schema_ddl_alignment.py     # DDL 真源一致/无副本/主键正确\n"
+      "```\n")
     A("关键表：\n")
     A("| 表 | 行数 | 说明 |")
     A("|---|---:|---|")
@@ -953,9 +1197,9 @@ def write_report(con: sqlite3.Connection) -> Path:
       "SELECT school_name, enroll_name, req_text\nFROM v_program_subject\n"
       "WHERE year=2026 AND basis_year=2027 AND ((eligible_mask >> 0) & 1)=1\nLIMIT 10;\n```\n")
 
-    REPORT.parent.mkdir(parents=True, exist_ok=True)
-    REPORT.write_text("\n".join(L), encoding="utf-8")
-    return REPORT
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text("\n".join(L), encoding="utf-8")
+    return out_path
 
 
 if __name__ == "__main__":

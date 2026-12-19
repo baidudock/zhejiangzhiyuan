@@ -471,6 +471,69 @@ MERGE_CHECKS: list[tuple[str, str, str]] = [
                             WHERE p.school_id = e.school_id)""",
      "该 ID 下没有任何招生单元，行永远不会出现在任何专业页面上；"
      "要么是归并遗漏，要么是该校当年不招生"),
+
+    ("AW08 章程行挂在已归并院校记录上",
+     """SELECT COUNT(*) FROM school_charter ch
+        WHERE EXISTS (SELECT 1 FROM core_school s
+                       WHERE s.school_id=ch.school_id
+                         AND s.merged_into IS NOT NULL AND s.merged_into<>'')""",
+     "视图与应用层一律按 canonical school_id 取数，挂在已归并记录上的章程正文"
+     "永远取不到（2026-12-17 修了 12 行：12 校的 2025 章程）；"
+     "见 tools/migrate_merged_school_rows_20261217.py"),
+
+    ("AW09 章程专业级子句挂在已归并院校记录上",
+     """SELECT COUNT(*) FROM charter_scoped_clause c
+        WHERE EXISTS (SELECT 1 FROM core_school s
+                       WHERE s.school_id=c.school_id
+                         AND s.merged_into IS NOT NULL AND s.merged_into<>'')""",
+     "如郑州铁路职业技术大学的「只招男生专业」限制挂旧记录 → 该校性别限制条款"
+     "对家长完全不可见（2026-12-17 修了 7 行）"),
+
+    ("AW10 校级体检限制挂在已归并院校记录上",
+     """SELECT COUNT(*) FROM school_physical_rule r
+        WHERE EXISTS (SELECT 1 FROM core_school s
+                       WHERE s.school_id=r.school_id
+                         AND s.merged_into IS NOT NULL AND s.merged_into<>'')""",
+     "校级体检限制取不到 → 色觉等硬条件对考生不生效（2026-12-17 修了 4 行）"),
+
+    ("AW11 学费 / 办学地点挂在已归并院校记录上",
+     """SELECT (SELECT COUNT(*) FROM school_fee_range f
+            WHERE EXISTS (SELECT 1 FROM core_school s
+                           WHERE s.school_id=f.school_id
+                             AND s.merged_into IS NOT NULL AND s.merged_into<>''))
+          + (SELECT COUNT(*) FROM school_location l
+            WHERE EXISTS (SELECT 1 FROM core_school s
+                           WHERE s.school_id=l.school_id
+                             AND s.merged_into IS NOT NULL AND s.merged_into<>''))""",
+     "学费与办学地点取不到 → 家长页这两块直接空白（2026-12-17 修了 19 行）"),
+
+    ("AW12 校级 / 专业级指标与学科评估挂在已归并院校记录上",
+     """SELECT (SELECT COUNT(*) FROM ref_school_metric m
+            WHERE EXISTS (SELECT 1 FROM core_school s
+                           WHERE s.school_id=m.school_id
+                             AND s.merged_into IS NOT NULL AND s.merged_into<>''))
+          + (SELECT COUNT(*) FROM ref_major_metric m
+            WHERE EXISTS (SELECT 1 FROM core_school s
+                           WHERE s.school_id=m.school_id
+                             AND s.merged_into IS NOT NULL AND s.merged_into<>''))
+          + (SELECT COUNT(*) FROM ref_discipline_eval d
+            WHERE EXISTS (SELECT 1 FROM core_school s
+                           WHERE s.school_id=d.school_id
+                             AND s.merged_into IS NOT NULL AND s.merged_into<>''))""",
+     "校级指标 / 专业级指标 / 学科评估取不到 → 这些学校在页面上等于没有数据"
+     "（2026-12-17 修了 21 行）"),
+
+    ("AW13 G-06 计划挂在已归并院校记录上",
+     """SELECT (SELECT COUNT(*) FROM g06_plan_source g
+            WHERE EXISTS (SELECT 1 FROM core_school s
+                           WHERE s.school_id=g.school_id
+                             AND s.merged_into IS NOT NULL AND s.merged_into<>''))
+          + (SELECT COUNT(*) FROM g06_plan_item g
+            WHERE EXISTS (SELECT 1 FROM core_school s
+                           WHERE s.school_id=g.school_id
+                             AND s.merged_into IS NOT NULL AND s.merged_into<>''))""",
+     "提前批分专业计划取不到 → 如绍兴大学缺 2024/2025 三位一体计划"
+     "（2026-12-17 修了 7 行）"),
 ]
 
 # G-06 提前批语义断言。
@@ -1917,6 +1980,15 @@ def _gate_regression(root: Path) -> int:
     bad += _major_extract_synthetic(root)
     bad += _xxgk_discovery_synthetic(root)
     bad += _xxgk_second_hop_synthetic(root)
+    bad += _conflict_audit_synthetic(root)
+    bad += _school_employment_display_synthetic(root)
+    bad += _blocked_refresh_synthetic(root)
+    bad += _blocked_relink_synthetic(root)
+    bad += _blocked_relink_deep_synthetic(root)
+    bad += _school_alias_synthetic(root)
+    bad += _subject_req_resolution_synthetic(root)
+    bad += _schema_ddl_alignment_synthetic(root)
+    bad += _db_inventory_doc_alignment_synthetic(root)
     return len(bad)
 
 
@@ -2032,6 +2104,273 @@ def _xxgk_second_hop_synthetic(root: Path) -> list[str]:
     _report_gate("BB86 xxgk 二级栏目下钻（无年份栏目/同主域/失败留证）",
                  len(fails),
                  "把栏目页当报告或混入第三方链接会污染可回采候选", fails[:5])
+    return fails
+
+
+def _school_employment_display_synthetic(root: Path) -> list[str]:
+    """BB88：校级就业展示必须带届次/学历层/原文链接，且不顶替专业级。"""
+    import subprocess
+    script = root / "tools" / "test_school_employment_display.py"
+    if not script.exists():
+        print("  说明  BB88 校级就业展示回归脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=180, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB88 校级就业展示回归无法执行: {e}")
+        return [f"BB88 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB88 校级就业展示（届次/学历层/原文/不顶替专业级）",
+                 len(fails),
+                 "裸数字或校级顶替专业级会误导家长", fails[:5])
+    return fails
+
+
+def _blocked_refresh_synthetic(root: Path) -> list[str]:
+    """BB89：失败报告低频刷新须精确定位，OCR 长报告须逐页缓存可续跑。"""
+    import subprocess
+    script = root / "tools" / "test_blocked_refresh.py"
+    if not script.exists():
+        print("  说明  BB89 低频刷新回归脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=180, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB89 低频刷新回归无法执行: {e}")
+        return [f"BB89 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB89 失败报告低频刷新与 OCR 续跑（精确定位/页缓存）",
+                 len(fails), "同名同年误刷或 OCR 中断整份重跑会污染证据与浪费算力",
+                 fails[:5])
+    return fails
+
+
+def _blocked_relink_synthetic(root: Path) -> list[str]:
+    """BB90：链接变更发现只认新校方原件，不重抓旧死链、不绕验证码、不写库。"""
+    import subprocess
+    script = root / "tools" / "test_blocked_relink.py"
+    if not script.exists():
+        print("  说明  BB90 链接变更发现回归脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=180, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB90 链接变更发现回归无法执行: {e}")
+        return [f"BB90 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB90 链接变更发现（新校方原件/不重抓旧链/不绕验证码）",
+                 len(fails), "把旧死链变体或第三方当新原件、或误标 ok 会污染就业证据",
+                 fails[:5])
+    return fails
+
+
+def _blocked_relink_deep_synthetic(root: Path) -> list[str]:
+    """BB91：图鉴无链接校深度发现只认同校同年校方报告，POST 搜索不绕，不写库。"""
+    import subprocess
+    script = root / "tools" / "test_blocked_relink_deep.py"
+    if not script.exists():
+        print("  说明  BB91 深度发现回归脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=180, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB91 深度发现回归无法执行: {e}")
+        return [f"BB91 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB91 图鉴校深度发现（同校同年/跨域拒收/POST 不绕）",
+                 len(fails), "跨校或往年报告混入、绕过 POST 403 或写库会污染就业证据",
+                 fails[:5])
+    return fails
+
+
+def _school_alias_synthetic(root: Path) -> list[str]:
+    """BB92：更名旧称必须能解析到现行院校，upsert 不得漏读别名表。
+
+    旧校名届次（上海电力学院 2014–2017）的就业报告已经抓到本地、闸门也判过了，
+    却在校名匹配这一步被归入「校名未匹配」而静默丢弃 —— 证据在库外。
+    """
+    import subprocess
+    script = root / "tools" / "test_school_alias_resolution.py"
+    if not script.exists():
+        print("  说明  BB92 校名别名回归脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=120, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB92 校名别名回归无法执行: {e}")
+        return [f"BB92 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB92 校名别名解析（旧名不丢/现行名优先/无重复行）",
+                 len(fails), "旧校名报告被静默丢弃或别名劫持现行院校名，会让证据在库外不可见",
+                 fails[:5])
+    return fails
+
+
+def _subject_req_resolution_synthetic(root: Path) -> list[str]:
+    """BB93：选考要求的院校解析必须落到 canonical school_id，且不覆盖 manual 口径。
+
+    2026-12-18 三连坑，都是同一次排查挖出来的：
+      1. `etl/subject_req.py` 只走考试院码桥接，从不查别名表 ——
+         考试院沿用旧 5 位码表，与 core_school.moe_code 不同源，
+         14,818 行（11%）选考要求 school_id 为空。
+      2. `PRAGMA table_info` 取 d[0]（列序号）当列名 → 重建必崩，
+         脚本此前根本跑不完，所以 1 一直没被发现。
+      3. `core_program_subject` 主键是 (program_id, basis_year)，
+         自动匹配的 INSERT OR REPLACE 会把军校/公安的 **manual** 链接
+         整行顶掉 —— 242/278 条 manual 的掩码被改判
+         （治安学 manual=思想政治1科，自动匹配结果完全不同）。
+    """
+    import subprocess
+    script = root / "tools" / "test_subject_req_resolution.py"
+    if not script.exists():
+        print("  说明  BB93 选考要求解析回归脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=300, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB93 选考要求解析回归无法执行: {e}")
+        return [f"BB93 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB93 选考要求院校解析（不留可解析空值/manual 不被顶掉/BB74 不破）",
+                 len(fails), "选考要求挂不上院校或军工口径被改判，家长端会错判能否报考",
+                 fails[:5])
+    return fails
+
+
+def _schema_ddl_alignment_synthetic(root: Path) -> list[str]:
+    """BB94：DDL 只有一个真源（data/schema.sql），脚本不得自带副本。
+
+    2026-12-18 查出：`etl/subject_req.py` 曾自带一份 DDL 副本，把
+    `core_program_subject` 主键写成 (program_id, req_id)，真源是
+    (program_id, basis_year)。这不是文档瑕疵 —— 新库上先跑该脚本，
+    错误主键会被 `CREATE TABLE IF NOT EXISTS` **永久固化**
+    （之后 schema.sql 的同名语句是 no-op，改不回来），
+    而错主键正是「自动匹配顶掉 manual 链接」的结构性成因。
+    """
+    import subprocess
+    script = root / "tools" / "test_schema_ddl_alignment.py"
+    if not script.exists():
+        print("  说明  BB94 DDL 真源一致性回归脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=300, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB94 DDL 真源一致性回归无法执行: {e}")
+        return [f"BB94 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB94 DDL 真源一致（无副本/主键正确/活库未漂移）",
+                 len(fails), "DDL 副本漂移会把错误主键固化成新库，manual 口径将被自动匹配顶掉",
+                 fails[:5])
+    return fails
+
+
+def _db_inventory_doc_alignment_synthetic(root: Path) -> list[str]:
+    """BB95：`42-数据库信息清单.md` 的表行数/视图数/覆盖率必须与活库一致。
+
+    2026-12-18 核对查出 6 处已脱节（视图数 31/32、alias 94/95、
+    core_program_subject 71,230/74,407、选考 68.0%/70.2%、
+    学科评估 35.7%/35.8%、专业级就业 1.6%/2.5%）。根因：该页数字
+    既无生成器也无守卫，ETL 扩面后没人回写 —— 家长端读到的「覆盖率」
+    与实际库长期不一致。
+    """
+    import subprocess
+    script = root / "tools" / "test_db_inventory_doc_alignment.py"
+    if not script.exists():
+        print("  说明  BB95 DB 信息清单一致性回归脚本缺失，跳过")
+        return []
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=300, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB95 DB 信息清单一致性回归无法执行: {e}")
+        return [f"BB95 执行失败: {e}"]
+    out = (p.stdout or "") + (p.stderr or "")
+    fails = [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+    if p.returncode != 0 and not fails:
+        fails = [f"退出码 {p.returncode}"]
+    _report_gate("BB95 DB 信息清单与活库一致（表行数/视图数/覆盖率）",
+                 len(fails),
+                 "清单数字与活库脱节，家长端/文档读到的覆盖率会是错的",
+                 fails[:5])
+    return fails
+
+
+def _conflict_audit_synthetic(root: Path) -> list[str]:
+    """BB87：就业指标值冲突审计必须逐条给结论，且不得把可采项写成自动写库。
+
+    112 条历史冲突里混着公式 100%、性别/民族分项、趋势下限与第三方转载；
+    如果审计只按「库内优先」一刀切，会把层级错配的真实值（宁波大学研究生
+    95.27）永久埋掉；如果一律「候选优先」，又会让第三方顶替校方原件。
+    """
+    import subprocess
+    script = root / "tools" / "employment_conflict_audit.py"
+    if not script.exists():
+        print("  说明  BB87 冲突审计脚本缺失，跳过")
+        return []
+    out_path = root / "data" / "employment" / "conflict_audit_20261216.json"
+    try:
+        p = subprocess.run([sys.executable, str(script)], capture_output=True,
+                           text=True, timeout=120, cwd=str(root))
+    except Exception as e:  # noqa: BLE001
+        print(f"  ERROR  BB87 冲突审计无法执行: {e}")
+        return [f"BB87 执行失败: {e}"]
+    fails: list[str] = []
+    if p.returncode != 0:
+        fails.append(f"退出码 {p.returncode}")
+        out = (p.stdout or "") + (p.stderr or "")
+        fails += [ln.strip() for ln in out.splitlines() if ln.strip().startswith("FAIL")]
+        return fails
+    try:
+        data = json.loads(out_path.read_text(encoding="utf-8"))
+    except Exception as e:  # noqa: BLE001
+        return [f"BB87 审计清单不可读: {e}"]
+    rows = data.get("rows", [])
+    if len(rows) < 110:
+        fails.append(f"审计覆盖不足: {len(rows)} 条")
+    if any(not r.get("verdict") or not r.get("reason") for r in rows):
+        fails.append("存在缺结论或缺理由的条目")
+    allowed = {"不可采", "需回原件", "可采待订正"}
+    bad_verdict = [r for r in rows if r.get("verdict") not in allowed]
+    if bad_verdict:
+        fails.append(f"非法结论 {len(bad_verdict)} 条")
+    # 可采项必须写明「订正」路径，且审计工具本身绝不写库
+    for r in rows:
+        if r.get("verdict") == "可采待订正" and "订正" not in (r.get("reason") or ""):
+            fails.append(f"可采项未写订正路径: {r.get('school')} {r.get('candidate_value')}")
+    src = script.read_text(encoding="utf-8")
+    if "INSERT INTO" in src or "UPDATE ref_employment_metric" in src:
+        fails.append("审计脚本含写库语句")
+    _report_gate("BB87 就业冲突审计（逐条结论/不可自动写库）",
+                 len(fails),
+                 "把第三方转载或分项误当权威值会污染校级指标", fails[:5])
     return fails
 
 

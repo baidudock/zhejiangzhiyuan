@@ -44,6 +44,77 @@ def schema_text() -> str:
     return SCHEMA.read_text(encoding="utf-8")
 
 
+def strip_sql_comments(sql: str) -> str:
+    """剥掉 SQL 注释（行注释 `--` 与块注释 `/* */`），保留字符串字面量内容。
+
+    为什么必须有：
+      · `charter_extract.py` 的注释里带引号和分号（'；'、'--'），
+        不剥就会把切分器带进错误状态；
+      · 比对活库与真源的视图定义时，注释差异会淹没真实差异
+        （2026-12-18 实测：裸字符串比对会把 32/32 视图全判成不一致）。
+    """
+    out, i, n = [], 0, len(sql)
+    while i < n:
+        c = sql[i]
+        if c == "'":
+            j = i + 1
+            while j < n:
+                if sql[j] == "'":
+                    if j + 1 < n and sql[j + 1] == "'":   # 转义的单引号
+                        j += 2
+                        continue
+                    break
+                j += 1
+            out.append(sql[i:j + 1])
+            i = j + 1
+            continue
+        if sql.startswith("--", i):
+            j = sql.find("\n", i)
+            i = n if j < 0 else j
+            out.append(" ")
+            continue
+        if sql.startswith("/*", i):
+            j = sql.find("*/", i + 2)
+            i = n if j < 0 else j + 2
+            out.append(" ")
+            continue
+        out.append(c)
+        i += 1
+    return "".join(out)
+
+
+def split_sql_statements(sql: str) -> list[str]:
+    """按分号切 SQL 语句，但**字符串字面量里的分号不算**。
+
+    `GROUP_CONCAT(x, '; ')` 这类写法会让朴素切分器把一条语句切成两半。
+    """
+    out, buf, i, n = [], [], 0, len(sql)
+    while i < n:
+        c = sql[i]
+        if c == "'":
+            j = i + 1
+            while j < n:
+                if sql[j] == "'":
+                    if j + 1 < n and sql[j + 1] == "'":
+                        j += 2
+                        continue
+                    break
+                j += 1
+            buf.append(sql[i:j + 1])
+            i = j + 1
+            continue
+        if c == ";":
+            out.append("".join(buf))
+            buf = []
+            i += 1
+            continue
+        buf.append(c)
+        i += 1
+    if "".join(buf).strip():
+        out.append("".join(buf))
+    return out
+
+
 def segment(name: str, sql: str | None = None) -> str:
     """精确提取一个 DDL 块，去掉标记行残留。标记异常一律抛错。"""
     text = sql if sql is not None else schema_text()

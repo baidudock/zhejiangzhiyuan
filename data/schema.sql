@@ -46,7 +46,13 @@ CREATE TABLE IF NOT EXISTS core_school (
     admission_url   TEXT,
     career_url      TEXT,
     website_source  TEXT,                      -- charter:<charter_id> / official_urls:<n>
-    website_verify  TEXT DEFAULT 'unverified', -- verified / unverified / rejected
+    -- ★ 这里必须用**列级** CHECK，不能用表级 CHECK。
+    --   SQLite 语法规定：表级约束（CHECK / UNIQUE / PRIMARY KEY / FOREIGN KEY）
+    --   必须排在列列表的**最后**；夹在中间 → 整份 schema.sql 在空库上
+    --   executescript 直接 syntax error（2026-12-18 实测：core_school 建不出来，
+    --   连带后面 4 个 core_school 索引 + 6 条 ALTER TABLE 全部不执行）。
+    --   列级 CHECK 与表级语义等价（NULL 都放行），且能跟着 ALTER TABLE ADD COLUMN 走。
+    website_verify  TEXT DEFAULT 'unverified'  -- verified / unverified / rejected
         CHECK (website_verify IN ('verified','unverified','rejected')),
     website_checked_at TEXT,
     created_at      TEXT DEFAULT (datetime('now'))
@@ -109,6 +115,15 @@ CREATE INDEX IF NOT EXISTS idx_prog_school      ON core_program(school_id);
 CREATE INDEX IF NOT EXISTS idx_prog_lineage     ON core_program(lineage_key);
 CREATE INDEX IF NOT EXISTS idx_prog_major       ON core_program(major_id);
 CREATE UNIQUE INDEX IF NOT EXISTS uq_prog ON core_program(program_id);
+-- ★ 2026-12-18 补录：这两个索引**一直只存在于活库**，从未进过版本库
+--   （git log -S 无命中）—— 真源与活库因此长期不一致。
+--   查询计划实测两者都在被使用（SEARCH core_program USING COVERING INDEX）：
+--     idx_cp_2025 → 按 enroll_name 过滤招生单元
+--     idx_cp_bn   → 按 base_name 过滤招生单元
+--   base_name 是「剥离方向后的基础专业名」，跨年趋势比对靠它，
+--   enroll_name 是官方招生专业名（含方向），出方案时按它定位。
+CREATE INDEX IF NOT EXISTS idx_cp_2025 ON core_program(year, school_id, enroll_name);
+CREATE INDEX IF NOT EXISTS idx_cp_bn   ON core_program(year, school_id, base_name);
 
 -- ---------------------------------------------------------------------------
 -- 4. 招生计划
@@ -1521,29 +1536,41 @@ CREATE VIEW v_school_employment AS
 SELECT s.school_id, s.name AS school_name,
     -- ★ 宽口径（毕业去向落实率）与窄口径（就业率）分列，绝不同列。
     --   两者差 1~3 个百分点，混在一列会让学校之间不可比（G-19）。
+    -- ★ 只取可用行：已隔离（[QUARANTINED]）的数据不参与展示，但仍在表里待回采。
+    --   2026-12-18 修：真源此前是**陈旧版**（无隔离过滤、无 metric_quarantined），
+    --   而活库用的是 etl/rebuild_employment_view.py 里的新版 —— 活库比真源新。
+    --   后果已实测：跑 G14 段（employment_import.py --apply）会用陈旧定义
+    --   DROP + 重建视图 → 隔离过滤消失、metric_quarantined 列消失，
+    --   `metric_count>0` 的院校从 92 掉到 0（隔离行 127 条全被算进「有数据」，
+    --   而展示字段全是 NULL → 前端显示「有 N 条」却一片空白）。
     (SELECT e.value_num FROM ref_employment_metric e
-      WHERE e.school_id=s.school_id AND e.metric_code='graduation_rate'
+      WHERE e.school_id=s.school_id AND e.metric_code='graduation_rate' AND coalesce(e.note,'') NOT LIKE '%[QUARANTINED]%'
       ORDER BY e.grad_year DESC, (e.level_scope='本科生') DESC,
                CASE e.confidence WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END DESC
       LIMIT 1) AS graduation_rate,
     (SELECT e.value_num FROM ref_employment_metric e
-      WHERE e.school_id=s.school_id AND e.metric_code='employment_rate'
+      WHERE e.school_id=s.school_id AND e.metric_code='employment_rate' AND coalesce(e.note,'') NOT LIKE '%[QUARANTINED]%'
       ORDER BY e.grad_year DESC, (e.level_scope='本科生') DESC,
                CASE e.confidence WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END DESC
       LIMIT 1) AS employment_rate,
     (SELECT e.value_num FROM ref_employment_metric e
-      WHERE e.school_id=s.school_id AND e.metric_code='direct_employment_rate'
+      WHERE e.school_id=s.school_id AND e.metric_code='direct_employment_rate' AND coalesce(e.note,'') NOT LIKE '%[QUARANTINED]%'
       ORDER BY e.grad_year DESC, (e.level_scope='本科生') DESC LIMIT 1) AS direct_employment_rate,
     (SELECT e.value_num FROM ref_employment_metric e
-      WHERE e.school_id=s.school_id AND e.metric_code='further_study_rate'
+      WHERE e.school_id=s.school_id AND e.metric_code='further_study_rate' AND coalesce(e.note,'') NOT LIKE '%[QUARANTINED]%'
       ORDER BY e.grad_year DESC, (e.level_scope='本科生') DESC LIMIT 1) AS further_study_rate,
     (SELECT e.value_num FROM ref_employment_metric e
-      WHERE e.school_id=s.school_id AND e.metric_code='overseas_study_rate'
+      WHERE e.school_id=s.school_id AND e.metric_code='overseas_study_rate' AND coalesce(e.note,'') NOT LIKE '%[QUARANTINED]%'
       ORDER BY e.grad_year DESC, (e.level_scope='本科生') DESC LIMIT 1) AS overseas_study_rate,
     (SELECT e.grad_year FROM ref_employment_metric e
-      WHERE e.school_id=s.school_id
+      WHERE e.school_id=s.school_id AND coalesce(e.note,'') NOT LIKE '%[QUARANTINED]%'
       ORDER BY e.grad_year DESC LIMIT 1) AS latest_grad_year,
-    (SELECT COUNT(*) FROM ref_employment_metric e WHERE e.school_id=s.school_id) AS metric_count
+    (SELECT COUNT(*) FROM ref_employment_metric e
+      WHERE e.school_id=s.school_id AND coalesce(e.note,'') NOT LIKE '%[QUARANTINED]%') AS metric_count,
+    -- 隔离行数：>0 表示该校有数据但来源待回采，前端应显示「待核验」而非「无数据」。
+    (SELECT COUNT(*) FROM ref_employment_metric e
+      WHERE e.school_id=s.school_id
+        AND coalesce(e.note,'') LIKE '%[QUARANTINED]%') AS metric_quarantined
 FROM core_school s;
 
 DROP VIEW IF EXISTS v_major_outlook;
@@ -2391,14 +2418,16 @@ SELECT seg.year,
   JOIN core_school  s ON s.school_id  = p.school_id;
 -- [[G23 END]]
 
--- [[SCHOOLWEB START]] G-WEB 院校官网三入口（活库增量加列；无 DROP，幂等由采集脚本保证）
-ALTER TABLE core_school ADD COLUMN website TEXT;
-ALTER TABLE core_school ADD COLUMN admission_url TEXT;
-ALTER TABLE core_school ADD COLUMN career_url TEXT;
-ALTER TABLE core_school ADD COLUMN website_source TEXT;
-ALTER TABLE core_school ADD COLUMN website_verify TEXT DEFAULT 'unverified';
-ALTER TABLE core_school ADD COLUMN website_checked_at TEXT;
--- [[SCHOOLWEB END]]
+-- ★ 2026-12-18：原先这里有一整段 `ALTER TABLE core_school ADD COLUMN
+--   website / admission_url / career_url / website_source / website_verify /
+--   website_checked_at`（G-WEB 六列）。它已**删除**，原因有二：
+--     1. 六列早已并进上面 core_school 的 CREATE TABLE，这段 ALTER 是重复的；
+--        而 SQLite 的 ALTER TABLE ADD COLUMN **不幂等** —— 在新库上执行必然
+--        `duplicate column name`，整份 schema.sql 就在这里**建不出新库**。
+--     2. 它还解释了活库与真源的列序差异：这六列是 ALTER 追加到末尾的，
+--        活库 core_school 的列序因此与真源不同（ALTER TABLE ADD COLUMN 的痕迹）。
+--   旧库（还没这六列）的升级路径走 `tools/migrate_school_web_columns.py`，
+--   它从本文件推导列定义，不自带副本。
 
 -- [[DREP START]] D级社会评价标签（软科/校友会排名与口碑；非官方，禁止进入引擎）
 -- ★ 与官方指标物理分表；CHECK 约束把「官方化」和「参与排序/预测」从结构上堵死。
