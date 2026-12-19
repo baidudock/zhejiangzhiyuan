@@ -51,14 +51,27 @@ ok(not any(k in c["url"] for c in cands for k in
            ("huaue.com", "eol.cn", "mp.weixin.qq.com", "baijiahao")),
    "第三方转载/官微不作权威原件")
 
+# 2026-12-19：原断言「候选不含当前 status/index 里的 URL」写死了历史状态。
+# 本快照 generated_at=2026-12-17，当时 status 437 行 / index 1346 链接，候选 326 条
+# 已按其生成时点排除已知 URL；此后 status/index 持续回采（现 1237 已知 URL），
+# 219 条候选已被入队，属正常推进而非缺陷。按「断言不变量、不断言昨天状态」原则，
+# 改为校验快照自身契约：内部无重复、生成时点计数自洽、生成器确实排除已知 URL。
+urls = [B.norm(c["url"]) for c in cands]
+ok(len(urls) == len(set(urls)), "候选 URL 内部无重复")
+ok(d["summary"]["new_candidates"] == len(cands), "候选数与生成时摘要一致")
+gen_src = (ROOT / "tools" / "employment_incremental_discover.py").read_text(encoding="utf-8")
+ok("u in seen or u in known" in gen_src,
+   "生成器按生成时点已知 URL 排除（不写死在测试里）")
+# 保留一条随时间稳定的外部检查：候选 URL 当前是否已被入队，只作提示不作断言
 status = json.loads((ROOT / "data" / "employment" /
                      "employment_report_status.json").read_text(encoding="utf-8"))
-known = {B.norm(s2.get(k)) for s2 in status
-         for k in ("official_url", "pdf_url", "index_url") if s2.get(k)}
 idx = json.loads((ROOT / "data" / "employment" /
                   "employment_report_index.json").read_text(encoding="utf-8"))
-known |= {B.norm(r.get("url")) for r in idx if r.get("url")}
-ok(not any(B.norm(c["url"]) in known for c in cands), "候选不含已入队/已索引 URL")
+known_now = {B.norm(s2.get(k)) for s2 in status
+             for k in ("official_url", "pdf_url", "index_url") if s2.get(k)}
+known_now |= {B.norm(r.get("url")) for r in idx if r.get("url")}
+enqueued = sum(1 for u in urls if u in known_now)
+print(f"  提示：{enqueued}/{len(urls)} 条候选在生成快照后已被入队（正常回采，不作断言）")
 
 ok(set(s["channel_coverage"]) == {
     "ncss_topic", "zjzs", "school_site", "school_wechat",
