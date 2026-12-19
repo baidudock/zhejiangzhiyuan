@@ -5,6 +5,8 @@
   - 禁止裸写「录取概率」，统一「相对把握度」。
   - 不在问答里重算引擎档位；涉及个人方案的回答只读 `vol_plan_slot` 快照。
   - 命中不了就如实说未收录，禁止编造。
+  - 多意图问题按「最具体的落点」回答：门槛词与「退档」同时出现时，落点是门槛
+    本身，不能让泛化的「退档」关键词抢答（见 COMBO_RULES，2026-12-19）。
 """
 from __future__ import annotations
 
@@ -53,6 +55,20 @@ RULES: list[tuple[tuple[str, ...], str, list[str]]] = [
       "data/registry/major_catalog_2026.json"]),
 ]
 
+# 组合意图（比单条 RULES 更具体，必须先匹配）。
+# 家长常把「门槛」和「退档」连在一句里问，例如「我家孩子色弱，会被退档吗？」。
+# 若只按 RULES 的 any() 顺序匹配，泛化的「退档」规则会先命中，答成投档机制，
+# 而用户真正关心的是体检这类章程硬条件。每条为 (词组A, 词组B, 回答, 来源)，
+# 两组词各命中至少一个才算命中。
+COMBO_RULES: list[tuple[tuple[str, ...], tuple[str, ...], str, list[str]]] = [
+    (("体检", "色弱", "色盲", "色觉"),
+     ("退档", "被退", "不符合"),
+     "会不会退档要看招生章程的硬条件：色觉等体检限制按结构化规则判定，通常作「降级提示」"
+     "而非直接剔除；只有在章程明确设限且考生不符合时才会退档，且一轮一次投档后不能补投。"
+     "请以章程原文和体检结论逐条核对。",
+     [ZJZS, "项目内 charter_clause / ref_physical_rule"]),
+]
+
 FALLBACK = ("这个问题暂未收录到标准答案，不做猜测。建议查浙江省教育考试院官网原文，"
             "或在「专业查询」里点开具体招生单元看来源与口径。")
 
@@ -89,6 +105,21 @@ def answer(question: str, plan_id: str | None = None) -> dict[str, Any]:
     dyn = _dynamic(q)
     if dyn:
         return {"question": q, "answer": dyn, "sources": [ZJZS], "matched": True}
+    # 组合意图优先：两组词各命中其一，回答更具体的那一类问题。
+    for keys_a, keys_b, text, sources in COMBO_RULES:
+        if any(k in q for k in keys_a) and any(k in q for k in keys_b):
+            out: dict[str, Any] = {"question": q, "answer": text,
+                                   "sources": sources, "matched": True}
+            if plan_id:
+                ov = service.plan_overview(plan_id)
+                if ov:
+                    out["plan"] = {"plan_id": plan_id,
+                                   "actual_slots": ov.get("actual_slots"),
+                                   "n_chase": ov.get("n_chase"),
+                                   "n_steady": ov.get("n_steady"),
+                                   "n_safe": ov.get("n_safe"),
+                                   "boundary_notes": ov.get("boundary_notes", [])}
+            return out
     for keys, text, sources in RULES:
         if any(k in q for k in keys):
             out: dict[str, Any] = {"question": q, "answer": text,

@@ -40,6 +40,19 @@ def main() -> int:
     r4 = Q.answer("就业率和毕业去向落实率是不是一回事？")
     ok("不是一回事" in r4["answer"], "两种就业口径明确区分")
 
+    # 2026-12-19 意图纠偏：门槛词 + 退档词同句出现时，落点应是门槛本身，
+    # 不能被泛化的退档规则抢答成「投档机制」。
+    r5 = Q.answer("我家孩子色弱，会被退档吗？")
+    ok(r5["matched"] and "招生章程的硬条件" in r5["answer"],
+       "色弱+退档命中体检组合规则（答硬条件而非补投机制）")
+    ok("不会再补投" not in r5["answer"],
+       "组合答案不含原退档规则的标志句（确认未被误命中）")
+
+    r6 = Q.answer("退档后还能投到第二个志愿吗？")
+    ok(r6["matched"] and "不会再补投" in r6["answer"],
+       "纯退档问题仍命中原退档规则（组合规则未误伤）")
+    ok("体检" not in r6["answer"], "纯退档答案不混入体检内容")
+
     con = service.connect()
     try:
         pid = con.execute("SELECT plan_id FROM vol_plan LIMIT 1").fetchone()[0]
