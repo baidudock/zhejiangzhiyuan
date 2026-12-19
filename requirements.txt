@@ -1,0 +1,23 @@
+# 浙江省高考志愿智能决策平台 · 依赖清单
+# 版本取自 2026-12-19 实际运行环境（Python 3.14 / pip freeze），锁定到补丁级别以保证 CI 可复现。
+# README「快速开始」的一行 pip install 由本文件取代：pip install -r requirements.txt
+
+# --- Web 服务 ---
+fastapi==0.136.0
+uvicorn==0.40.0
+pydantic==2.12.5
+
+# --- 图片 / OCR / PDF（扫描件、长图、1-bit PNG、章程与就业报告 PDF）---
+pillow==12.1.1
+numpy==2.4.2
+rapidocr-onnxruntime==1.2.3
+PyMuPDF==1.27.2.2
+pypdf==6.12.1
+
+# --- Excel / Word（招生计划 XLSX、职教目录 DOCX）---
+openpyxl==3.1.5
+xlrd==2.0.2
+python-docx==1.2.0
+
+# 说明：pdfplumber 仅在 tools/diag/_probe_*.py 诊断脚本使用，非运行必需，不列入。
+# 说明：README 原安装行缺少 pypdf / xlrd / python-docx，以本清单为准。

@@ -1,0 +1,62 @@
+name: Validate
+
+# 只读门禁：每次 push / PR 验证代码 syntax 与纯逻辑回归。
+# 边界（重要）：仓库不含 data/ 活库（README 数据说明），因此以下检查**不在本 workflow**，
+#   在自备数据的本地/CI 环境执行：
+#     - tools/healthcheck.py --strict        （需 data/gaokao.db 60 表 32 视图）
+#     - tools/data_authority_audit.py --strict（需活库 + data/employment/*.json）
+#     - tools/test_parent_perspective.py / test_parent_qa.py / test_info_ai.py（需活库）
+#     - 任何带 --apply 的脚本（写库，严禁在 CI 运行）
+# 本 workflow 的所有测试只做内存计算或写 tempfile.TemporaryDirectory，不碰 data/ 与业务库。
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    name: 语法编译与纯逻辑回归
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: 检出
+        uses: actions/checkout@v4
+
+      - name: 设置 Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+          cache: pip
+
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: 语法编译（全仓 .py）
+        run: python -m compileall -q webapp etl tools
+
+      - name: 纯逻辑回归（不依赖活库）
+        run: |
+          set -euo pipefail
+          for t in \
+            test_employment_gate_regression \
+            test_blocked_refresh \
+            test_blocked_relink \
+            test_blocked_relink_deep \
+            test_charter_fee_extract \
+            test_fee_classify \
+            test_employment_extract \
+            test_pdf_batch_guard \
+            test_schema_guard_atomic; do
+            echo "=== $t ==="
+            python "tools/$t.py"
+          done

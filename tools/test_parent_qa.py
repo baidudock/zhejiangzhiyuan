@@ -53,6 +53,32 @@ def main() -> int:
        "纯退档问题仍命中原退档规则（组合规则未误伤）")
     ok("体检" not in r6["answer"], "纯退档答案不混入体检内容")
 
+    # 2026-12-19 意图泛化回归：门槛词 × 退档词，落点应是门槛本身。
+    # 每组两条断言：命中门槛答案 + 未被泛化退档规则抢答。
+    gate_cases = [
+        ("选考科目不符合会被退档吗？", "投档前的资格门槛"),
+        ("我家孩子选科不匹配会被退档吗？", "投档前的资格门槛"),
+        ("单科成绩不够退档吗？", "单科成绩"),
+        ("外语语种不符会被退档吗？", "外语语种"),
+        ("学费没交会被退档吗？", "学费与办学性质"),
+        ("民办大学学费太贵会被退档吗？", "学费与办学性质"),
+    ]
+    for question, needle in gate_cases:
+        g = Q.answer(question)
+        ok(g["matched"] and needle in g["answer"],
+           f"{question} 命中对应门槛答案")
+        ok("不会再补投" not in g["answer"],
+           f"{question} 未被泛化退档规则抢答")
+
+    # 反向：纯门槛问题（不带结果词）仍走原 RULES，不被 COMBO_RULES 误伤。
+    for question, needle in [
+        ("选考科目要求是什么？", "以当年招生章程"),
+        ("这个学校学费多少？", "办学性质、学费和校区"),
+    ]:
+        p = Q.answer(question)
+        ok(p["matched"] and needle in p["answer"],
+           f"纯门槛问题仍走原规则：{question}")
+
     con = service.connect()
     try:
         pid = con.execute("SELECT plan_id FROM vol_plan LIMIT 1").fetchone()[0]
