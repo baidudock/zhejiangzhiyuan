@@ -480,6 +480,21 @@
       <div style="margin-top:10px"><button class="btn ghost sm" onclick="document.querySelector('.tab[data-view=line]').click()">逐条查看压线单元 ↗</button></div>
     </div>
     <div class="card">
+      <h2>就业指标冲突 · 待核实</h2>
+      <div class="hint" style="line-height:1.8">
+        下列就业指标的<b>库内值与候选值不一致</b>，且双方都不能直接采信（可能是第三方转载、
+        分项、已隔离行或层级错配）。它们<b>既不是可用数据，也不是确定错误</b>：我们标为「待核实」，
+        不采用任何一方作为结论，也不进入家长报告与推荐引擎。需要回到校方就业质量报告原件重判。
+      </div>
+      <div class="stats" id="gaps-pending-stats" style="margin-top:12px"></div>
+      <div class="stats" id="gaps-resolved-stats" style="margin-top:8px"></div>
+      <div class="hint" id="gaps-resolved-note" style="margin-top:8px; line-height:1.8"></div>
+      <div class="wrap" style="margin-top:10px"><table>
+        <thead><tr><th>院校</th><th>届次</th><th>指标</th><th>层次</th><th>库内值</th><th>候选值</th><th>为什么待核实</th><th>可以怎么核</th></tr></thead>
+        <tbody id="gaps-pending-rows"><tr><td colspan="8" class="muted">加载中…</td></tr></tbody>
+      </table></div>
+    </div>
+    <div class="card">
       <h2>按学校列出缺口</h2>
       <div class="hint">同一所学校可能同时有「专业级」和「校级」两行，分别对应不同的数据层；这里统计的是<b>被隔离的行</b>，和上面的覆盖缺口不是一回事。</div>
       <div class="wrap" style="margin-top:10px"><table>
@@ -1419,6 +1434,48 @@ async function loadGaps(force) {
         + (mg.pinned_manual ? `其中 ${fmt(mg.pinned_manual)} 所正在人工过闸，已固定列出（见「我们试过的入口」栏）。` : '')
       : '';
 
+    // ---- 就业指标冲突：待核实（不采用任何一方） ----
+    const pv = g.pending_verification || {};
+    const pvItems = pv.items || [];
+    const pendBox = $('#gaps-pending-stats');
+    if (pendBox) {
+      pendBox.innerHTML = `
+        <div class="stat"><div class="v">${fmt(pv.total || 0)}</div><div class="l">待核实冲突（院校 × 届次 × 指标）</div></div>`;
+    }
+    const pendRows = $('#gaps-pending-rows');
+    if (pendRows) {
+      pendRows.innerHTML = pvItems.map(it => {
+        const dbv = (it.db_values || []).map(v => fmt(v)).join(' / ') || '—';
+        const dbq = (it.db_rows || []).some(r => r.quarantined) ? ' <span class="flag warn">已隔离</span>' : '';
+        const cand = (it.candidate_values || []).map(v => fmt(v)).join(' / ') || '—';
+        return `<tr>
+          <td>${esc(it.school_name)}<div class="hint">${esc(it.school_id || '')}</div></td>
+          <td class="num">${esc(it.grad_year)}</td>
+          <td>${esc(it.metric_label)}<div class="hint">${esc(it.metric_code)}</div></td>
+          <td>${esc(it.level_scope || '—')}</td>
+          <td class="num">${dbv}${dbq}</td>
+          <td class="num">${cand}</td>
+          <td class="hint">${esc(it.reason || '')}</td>
+          <td class="hint">${esc(it.verify_path || '校方就业质量报告原件')}</td>
+        </tr>`;
+      }).join('') || '<tr><td colspan="8" class="muted">当前没有待核实冲突</td></tr>';
+    }
+
+    // ---- 已订正冲突：回校方原件重判后从「待核实」移出，留痕可回溯 ----
+    const rv = g.resolved_verification || {};
+    const rvItems = rv.items || [];
+    const rvBox = $('#gaps-resolved-stats');
+    if (rvBox) {
+      rvBox.innerHTML = `<div class="stat"><div class="v">${fmt(rv.total || 0)}</div><div class="l">已按校方原件订正并读回</div></div>`;
+    }
+    const rvNote = $('#gaps-resolved-note');
+    if (rvNote) {
+      rvNote.textContent = rvItems.length
+        ? rvItems.map(x => `${esc(x.school)} ${esc(x.grad_year)}届 ${esc(x.metric_label || x.metric_code)}（${esc(x.old_value)} → ${esc(x.new_value)}）`).join('；')
+          + '；' + (rv.note || '')
+        : '';
+    }
+
     // ---- 压线单元：与就业缺口正交的另一种「不知道」 ----
     const lu = g.line_units || {};
     $('#gaps-line-stats').innerHTML = (lu.batches || []).map(b => `
@@ -1537,6 +1594,14 @@ async function gapLookup() {
       ${mc.attempt?.manual_status ? `<br><span class="flag ${mc.attempt.manual_status === 'pending' ? 'warn' : 'ok'}">${esc(GAP_MANUAL_CN[mc.attempt.manual_status] || mc.attempt.manual_status)}</span>
         ${mc.attempt.manual_next ? `<span class="muted"> · ${esc(mc.attempt.manual_next)}</span>` : ''}` : ''}
       ${layers ? `<br><span class="muted">${layers}</span>` : ''}
+      ${(d.pending_verification || []).length
+        ? `<br><span class="flag warn">待核实冲突 ${d.pending_verification.length} 项</span>
+           <span class="muted">${d.pending_verification.map(x => `${esc(x.grad_year)}届 ${esc(x.metric_label)}（库内 ${fmt((x.db_values || [])[0])} / 候选 ${(x.candidate_values || []).map(v => fmt(v)).join('、')}）`).join('；')}；库内值与候选不一致，均未采信。</span>`
+        : ''}
+      ${(d.resolved_verification?.items || []).length
+        ? `<br><span class="flag">已按校方原件订正 ${d.resolved_verification.items.length} 项</span>
+           <span class="muted">${d.resolved_verification.items.map(x => `${esc(x.grad_year)}届 ${esc(x.metric_code)} ${esc(x.old_value)} → ${esc(x.new_value)}（已读回，不再是待核实）`).join('；')}</span>`
+        : ''}
       ${(d.line_units?.batches || []).length
         ? `<br><span class="flag warn">压线单元 ${fmt(d.line_units.total_units)} 个（位次未公布）</span>
            <span class="muted">${(d.line_units.batches || []).map(b => `${esc(b.batch)} ${fmt(b.units)} 个`).join('；')}；这条压线记录不进方案、不给把握度。</span>`
@@ -1616,8 +1681,19 @@ async function runSchoolEmployment() {
         </div>`;
       }
     } catch (e) { /* 缺口接口异常时只隐藏原因块，不影响主数据 */ }
+    // 校级整体指标：与专业级分层展示，不顶替任何专业的数值。
+    const sm = (r.school_metrics?.schools || []).flatMap(s =>
+      (s.metrics || []).map(m => `<tr><td>${esc(m.metric_name)}</td>
+        <td class="num">${fmt(m.value)}${esc(m.unit || '%')}</td>
+        <td>${esc(m.grad_year)}<div class="hint">${esc(m.level_scope || '全体')}</div></td>
+        <td class="hint">${esc(m.source_title || '校方报告')}
+          ${m.source_url ? `<a href="${esc(m.source_url)}" target="_blank" rel="noopener">原件 ↗</a>` : ''}</td></tr>`));
+    const smBlock = sm.length ? `
+      <div class="hint" style="margin-top:12px"><b>校级整体指标</b>（不代表单个专业）：</div>
+      <div class="wrap"><table><thead><tr><th>指标</th><th class="num">数值</th>
+        <th>届次 / 学历层</th><th>校方原文</th></tr></thead><tbody>${sm.join('')}</tbody></table></div>` : '';
     if (!r.data.length) {
-      box.innerHTML = `<div class="hint">${esc(s.results[0].name)}：专业级就业数据尚未采集或待核验，不是「没有就业」；这里不填替代数值。</div>` + whyHtml;
+      box.innerHTML = `<div class="hint">${esc(s.results[0].name)}：专业级就业数据尚未采集或待核验，不是「没有就业」；这里不填替代数值。</div>` + whyHtml + smBlock;
       return;
     }
     box.innerHTML = `<div class="hint">${esc(s.results[0].name)}：${fmt(r.majors)} 个专业，${fmt(r.rows)} 条存活指标。</div>
@@ -1628,7 +1704,7 @@ async function runSchoolEmployment() {
         <td>${esc(EMP_LABEL[x.metric_code] || x.metric_code)}</td>
         <td class="num">${fmt(x.value_num)}${esc(x.unit || '')}</td>
         <td>${esc(x.grad_year)}</td><td class="num">${fmt(x.grad_count)}</td></tr>`)).join('')}
-      </tbody></table></div>`;
+      </tbody></table></div>${smBlock}`;
   } catch (e) { box.innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
 }
 
@@ -1803,6 +1879,27 @@ async function loadReport() {
         </div>
       </div>` : '';
 
+    // 校级就业证据：与专业级严格分层——校级整体值不能顶替某个专业的数值。
+    // 每条都带届次、学历层与原件链接，家长能逐条核对。
+    const se = r.school_employment || {};
+    const seRows = (se.schools || []).flatMap(s => (s.metrics || []).map(m =>
+      `<tr><td>${esc(s.school_name)}</td>
+        <td>${esc(m.metric_name)}<div class="hint">${esc(m.caliber_note || '')}</div></td>
+        <td class="num">${m.unit === '%' ? fmt(m.value) + '%' : fmt(m.value) + esc(m.unit || '')}</td>
+        <td>${esc(m.grad_year ?? '—')}<div class="hint">${esc(m.level_scope || '全体')}</div></td>
+        <td class="hint">${esc(m.source_title || '校方就业质量报告')}
+          ${m.source_url ? `<a href="${esc(m.source_url)}" target="_blank" rel="noopener">原件 ↗</a>` : ''}</td></tr>`));
+    const seBlock = seRows.length ? `
+      <div class="report-block">
+        <h3>校级就业证据（${fmt(se.metric_count || seRows.length)} 项 · 已核到校方原件）</h3>
+        <div class="hint" style="margin-bottom:8px">${esc(se.note || '')}</div>
+        <div class="wrap"><table><thead><tr><th>院校</th><th>指标</th>
+          <th class="num">数值</th><th>届次 / 学历层</th><th>校方原文</th></tr></thead>
+          <tbody>${seRows.join('')}</tbody></table></div>
+        <div class="hint" style="margin-top:8px">校级指标只反映该校整体，
+          <b>不代表您报的这个专业的就业情况</b>；专业级命中不了就写未收录，不用校级数顶替。</div>
+      </div>` : '';
+
     // 校级就业数据届次可用性：某届没发布 ≠ 这所学校没有任何就业数据。
     const sey = r.school_employment_years || {};
     const seyBlock = (sey.schools || []).length ? `
@@ -1865,6 +1962,7 @@ async function loadReport() {
           <tbody>${snItems}</tbody></table></div>
       </div>
       ${meBlock}
+      ${seBlock}
       ${seyBlock}
       ${pbBlock}
       <div class="report-block">

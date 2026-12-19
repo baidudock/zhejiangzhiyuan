@@ -12,9 +12,13 @@
 from __future__ import annotations
 
 import sqlite3
+import sys
+from pathlib import Path
 from typing import Any
 
 import service
+
+ROOT = Path(__file__).resolve().parents[1]
 
 LIVE = ("coalesce(note,'') NOT LIKE '%[QUARANTINED]%' "
         "AND coalesce(note,'') NOT LIKE '%[SUPERSEDED]%'")
@@ -25,14 +29,39 @@ def _rows(con: sqlite3.Connection, sql: str, args: tuple = ()) -> list[dict[str,
 
 
 def search_schools(keyword: str, limit: int = 20) -> dict[str, Any]:
-    """按校名找 school_id（分析页用；只返回身份信息，不返回指标）。"""
+    """按校名找 school_id（分析页用；只返回身份信息，不返回指标）。
+
+    ★ 2026-12-17：**更名旧称也能搜到**。旧名经 `core_school_alias` 归一到现行
+      院校后再返回，避免家长搜「上海电力学院」查不到「上海电力大学」。
+      命中结果按 canonical 去重（同一所学校不出现两次）。
+    """
     con = service.connect()
     try:
         rows = _rows(con, """SELECT school_id, name, level, province, city
                               FROM core_school WHERE name LIKE ?
                               ORDER BY (name=?) DESC, name LIMIT ?""",
                      (f"%{keyword}%", keyword, limit))
-        return {"keyword": keyword, "results": rows}
+        sys.path.insert(0, str(ROOT / "etl"))
+        from school_alias_index import build_school_name_index
+        idx = build_school_name_index(con)
+
+        cands: list[str] = []
+        exact = idx.get((keyword or "").strip())
+        if exact:
+            cands.append(exact)
+        for r in rows:
+            sid = idx.get((r["name"] or "").strip(), r["school_id"])
+            if sid and sid not in cands:
+                cands.append(sid)
+        cands = cands[:max(1, limit)]
+        if not cands:
+            return {"keyword": keyword, "results": []}
+        ph = ",".join("?" * len(cands))
+        detail = _rows(con, """SELECT school_id, name, level, province, city
+                               FROM core_school WHERE school_id IN (%s)
+                               ORDER BY (name=?) DESC, name""" % ph,
+                      tuple(cands) + (keyword,))
+        return {"keyword": keyword, "results": detail}
     finally:
         con.close()
 
@@ -143,6 +172,72 @@ def school_major_trend(school_id: str, major: str) -> dict[str, Any]:
         return {"school_id": school_id, "major": major, "rows": rows}
     finally:
         con.close()
+
+
+SCHOOL_METRIC_CN = {
+    "graduation_rate": ("毕业去向落实率", "校级总体/对应学历层的毕业去向落实率"),
+    "employment_rate": ("就业率", "该校该届的就业率（与落实率不同口径，不混用）"),
+    "further_study_rate": ("境内升学率", "只含境内升学，不含出国出境"),
+    "overseas_study_rate": ("出国出境率", "出国出境留学的占比"),
+    "avg_monthly_salary": ("平均月收入", "校方报告的毕业生实际月收入，不是期待薪酬"),
+    "region_zhejiang_share": ("省内就业占比", "在浙江省内就业的毕业生占比"),
+}
+
+
+def school_level_employment(school_ids: list[str]) -> dict[str, Any]:
+    """方案内院校的校级就业指标（只读、只取存活行）。
+
+    与专业级就业严格分层：校级值不能顶替专业级，前端必须明写这一点。
+    每条携带届次、学历层、来源标题与原文链接，供家长逐条核对。
+    """
+    ids: list[str] = []
+    seen: set[str] = set()
+    for sid in school_ids:
+        if sid and sid not in seen:
+            seen.add(sid)
+            ids.append(sid)
+    if not ids:
+        return {"available": False, "schools": []}
+    con = service.connect()
+    try:
+        rows: list[dict[str, Any]] = []
+        for i in range(0, len(ids), 200):
+            chunk = ids[i:i + 200]
+            ph = ",".join("?" * len(chunk))
+            rows.extend(_rows(con, f"""SELECT m.school_id, s.name AS school_name,
+                       m.metric_id, m.metric_code, m.value_num, m.unit, m.grad_year,
+                       m.level_scope, m.source_title, m.source_url,
+                       m.source_type, m.confidence
+                  FROM ref_employment_metric m
+                  JOIN core_school s ON s.school_id = m.school_id
+                 WHERE m.school_id IN ({ph}) AND m.grad_year IS NOT NULL AND {LIVE}
+                 ORDER BY s.name, m.grad_year DESC, m.metric_code, m.level_scope""",
+                             tuple(chunk)))
+    finally:
+        con.close()
+    grouped: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        cn, note = SCHOOL_METRIC_CN.get(
+            r["metric_code"], (r["metric_code"], "按校方报告原文口径"))
+        e = grouped.setdefault(r["school_id"], {
+            "school_id": r["school_id"], "school_name": r["school_name"],
+            "metrics": []})
+        e["metrics"].append({
+            "metric_id": r["metric_id"], "metric_code": r["metric_code"],
+            "metric_name": cn, "caliber_note": note,
+            "value": r["value_num"], "unit": r["unit"] or "%",
+            "grad_year": r["grad_year"], "level_scope": r["level_scope"] or "全体",
+            "source_title": r["source_title"], "source_url": r["source_url"],
+            "source_type": r["source_type"], "confidence": r["confidence"],
+        })
+    out = [grouped[sid] for sid in ids if sid in grouped]
+    return {
+        "available": bool(out), "schools": out,
+        "metric_count": sum(len(x["metrics"]) for x in out),
+        "note": ("这里是校方就业质量报告中的校级整体指标，已核到原件并标注届次、"
+                 "学历层与来源链接。校级数值不代表某个具体专业的就业情况；"
+                 "某届未列出可能是校方未发布或尚未取到原件，均不代表就业好坏。"),
+    }
 
 
 def school_employment(school_id: str, grad_year: int | None = None) -> dict[str, Any]:

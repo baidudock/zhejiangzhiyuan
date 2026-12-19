@@ -19,6 +19,7 @@ from __future__ import annotations
 from typing import Any
 
 import service
+import analysis
 
 ZJZS = "https://www.zjzs.net/col/col27/index.html"
 
@@ -197,6 +198,8 @@ def one_page_report(plan_id: str) -> dict[str, Any]:
     # 但真实情况常常是：某几届报告已入库、另几届官网明示暂不公开。
     # 这里按学校给出届次可用性，避免把「某届没发布」说成「什么都没有」。
     school_emp = _school_employment_years_block(slots)
+    school_emp_evidence = analysis.school_level_employment(
+        [s.get("school_id") for s in slots])
 
     # ---- 5. 数据依据（来源徽章 + 年份 + 口径）----
     n_verified = sum(1 for s in slots if s.get("site_badge") == "verified")
@@ -256,6 +259,7 @@ def one_page_report(plan_id: str) -> dict[str, Any]:
         "dual_high": dual_high,
         "major_employment": major_emp,
         "school_employment_years": school_emp,
+        "school_employment": school_emp_evidence,
         "physical_baseline": phys_base,
         "evidence": evidence,
         "todo": todo,

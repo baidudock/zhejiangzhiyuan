@@ -49,6 +49,9 @@ import parent_report as parent_report_mod  # noqa: E402
 import catalog  # noqa: E402
 import gaps  # noqa: E402
 import line_units  # noqa: E402
+import info_center as info_center_mod  # noqa: E402
+import info_ai as info_ai_mod  # noqa: E402
+import info_channels as info_channels_mod  # noqa: E402
 # ★ 必须用别名：本模块的路由函数就叫 plan_export，同名会把模块顶掉，
 #   运行期表现为 AttributeError: 'function' object has no attribute 'fetch'。
 #   旧代码把它 import 在函数体内（局部作用域）才侥幸没撞上。
@@ -124,6 +127,11 @@ class PhysicalOption(BaseModel):
     value: float | None = None
 
 
+class InfoAskRequest(BaseModel):
+    question: str = Field(..., min_length=2, max_length=200, description="家长/考生提问")
+    limit: int = Field(5, ge=1, le=20, description="最多返回多少条结构化证据")
+
+
 # --------------------------------------------------------------------------
 # 页面
 # --------------------------------------------------------------------------
@@ -140,6 +148,77 @@ def index() -> HTMLResponse:
         page.read_text(encoding="utf-8"),
         headers={"Cache-Control": "no-store, must-revalidate"},
     )
+
+
+@app.get("/info", response_class=HTMLResponse)
+def info_center_page() -> HTMLResponse:
+    """P3 信息中心原型：五主题 × A/B/C 三层，独立于家长一页纸。"""
+    page = STATIC / "info_center.html"
+    if not page.exists():
+        return HTMLResponse("<h1>信息中心原型未生成：webapp/static/info_center.html</h1>",
+                            status_code=500)
+    return HTMLResponse(
+        page.read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store, must-revalidate"},
+    )
+
+
+@app.get("/api/info/topics")
+def info_center_topics() -> dict[str, Any]:
+    """五个主题在 A/B/C 三层的条目数。"""
+    return info_center_mod.topics_summary()
+
+
+@app.get("/api/info/entries")
+def info_center_entries(topic: str, tier: str,
+                        limit: int = Query(12, ge=1, le=50),
+                        offset: int = Query(0, ge=0)) -> dict[str, Any]:
+    """按主题/层次取只读条目；B 层来自独立参考层索引。"""
+    try:
+        return info_center_mod.entries(topic, tier, limit=limit, offset=offset)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/info/ask")
+def info_ask(req: InfoAskRequest) -> dict[str, Any]:
+    """P4：确定性工具取数 + 后置校验；默认不调用外部模型。"""
+    return info_ai_mod.answer_question(req.question, limit=req.limit)
+
+
+@app.get("/channels", response_class=HTMLResponse)
+def info_channels_page() -> HTMLResponse:
+    """分渠道信息聚类看板：官方渠道 / 其他渠道 / 未知缺口。"""
+    page = STATIC / "info_channels.html"
+    if not page.exists():
+        return HTMLResponse("<h1>渠道看板未生成：webapp/static/info_channels.html</h1>",
+                            status_code=500)
+    return HTMLResponse(
+        page.read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store, must-revalidate"},
+    )
+
+
+@app.get("/api/info/channels")
+def info_channels_summary() -> dict[str, Any]:
+    """各渠道的条目数与层次分布。"""
+    return info_channels_mod.summary()
+
+
+@app.get("/api/info/channels/entries")
+def info_channels_entries(channel: str = "all", topic: str = "all",
+                          tier: str | None = None,
+                          limit: int = Query(12, ge=1, le=200),
+                          offset: int = Query(0, ge=0),
+                          kw: str | None = Query(None, max_length=80),
+                          channels: str | None = Query(None, max_length=300)) -> dict[str, Any]:
+    """按渠道/主题/层次/关键词取只读条目。"""
+    try:
+        return info_channels_mod.entries(channel=channel, topic=topic, tier=tier,
+                                         limit=limit, offset=offset, kw=kw,
+                                         channels=channels)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 # --------------------------------------------------------------------------
@@ -242,8 +321,14 @@ def analysis_group(
 @app.get("/api/analysis/school/{school_id}/employment")
 def analysis_school_employment(school_id: str,
                                grad_year: int | None = None) -> dict[str, Any]:
-    """某校各专业的就业画像汇总（只取存活、同指标取最新届最大样本）。"""
-    return analysis.school_employment(school_id, grad_year)
+    """某校各专业的就业画像汇总（只取存活、同指标取最新届最大样本）。
+
+    同响应附 `school_metrics`：校级整体指标，带届次/学历层/原件链接，
+    与专业级就业严格分层，不互相顶替。
+    """
+    result = analysis.school_employment(school_id, grad_year)
+    result["school_metrics"] = analysis.school_level_employment([school_id])
+    return result
 
 
 @app.get("/api/analysis/school/{school_id}/major-trend")

@@ -1,0 +1,485 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>信息聚类看板 · 浙江高考志愿系统</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --ink:#1b2432; --muted:#6b7688; --line:#e3e7ee;
+    --a:#1d4ed8; --a-bg:#eef4ff; --b:#b45309; --b-bg:#fff7ea; --c:#5b6472; --c-bg:#f1f3f6;
+    --off:#0f766e; --off-bg:#e6f7f4; --warn:#b91c1c;
+    --grad1:#4338ca; --grad2:#7c3aed;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.55}
+  .wrap{max-width:1360px;margin:0 auto;padding:0 20px 56px}
+  header.hero{background:linear-gradient(135deg,var(--grad1) 0%,var(--grad2) 100%);color:#fff;padding:30px 26px 26px;border-radius:0 0 18px 18px;margin-bottom:18px}
+  .hero-top{display:flex;justify-content:space-between;gap:22px;align-items:flex-start;flex-wrap:wrap}
+  .hero h1{margin:0 0 8px;font-size:25px;letter-spacing:.01em}
+  .hero .lead{margin:0;max-width:760px;font-size:14px;opacity:.94}
+  .hero .stamp{text-align:right;font-size:12px;opacity:.9;white-space:nowrap}
+  .hero-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-top:20px}
+  .hstat{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);border-radius:11px;padding:10px 12px}
+  .hstat .k{display:block;font-size:11px;opacity:.86;margin-bottom:3px}
+  .hstat .v{font-size:19px;font-weight:700}
+  .hstat .v small{font-size:11px;font-weight:500;opacity:.85;margin-left:3px}
+  .policy-line{margin-top:16px;padding:9px 12px;border-radius:9px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.24);font-size:12.5px}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:16px}
+  .ctrl-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .ctrl-row + .ctrl-row{margin-top:11px}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fff}
+  .seg button{border:0;background:#fff;color:var(--muted);padding:8px 13px;cursor:pointer;font-size:13px;border-right:1px solid var(--line)}
+  .seg button:last-child{border-right:0}
+  .seg button.active{background:var(--ink);color:#fff}
+  .seg button:hover:not(.active){background:#f3f5f9}
+  select,input[type=search]{padding:8px 11px;border:1px solid var(--line);border-radius:9px;font-size:13px;background:#fff;color:var(--ink);font-family:inherit}
+  input[type=search]{min-width:250px;flex:1}
+  .hint{font-size:12px;color:var(--muted)}
+  .hint b{color:var(--ink)}
+  .chan-bar{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}
+  .chan{display:block;text-align:left;border:1px solid var(--line);background:#fff;border-radius:11px;padding:10px 12px;cursor:pointer;transition:.15s}
+  .chan:hover{border-color:#b7c1d2}
+  .chan.active{border-color:var(--ink);box-shadow:0 0 0 2px rgba(27,36,50,.08)}
+  .chan .cn{font-size:13px;font-weight:600;display:flex;justify-content:space-between;gap:8px;align-items:center}
+  .chan .cn em{font-style:normal;font-size:11px;color:var(--muted);font-weight:600}
+  .chan .cd{font-size:11px;color:var(--muted);margin:5px 0 8px;line-height:1.45;min-height:31px}
+  .meter{display:flex;height:6px;border-radius:4px;overflow:hidden;background:#eef0f4}
+  .meter i{display:block;height:100%}
+  .meter i.a{background:var(--a)} .meter i.b{background:#d97706} .meter i.c{background:#94a3b8}
+  .chan .cl{margin-top:6px;font-size:11px;color:var(--muted);display:flex;gap:8px;flex-wrap:wrap}
+  .chan .cl b{color:var(--ink);font-weight:600}
+  .group{margin-bottom:16px}
+  .group-head{display:flex;justify-content:space-between;gap:14px;align-items:flex-start;padding:12px 15px;background:#fff;border:1px solid var(--line);border-radius:13px;border-bottom-left-radius:0;border-bottom-right-radius:0}
+  .group-head h2{margin:0;font-size:17px;display:flex;align-items:center;gap:9px}
+  .group-head h2 .dot{width:9px;height:9px;border-radius:50%;background:var(--ink)}
+  .group-head p{margin:4px 0 0;font-size:12px;color:var(--muted);max-width:760px}
+  .group-head .gp{font-size:11.5px;color:var(--muted);text-align:right;white-space:nowrap}
+  .group-body{background:#fff;border:1px solid var(--line);border-top:0;border-radius:0 0 13px 13px;padding:12px;display:flex;flex-direction:column;gap:10px}
+  .item{border:1px solid var(--line);border-radius:11px;padding:12px 13px;background:#fff}
+  .item.b{background:#fffdf7;border-color:#f0e0c6}
+  .item.c{background:#fafbfc;border-color:#e6e9ee}
+  .item h3{margin:0 0 7px;font-size:14px;line-height:1.45;font-weight:600}
+  .badges{display:flex;flex-wrap:wrap;gap:5px;margin-bottom:8px}
+  .badge{font-size:10.5px;padding:2px 7px;border-radius:5px;border:1px solid var(--line);color:var(--muted);background:#fff}
+  .badge.tier-a{background:var(--a-bg);color:var(--a);border-color:#d6e3ff;font-weight:700}
+  .badge.tier-b{background:var(--b-bg);color:var(--b);border-color:#f0dfc4;font-weight:700}
+  .badge.tier-c{background:var(--c-bg);color:var(--c);border-color:#dfe3ea;font-weight:700}
+  .badge.kind-official{background:var(--off-bg);color:var(--off);border-color:#c4e9e2;font-weight:700}
+  .badge.kind-other{background:var(--b-bg);color:var(--b);border-color:#f0dfc4;font-weight:700}
+  .meta{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:11.5px;color:var(--muted);margin-bottom:8px}
+  .meta span b{color:#475569;font-weight:600}
+  .note{font-size:12px;color:#475569;margin:6px 0 0;line-height:1.55}
+  .val{margin-top:8px;padding:7px 9px;border-radius:7px;font-size:13px;font-weight:700;display:inline-block}
+  .val.a{background:var(--a-bg);color:var(--a)} .val.b{background:var(--b-bg);color:var(--b)}
+  .val small{font-weight:500;opacity:.85;margin-left:5px}
+  .src{display:inline-block;margin-top:8px;font-size:11.5px;color:var(--a);text-decoration:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .src:hover{text-decoration:underline}
+  .empty{padding:26px 14px;text-align:center;color:var(--muted);font-size:13px}
+  .pager{display:flex;gap:10px;align-items:center;justify-content:center;margin:6px 0 16px}
+  .pager-btn{border:1px solid var(--line);background:#fff;border-radius:8px;padding:7px 13px;font-size:13px;cursor:pointer;color:var(--ink)}
+  .pager-btn:disabled{opacity:.45;cursor:not-allowed}
+  .pager-txt{font-size:12px;color:var(--muted)}
+  .foot{background:#fff;border:1px solid var(--line);border-radius:13px;padding:14px 16px;color:var(--muted);font-size:12px;margin-top:6px}
+  .foot b{color:var(--warn)}
+  .foot ul{margin:8px 0 0;padding-left:18px}
+  .foot li{margin:3px 0}
+  @media(max-width:900px){.hero-stats{grid-template-columns:repeat(2,1fr)}.group-head{flex-direction:column}.group-head .gp{text-align:left}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="hero-top">
+      <div>
+        <h1>信息聚类看板 <span style="font-size:13px;font-weight:500;opacity:.9">多渠道聚合 · 分层不混算</span></h1>
+        <p class="lead">把高考相关信息按<b>采集渠道</b>重新组织：主管机构/考试院、院校与专业基础库、招生章程、校方就业质量报告、第三方调研、社会评价榜单、定性整理与问卷，以及未知缺口。每个渠道都标清来源、层次与口径。</p>
+      </div>
+      <div class="stamp">快照时间<br><span id="stamp">—</span></div>
+    </div>
+    <div class="hero-stats" id="hero-stats"></div>
+    <div class="policy-line">⚠ <b>官方渠道 ≠ 其他渠道</b>：官方渠道数据已过口径闸门；其他渠道（第三方调研、社会评价、转载）仅作背景参考，<b>不与官方值比较、不进方案引擎</b>；未知缺口明确写「我们不知道」，不用相似学校或同校其它专业顶替。</div>
+  </header>
+
+  <section class="panel">
+    <div class="ctrl-row">
+      <div class="seg" id="view-seg"></div>
+      <select id="topic-sel" aria-label="主题"></select>
+      <select id="tier-sel" aria-label="层次">
+        <option value="">全部层次</option>
+        <option value="A">权威层 A</option>
+        <option value="B">参考层 B</option>
+        <option value="C">未知层 C</option>
+      </select>
+    </div>
+    <div class="ctrl-row">
+      <input type="search" id="kw" placeholder="关键词过滤：学校名 / 专业名 / 报告标题 / 指标名" aria-label="关键词">
+      <span class="hint" id="result-hint">—</span>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="chan-bar" id="chan-bar"></div>
+  </section>
+
+  <div id="groups"></div>
+  <div class="pager" id="pager"></div>
+
+  <section class="panel" id="digest-panel" hidden>
+    <h2 style="margin:0 0 8px;font-size:16px">周期采集摘要</h2>
+    <div id="digest-body"></div>
+  </section>
+
+  <div class="foot">
+    口径提醒：
+    <ul>
+      <li><b>不把第三方薪酬、问卷满意度、社会评价榜单写成官方就业指标</b>；索引中标为权威但来源是第三方转载的条目已在本页降为参考层并注明原因。</li>
+      <li>专业热度只展示可核验代理指标（计划、目录、选科要求），<b>不冒充就业率</b>。</li>
+      <li>缺失数据不以同校 / 同类校数值顶替；官方原件但未过口径闸门的条目保留拒收原因，仅作参考。</li>
+      <li>本页为只读快照：数据来自 P1 权威/未知索引与 P2 独立参考层索引，不写业务库。</li>
+    </ul>
+  </div>
+</div>
+
+<script id="info-channels-data" type="application/json">__INFO_CHANNELS_DATA__</script>
+<script>
+(function(){
+  const DATA = JSON.parse(document.getElementById('info-channels-data').textContent);
+  const BLOCKS = DATA.blocks || {};
+  const CHANNELS = DATA.channels || [];
+  const TOPIC_LABEL = {
+    school:'院校认知', major_heat:'专业热度', employment_salary:'就业与薪资',
+    fit_gate:'适配与门槛', other:'其它高考信息'
+  };
+  const OFFICIAL = ['authority','school_base','charter','school_report'];
+  const OTHER = ['third_party','reputation','other_ref'];
+  let view = 'all';       // all / official / other / gap
+  let channel = 'all';
+  let topic = '';
+  let tier = '';
+  let kw = '';
+  let live = false;       // 服务环境下走 API 取全量；静态预览用内嵌快照
+  let liveByChannel = {}; // channel -> {items, total}
+  let liveTotal = 0;
+  const PAGE = 60;        // 每个渠道单页条数
+  let offset = 0;
+
+  function el(tag, cls, text){
+    const n = document.createElement(tag);
+    if(cls) n.className = cls;
+    if(text !== undefined && text !== null) n.textContent = String(text);
+    return n;
+  }
+  function channelDef(code){
+    return CHANNELS.find(c => c.code === code) || null;
+  }
+  function matchItem(it){
+    if(topic && it.topic !== topic) return false;
+    if(tier && it.tier !== tier) return false;
+    if(view === 'official' && OFFICIAL.indexOf(it.channel) < 0) return false;
+    if(view === 'other' && OTHER.indexOf(it.channel) < 0) return false;
+    if(view === 'gap' && it.channel !== 'gap') return false;
+    if(kw){
+      const hay = [it.title, it.source_title, it.source_group, it.metric_code, it.note, it.source_url]
+        .filter(Boolean).join(' ').toLowerCase();
+      if(hay.indexOf(kw.toLowerCase()) < 0) return false;
+    }
+    return true;
+  }
+  function itemsOf(code){
+    const blk = BLOCKS[code] || {items:[]};
+    if(live){
+      const liveBlk = liveByChannel[code];
+      if(liveBlk) return liveBlk.items.filter(matchItem);
+    }
+    return blk.items.filter(matchItem);
+  }
+
+  function liveUrl(code){
+    const q = new URLSearchParams();
+    q.set('channel', code);
+    q.set('topic', topic || 'all');
+    if(tier) q.set('tier', tier);
+    if(kw) q.set('kw', kw);
+    q.set('limit', String(PAGE));
+    q.set('offset', String(offset));
+    return '/api/info/channels/entries?' + q.toString();
+  }
+
+  // 按渠道分别取数：每个渠道各出一页，避免前 60 条全被官方基础库占满，
+  // 导致「仅其他渠道」这类筛选看不到东西。
+  function loadLive(){
+    if(location.protocol === 'file:') return Promise.resolve();
+    const codes = CHANNELS.filter(function(c){
+      if(channel !== 'all' && channel !== c.code) return false;
+      if(view === 'official') return OFFICIAL.indexOf(c.code) >= 0;
+      if(view === 'other') return OTHER.indexOf(c.code) >= 0;
+      if(view === 'gap') return c.code === 'gap';
+      return true;
+    }).map(function(c){ return c.code; });
+    if(!codes.length){ live = true; liveByChannel = {}; liveTotal = 0; return Promise.resolve(); }
+    const jobs = codes.map(function(code){
+      return fetch(liveUrl(code)).then(function(r){
+        if(!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      }).then(function(d){
+        return [code, {items: d.items || [], total: d.total || 0}];
+      });
+    });
+    return Promise.all(jobs).then(function(pairs){
+      const out = {};
+      let total = 0;
+      pairs.forEach(function(p){ out[p[0]] = p[1]; total += p[1].total; });
+      live = true;
+      liveByChannel = out;
+      liveTotal = total;
+    }).catch(function(){
+      live = false;   // 取不到就退回内嵌快照，不静默显示空结果
+    });
+  }
+
+  function itemCard(it){
+    const box = el('article','item ' + it.tier.toLowerCase());
+    box.appendChild(el('h3', null, it.title || '未命名记录'));
+    const bd = el('div','badges');
+    bd.appendChild(el('span','badge tier-' + it.tier.toLowerCase(), it.tier_label));
+    bd.appendChild(el('span','badge ' + (OFFICIAL.indexOf(it.channel) >= 0 ? 'kind-official' : 'kind-other'),
+      OFFICIAL.indexOf(it.channel) >= 0 ? '官方渠道' : '其他渠道'));
+    bd.appendChild(el('span','badge', it.source_group));
+    if(it.grad_year) bd.appendChild(el('span','badge', it.grad_year + '届'));
+    if(it.level_scope) bd.appendChild(el('span','badge', it.level_scope));
+    bd.appendChild(el('span','badge', it.state_label));
+    if(it.demoted) bd.appendChild(el('span','badge tier-b','第三方转载 · 已降层'));
+    box.appendChild(bd);
+    const m = el('div','meta');
+    [['主题', TOPIC_LABEL[it.topic] || it.topic], ['来源类型', it.source_type || '—'],
+     ['样本量', it.sample_n !== null && it.sample_n !== undefined ? it.sample_n : (it.sample_note || '未披露')],
+     ['核验', it.verified_at || it.collected_at || '未核验']].forEach(function(p){
+      const s = el('span');
+      s.appendChild(el('b', null, p[0] + '：'));
+      s.appendChild(document.createTextNode(p[1] === null || p[1] === undefined || p[1] === '' ? '—' : String(p[1])));
+      m.appendChild(s);
+    });
+    box.appendChild(m);
+    if(it.value !== null && it.value !== undefined){
+      const v = el('div','val ' + it.tier.toLowerCase());
+      v.textContent = (it.tier === 'B' ? '参考值：' : '记录：') + it.value + (it.unit ? ' ' + it.unit : '');
+      v.appendChild(el('small', null, it.tier === 'B' ? '非官方口径，不与官方值比较' : '仅代表本条来源'));
+      box.appendChild(v);
+    }
+    if(it.value_note) box.appendChild(el('p','note', it.value_note));
+    if(it.unknown_reason) box.appendChild(el('p','note','缺口原因：' + it.unknown_reason));
+    if(it.note) box.appendChild(el('p','note', it.note));
+    if(it.source_url && /^https?:\/\//.test(it.source_url)){
+      const a = el('a','src','查看原文 ↗');
+      a.href = it.source_url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      box.appendChild(a);
+    }
+    return box;
+  }
+
+  function renderHero(){
+    const st = document.getElementById('hero-stats');
+    st.textContent = '';
+    const d = DATA.digest || {};
+    const rows = [
+      ['聚类条目', DATA.total ? DATA.total.all : 0, '条'],
+      ['官方渠道 A', DATA.total ? DATA.total.A : 0, '条'],
+      ['其他渠道 B', DATA.total ? DATA.total.B : 0, '条'],
+      ['未知缺口 C', DATA.total ? DATA.total.C : 0, '条'],
+      ['指标库', d.metric_rows === undefined ? '—' : d.metric_rows, '行'],
+      ['待复核候选', d.new_candidates === undefined ? '—' : d.new_candidates, '条']
+    ];
+    rows.forEach(function(p){
+      const box = el('div','hstat');
+      box.appendChild(el('span','k', p[0]));
+      const v = el('span','v', p[1]);
+      v.appendChild(el('small', null, p[2]));
+      box.appendChild(v);
+      st.appendChild(box);
+    });
+    document.getElementById('stamp').textContent = DATA.generated_at || '—';
+  }
+
+  function renderViewSeg(){
+    const seg = document.getElementById('view-seg');
+    seg.textContent = '';
+    [['all','全部渠道'],['official','仅官方渠道'],['other','仅其他渠道'],['gap','未知缺口']].forEach(function(p){
+      const b = el('button', view === p[0] ? 'active' : '', p[1]);
+      b.onclick = function(){ view = p[0]; channel = 'all'; refresh(); };
+      seg.appendChild(b);
+    });
+  }
+
+  function renderTopicSel(){
+    const sel = document.getElementById('topic-sel');
+    if(sel.options.length) return;
+    sel.appendChild(new Option('全部主题', ''));
+    Object.keys(TOPIC_LABEL).forEach(function(t){ sel.appendChild(new Option(TOPIC_LABEL[t], t)); });
+    sel.onchange = function(){ topic = sel.value; refresh(); };
+  }
+
+  function renderChanBar(){
+    const bar = document.getElementById('chan-bar');
+    bar.textContent = '';
+    const all = document.createElement('div');
+    CHANNELS.forEach(function(c){
+      const b = el('button','chan' + (channel === c.code ? ' active' : ''));
+      const cn = el('div','cn');
+      cn.appendChild(el('span', null, c.label));
+      cn.appendChild(el('em', null, c.total + ' 条'));
+      b.appendChild(cn);
+      b.appendChild(el('div','cd', c.desc));
+      const m = el('div','meter');
+      const tot = Math.max(c.total, 1);
+      [['a', c.A], ['b', c.B], ['c', c.C]].forEach(function(p){
+        const i = document.createElement('i');
+        i.className = p[0];
+        i.style.width = (p[1] / tot * 100).toFixed(2) + '%';
+        m.appendChild(i);
+      });
+      b.appendChild(m);
+      const cl = el('div','cl');
+      [['A', c.A], ['B', c.B], ['C', c.C]].forEach(function(p){
+        const s = el('span');
+        s.appendChild(document.createTextNode(p[0] + ' '));
+        s.appendChild(el('b', null, p[1]));
+        cl.appendChild(s);
+      });
+      b.appendChild(cl);
+      b.onclick = function(){ channel = c.code; refresh(); };
+      bar.appendChild(b);
+    });
+  }
+
+  function renderGroups(){
+    const wrap = document.getElementById('groups');
+    wrap.textContent = '';
+    let shown = 0;
+    const order = CHANNELS.filter(function(c){
+      if(view === 'official') return OFFICIAL.indexOf(c.code) >= 0;
+      if(view === 'other') return OTHER.indexOf(c.code) >= 0;
+      if(view === 'gap') return c.code === 'gap';
+      return true;
+    });
+    order.forEach(function(c){
+      const items = itemsOf(c.code);
+      if(channel !== 'all' && channel !== c.code) return;
+      if(!items.length) return;
+      shown += items.length;
+      const g = el('section','group');
+      const head = el('div','group-head');
+      const left = el('div');
+      const h = el('h2');
+      const dot = el('span','dot');
+      if(OFFICIAL.indexOf(c.code) >= 0) dot.style.background = 'var(--off)';
+      else if(c.code === 'gap') dot.style.background = 'var(--c)';
+      else dot.style.background = 'var(--b)';
+      h.appendChild(dot);
+      h.appendChild(document.createTextNode(c.label));
+      left.appendChild(h);
+      left.appendChild(el('p', null, c.policy));
+      head.appendChild(left);
+      const gp = el('div','gp');
+      gp.textContent = '渠道共 ' + c.total + ' 条｜本页展示 ' + items.length + ' 条' +
+        (live ? '（第 ' + (offset + 1) + '–' + (offset + PAGE) + ' 条）' : '');
+      head.appendChild(gp);
+      g.appendChild(head);
+      const body = el('div','group-body');
+      items.forEach(function(it){ body.appendChild(itemCard(it)); });
+      g.appendChild(body);
+      wrap.appendChild(g);
+    });
+    if(!shown){
+      const box = el('section','panel');
+      box.appendChild(el('div','empty','当前筛选条件下没有条目。可能是快照只含每个渠道的代表性条目——在服务环境（/channels）下会自动取全量数据。'));
+      wrap.appendChild(box);
+    }
+    const scope = channel === 'all' ? '全部渠道' : (channelDef(channel) || {}).label;
+    const pool = live ? liveTotal : ((BLOCKS[channel] || {}).total || 0);
+    document.getElementById('result-hint').innerHTML =
+      '当前展示 <b>' + shown + '</b> 条（' + scope + '，' +
+      (live ? '库内实时' : '快照内') + ' ' + pool + ' 条）';
+    renderPager();
+  }
+
+  function renderPager(){
+    const bar = document.getElementById('pager');
+    bar.textContent = '';
+    if(!live){ return; }
+    const scopeTotal = liveTotal;
+    const shown = liveByChannel ? Object.keys(liveByChannel).reduce(function(a, code){
+      return a + (liveByChannel[code] ? liveByChannel[code].total : 0);
+    }, 0) : 0;
+    if(shown <= PAGE){ return; }
+    const prev = el('button','pager-btn', '← 上一页');
+    prev.disabled = offset <= 0;
+    prev.onclick = function(){ offset = Math.max(0, offset - PAGE); refresh(false); };
+    const next = el('button','pager-btn', '下一页 →');
+    next.disabled = offset + PAGE >= shown;
+    next.onclick = function(){ offset = offset + PAGE; refresh(false); };
+    bar.appendChild(prev);
+    bar.appendChild(el('span','pager-txt','每渠道第 ' + (offset + 1) + '–' + (offset + PAGE) + ' 条｜合计 ' + shown + ' 条可分页'));
+    bar.appendChild(next);
+  }
+
+  function renderDigest(){
+    const d = DATA.digest || {};
+    const panel = document.getElementById('digest-panel');
+    const body = document.getElementById('digest-body');
+    if(!d.generated_at){ panel.hidden = true; return; }
+    panel.hidden = false;
+    body.textContent = '';
+    const ul = el('ul');
+    ul.style.margin = '0'; ul.style.paddingLeft = '18px'; ul.style.fontSize = '12.5px';
+    [
+      '摘要时间：' + d.generated_at,
+      '本轮变化：' + ((d.changes || []).join('；') || '无'),
+      '指标库：' + (d.metric_rows === undefined ? '—' : d.metric_rows + ' 行') +
+        '；闸门拒收 ' + (d.gate_rows === undefined ? '—' : d.gate_rows + ' 条') +
+        '；待复核候选 ' + (d.new_candidates === undefined ? '—' : d.new_candidates + ' 条 / ' + (d.candidate_schools || 0) + ' 校'),
+      '取不到的分类：' + (Object.keys(d.blocked_by_category || {}).map(function(k){ return k + ' ' + d.blocked_by_category[k]; }).join('；') || '无')
+    ].forEach(function(t){
+      const li = document.createElement('li');
+      li.textContent = t;
+      ul.appendChild(li);
+    });
+    body.appendChild(ul);
+  }
+
+  function render(){
+    renderViewSeg();
+    renderTopicSel();
+    renderChanBar();
+    renderGroups();
+    if(!live && location.protocol !== 'file:'){
+      // 服务环境下首屏用内嵌快照占位，随后由 loadLive 换成库内实时数据。
+      const hint = document.getElementById('result-hint');
+      if(hint.textContent.indexOf('正在取库内实时数据') < 0){
+        hint.innerHTML = '正在取库内实时数据…（当前为内嵌快照，共 ' + (DATA.total ? DATA.total.all : 0) + ' 条）';
+      }
+    }
+  }
+
+  function refresh(resetPage){
+    if(resetPage !== false) offset = 0;
+    if(live || location.protocol !== 'file:'){
+      loadLive().then(renderGroups);
+      return;
+    }
+    renderGroups();
+  }
+
+  document.getElementById('tier-sel').onchange = function(){ tier = this.value; refresh(); };
+  document.getElementById('kw').oninput = function(){ kw = this.value.trim(); refresh(); };
+  renderHero();
+  renderDigest();
+  render();
+  loadLive().then(function(){
+    if(live){ renderGroups(); }
+  });
+  window.addEventListener('beforeunload', function(){ /* 只读页面，无副作用 */ });
+})();
+</script>
+</body>
+</html>
