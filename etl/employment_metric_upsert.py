@@ -44,14 +44,31 @@ VALUE_EPS = 0.02
 
 
 def load_school_index(con: sqlite3.Connection) -> dict[str, str]:
-    """校名 → canonical school_id。别名归并后落到 merged_into。"""
+    """校名 → canonical school_id。别名归并后落到 merged_into。
+
+    ★ 2026-12-17：必须**同时消费 core_school_alias**（更名旧称 → 现行院校）。
+      漏读别名表的实际后果：旧校名届次（上海电力学院 2014–2017）会被归入
+      「校名未匹配」静默丢弃——报告已抓到手、闸门也判过了，却进不了库。
+      别名不覆盖 core_school 的直接名（setdefault）：现行名永远优先，
+      否则别名将把现行院校指向别的学校。
+    """
     idx: dict[str, str] = {}
-    for sid, name, raw, short, merged in con.execute(
+    merged: dict[str, str] = {}
+    for sid, name, raw, short, merged_into in con.execute(
             "SELECT school_id, name, name_raw, short_name, merged_into FROM core_school"):
-        canon = merged or sid
+        merged[sid] = merged_into
+        canon = merged_into or sid
         for n in (name, raw, short):
             if n and n.strip():
                 idx.setdefault(n.strip(), canon)
+    for alias, sid in (con.execute("SELECT alias, school_id FROM core_school_alias")
+                       if con.execute("SELECT 1 FROM sqlite_master WHERE type='table'"
+                                      " AND name='core_school_alias'").fetchone()
+                       else []):
+        a = (alias or "").strip()
+        if not a or sid not in merged:
+            continue  # 悬空别名不解析，避免指向不存在的院校
+        idx.setdefault(a, merged[sid] or sid)
     return idx
 
 
@@ -163,6 +180,7 @@ def main() -> int:
     if args.report:
         Path(args.report).write_text(json.dumps({
             "to_insert": to_insert,
+            "skipped_dup": skipped_dup,
             "conflicts": conflicts,
             "rejected": rejected,
             "unmatched": unmatched,

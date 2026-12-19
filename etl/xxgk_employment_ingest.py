@@ -44,7 +44,14 @@ DEFAULT_YEARS = (2023, 2024)
 
 
 def load_school_maps(con) -> tuple[dict[str, str], dict[str, str]]:
-    """返回 (校名/别名 → canonical_id, canonical_id → 校名)。"""
+    """返回 (校名/别名 → canonical_id, canonical_id → 校名)。
+
+    ★ 2026-12-17：并入 `core_school_alias`（更名旧称 → 现行院校）。
+      此前只读 core_school，status 层里的旧校名（如「上海电力学院」）匹配不上，
+      抽取到的候选会因校名不符而被丢弃。
+    """
+    from school_alias_index import build_school_name_index, canonical_school_id
+
     rows = con.execute(
         "SELECT school_id, name, name_raw, short_name, merged_into FROM core_school"
     ).fetchall()
@@ -58,13 +65,10 @@ def load_school_maps(con) -> tuple[dict[str, str], dict[str, str]]:
         return sid
 
     id2name: dict[str, str] = {}
-    name2id: dict[str, str] = {}
     for r in rows:
         c = canon(r["school_id"])
         id2name[c] = r["name"]
-        for n in (r["name"], r["name_raw"], r["short_name"]):
-            if n and n.strip():
-                name2id.setdefault(n.strip(), c)
+    name2id = build_school_name_index(con)
     return name2id, id2name
 
 

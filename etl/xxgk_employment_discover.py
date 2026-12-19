@@ -311,6 +311,12 @@ def discover_one(school_id: str, school: str, website: str,
     return res
 
 
+def retry_error_ids(rows: list[dict]) -> set[str]:
+    """既有索引里因网络/站点错误失败、值得重试的学校（事实性失败，非口径拒收）。"""
+    return {r["school_id"] for r in rows
+            if r.get("status") in ("fetch_error", "xxgk_error")}
+
+
 def targets(con, resume_ids: set[str], offset: int = 0, limit: int = 0):
     live = """SELECT DISTINCT e.school_id FROM ref_major_employment e
               WHERE coalesce(e.note,'') NOT LIKE '%[QUARANTINED]%'
@@ -337,6 +343,8 @@ def main() -> int:
     ap.add_argument("--apply", action="store_true")
     ap.add_argument("--resume", action="store_true",
                     help="读取既有索引，跳过已处理学校，结果合并写回")
+    ap.add_argument("--retry-errors", action="store_true",
+                    help="只重跑既有索引里 fetch_error/xxgk_error 的学校（结果合并写回）")
     ap.add_argument("--limit", type=int, default=0)
     ap.add_argument("--offset", type=int, default=0)
     ap.add_argument("--pool", type=int, default=8)
@@ -348,15 +356,32 @@ def main() -> int:
 
     out_path = Path(args.out)
     existing = []
-    if args.resume and out_path.exists():
+    if (args.resume or args.retry_errors) and out_path.exists():
         existing = json.loads(out_path.read_text(encoding="utf-8")).get("rows", [])
     seen_ids = {r["school_id"] for r in existing}
 
-    con = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
-    con.row_factory = sqlite3.Row
-    tgt = targets(con, seen_ids, args.offset, args.limit)
-    con.close()
-    print(f"目标学校 {len(tgt)} 所（已有索引 {len(existing)} 行，pool={args.pool}）")
+    if args.retry_errors:
+        # 只重跑错误行：把**本次实际重跑**的错误行从 existing 里摘出来，重跑后
+        # 合并回去（--limit/--offset 时未重跑的行必须留在索引里，不能丢）。
+        # 口径不变（同主域 / 首页真实链接 / is_school_level），只是再给一次
+        # 机会——上次失败多是代理 502、超时等网络事实。
+        retry_ids = retry_error_ids(existing)
+        retry_rows = [r for r in existing if r["school_id"] in retry_ids]
+        if args.offset:
+            retry_rows = retry_rows[args.offset:]
+        if args.limit:
+            retry_rows = retry_rows[:args.limit]
+        retried_ids = {r["school_id"] for r in retry_rows}
+        existing = [r for r in existing if r["school_id"] not in retried_ids]
+        tgt = [{"school_id": r["school_id"], "name": r.get("school"),
+                "website": r.get("website")} for r in retry_rows]
+        print(f"重试错误行 {len(tgt)} 所（pool={args.pool}）")
+    else:
+        con = sqlite3.connect(f"file:{args.db}?mode=ro", uri=True)
+        con.row_factory = sqlite3.Row
+        tgt = targets(con, seen_ids, args.offset, args.limit)
+        con.close()
+        print(f"目标学校 {len(tgt)} 所（已有索引 {len(existing)} 行，pool={args.pool}）")
 
     rows = list(existing)
     with ThreadPoolExecutor(max_workers=args.pool) as p:

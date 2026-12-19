@@ -28,6 +28,10 @@ LIVE = ("coalesce(note,'') NOT LIKE '%[QUARANTINED]%' "
 
 ROOT = service.ROOT
 
+# 已按校方原件订正并读回的冲突：审计台账保留历史 verdict，这里只记「已订正」，
+# 缺口页据此把它从「待核实」移到「已订正」，避免库内值=候选值却仍标待核实。
+RESOLUTIONS = ROOT / "data" / "employment" / "pending_resolutions_20261217.json"
+
 # 隔离原因字典：note 里的短语 -> (代码, 家长可读说明, 是否有可替代路径)
 # 2026-12-12 P0/P1 之后，库内 `[QUARANTINED]` 只剩 huaue 原件阻断一类；
 # 其余三类保留在字典里，是为了 note 被误改/历史快照回放时仍能正确归因，
@@ -57,6 +61,15 @@ REASON_DICT: list[dict[str, str]] = [
         "detail": ("该行抽取时把「毕业去向分布」的某一列当成了落实率，或把不同层次的"
                    "数据混在一起。按 G-19 口径主动隔离，不是数据不存在。"),
         "alternative": "已按官方报告列序重解析并补入正确行（见 note 中覆盖 id）",
+    },
+    {
+        "code": "NON_YE_YEAR",
+        "match": "非年终",
+        "label": "口径不合格（非年终/非总体），已隔离",
+        "detail": ("该数值出自非年终快照（如截至 8 月 31 日 / 12 月 26 日）或非总体口径"
+                   "（如单位就业率、初次就业率），按 G-19 口径不得当作校级年度总体"
+                   "就业率，已隔离；不是数据不存在。"),
+        "alternative": "校方就业质量报告的年终总体就业率（12 月 31 日口径）",
     },
     {
         "code": "DUPLICATE",
@@ -161,6 +174,120 @@ def _blocked_urls() -> dict[str, dict[str, Any]]:
                 "manual_next": r.get("manual_next"),
             })
     return out
+
+
+# ---- 就业指标冲突「待核实」层 ----
+# 审计结论「需回原件」：库内值与候选值不一致，且双方都不能直接采信（库内可能已隔离
+# 或疑似伪值/层级错配，候选可能来自第三方转载或分项）。这类条目既不是可用数据，
+# 也不是确定错误——必须如实标「待核实」，不采用任何一方作为结论。
+CONFLICT_AUDIT = ROOT / "data" / "employment" / "conflict_audit_20261216.json"
+PENDING_LABELS = {
+    "graduation_rate": "毕业去向落实率",
+    "employment_rate": "就业率",
+    "further_study_rate": "境内升学率",
+    "overseas_study_rate": "出国出境率",
+    "avg_monthly_salary": "平均月收入",
+    "region_zhejiang_share": "省内就业占比",
+}
+
+
+def _resolved_map() -> dict[int, dict[str, Any]]:
+    """metric_id -> 已订正记录（历史审计清单不改，另立台账）。"""
+    try:
+        doc = json.loads(RESOLUTIONS.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    return {int(x["metric_id"]): x for x in doc.get("items", [])
+            if str(x.get("metric_id", "")).isdigit()}
+
+
+def _resolved_verification(school_name: str | None = None) -> dict[str, Any]:
+    """已订正冲突：给出库内新值与原文依据，不再算「待核实」。"""
+    try:
+        doc = json.loads(RESOLUTIONS.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return {"total": 0, "items": [],
+                "note": "当前没有已订正的历史冲突"}
+    items = [dict(x) for x in doc.get("items", [])
+             if not school_name or x.get("school") == school_name]
+    return {
+        "total": len(items),
+        "items": items,
+        "note": ("以下冲突已回到校方就业质量报告原件重判并按订正流程改库、读回验收；"
+                 "订正只改数值与 note，不改来源。它们已不属于「待核实」，"
+                 "原文依据与快照见台账。"),
+    }
+
+
+def _pending_verification(con, school_name: str | None = None) -> list[dict[str, Any]]:
+    """读取审计清单里「需回原件」的冲突，按 (校, 届, 指标, 层次) 合并。
+
+    已订正并读回的 metric_id 从 `_resolved_map()` 读入，整条冲突不再列为
+    待核实；审计清单仍保留历史 verdict，供 BB87 与回溯使用。
+    """
+    try:
+        doc = json.loads(CONFLICT_AUDIT.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return []
+    resolved = _resolved_map()
+    sid_map = {r["name"]: r["school_id"] for r in con.execute(
+        "SELECT school_id, name FROM core_school").fetchall()}
+    grouped: dict[tuple, dict[str, Any]] = {}
+    for r in doc.get("rows", []):
+        if r.get("verdict") != "需回原件":
+            continue
+        _mids = [int(d.get("metric_id")) for d in (r.get("db_detail") or [])
+                 if str(d.get("metric_id", "")).isdigit()]
+        if _mids and all(m in resolved for m in _mids):
+            continue
+        school = r.get("school") or ""
+        if school_name and school != school_name:
+            continue
+        key = (school, int(r.get("grad_year") or 0),
+               r.get("metric_code") or "", r.get("level_scope") or "")
+        it = grouped.setdefault(key, {
+            "school_id": sid_map.get(school),
+            "school_name": school,
+            "grad_year": r.get("grad_year"),
+            "metric_code": r.get("metric_code"),
+            "metric_label": PENDING_LABELS.get(r.get("metric_code") or "",
+                                               r.get("metric_code") or ""),
+            "level_scope": r.get("level_scope") or "",
+            "status": "pending_verification",
+            "status_label": "待核实（库内值与候选不一致，均未采信）",
+            "db_values": [],
+            "candidate_values": [],
+            "db_rows": [],
+            "reason": r.get("reason") or "",
+            "verify_path": "校方就业质量报告原件（信息公开栏目）",
+        })
+        cv = r.get("candidate_value")
+        if cv is not None and float(cv) not in it["candidate_values"]:
+            it["candidate_values"].append(float(cv))
+        for d in (r.get("db_detail") or []):
+            mid = d.get("metric_id")
+            if not mid:
+                continue
+            row = con.execute(
+                "SELECT value_num, coalesce(note,'') note, source_url "
+                "FROM ref_employment_metric WHERE metric_id=?", (mid,)).fetchone()
+            if not row:
+                continue
+            quarantined = "[QUARANTINED]" in row["note"]
+            if not any(x["metric_id"] == mid for x in it["db_rows"]):
+                it["db_rows"].append({
+                    "metric_id": mid,
+                    "value": row["value_num"],
+                    "quarantined": quarantined,
+                    "source_url": row["source_url"],
+                })
+            if float(row["value_num"]) not in it["db_values"]:
+                it["db_values"].append(float(row["value_num"]))
+    items = sorted(grouped.values(),
+                   key=lambda x: (-int(x["grad_year"] or 0), x["school_name"]))
+    for it in items:
+        it["candidate_values"].sort()
+    return items
 
 
 # 同一所学校可能**部分届次已入库、部分届次取不到**（如滁州学院 2024 有
@@ -397,10 +524,20 @@ def summary(limit: int = 200) -> dict[str, Any]:
         # 覆盖缺口是独立的一层：上面那张表讲「隔离了多少行」，这里讲
         # 「2026 在浙招生里，有多少院校×专业本该有专业级数值却没有」。
         major_gap = _major_coverage(con, blocked, names, limit)
+        pending = _pending_verification(con)
         return {
             "generated_from": "data/gaokao.db（只读）",
             "policy": ("缺口一律显式列出，不插值、不用校级总体率反推专业值、"
                        "不把第三方聚合站数字当校方数据。"),
+            "pending_verification": {
+                "total": len(pending),
+                "items": pending,
+                "note": ("以下就业指标库内值与候选值不一致，且双方都不能直接采信"
+                         "（可能来自第三方转载、分项或已隔离行）。它们既不是可用数据，"
+                         "也不是确定错误：我们标为「待核实」，不采用任何一方作为结论，"
+                         "也不进入家长报告与推荐引擎。"),
+            },
+            "resolved_verification": _resolved_verification(),
             "employment": {
                 "major_total": major_total,
                 "major_live": major_live,
@@ -521,6 +658,10 @@ def by_school(school_id: str) -> dict[str, Any]:
         # 滁州学院 2024 有校方原件入库、2025 官网明示暂不公开，
         # 只报一个 terminal_reason 会让家长以为该校没有任何就业数据。
         out["grad_years"] = _year_availability(con, school_id)
+
+        # 待核实冲突：库内值与候选不一致、双方都不能直接采信（审计「需回原件」）。
+        out["pending_verification"] = _pending_verification(con, s["name"])
+        out["resolved_verification"] = _resolved_verification(s["name"])
 
         rep = con.execute(
             "SELECT provider, year, rank_no, source_url FROM ref_school_reputation "

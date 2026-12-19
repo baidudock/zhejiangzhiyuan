@@ -21,6 +21,7 @@ import csv
 import json
 import re
 import sqlite3
+import sys
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -55,11 +56,19 @@ def main() -> int:
     skipped: list[dict] = []
 
     for (school, year), d in sorted(groups.items()):
+        # ★ 2026-12-17：校名经 core_school_alias 归一（更名旧称 → 现行院校）。
+        #   此前只按 `WHERE name=?` 精确匹配，台账里的旧校名直接报「找不到学校」。
         srow = con.execute(
             "SELECT school_id FROM core_school WHERE name=?", (school,)).fetchone()
         if not srow:
-            raise SystemExit(f"找不到学校: {school}")
-        sid = srow[0]
+            sys.path.insert(0, str(ROOT / "etl"))
+            from school_alias_index import build_school_name_index
+            sid_alias = build_school_name_index(con).get(school.strip())
+            if not sid_alias:
+                raise SystemExit(f"找不到学校: {school}")
+            sid = sid_alias
+        else:
+            sid = srow[0]
         old_url = d["source_url"]
         new_url = d["replacement_url"]
         dup = con.execute(

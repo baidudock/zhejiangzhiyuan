@@ -77,15 +77,14 @@ def sha256(p: Path) -> str:
 
 
 def school_index(con: sqlite3.Connection) -> dict[str, str]:
-    """校名 → canonical school_id（含更名归并）。"""
-    idx: dict[str, str] = {}
-    for sid, name, raw, short, merged in con.execute(
-            "SELECT school_id, name, name_raw, short_name, merged_into FROM core_school"):
-        canon = merged or sid
-        for n in (name, raw, short):
-            if n and n.strip():
-                idx.setdefault(n.strip(), canon)
-    return idx
+    """校名 → canonical school_id（含更名归并 + core_school_alias 更名旧称）。
+
+    ★ 2026-12-17：改为消费 `core_school_alias`。此前只读 core_school，
+      旧校名（如「上海电力学院」2014–2017 届）匹配不上 → 人工放进 inbox 的
+      官方原件会被静默丢弃。
+    """
+    from school_alias_index import build_school_name_index
+    return build_school_name_index(con)
 
 
 def resolve(name: str, idx: dict[str, str]) -> tuple[str, str]:

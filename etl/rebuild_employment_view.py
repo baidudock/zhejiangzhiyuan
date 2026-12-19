@@ -1,16 +1,28 @@
-"""D：重建 v_school_employment，让隔离行不参与「最近年份」与「条数」判定。
+"""重建 v_school_employment，让隔离行不参与「最近年份」与「条数」判定。
 
 问题（2026-12-11 复核发现）：
   隔离只是把 confidence 降为 low。视图里 metric_count 仍按全部行计数，
   latest_grad_year 仍取全部行的最大年份，于是 5 所学校在视图里「看起来有就业数据」，
   但每个展示字段都是 NULL —— 前端会显示「有 N 条数据」却一片空白。
 
-修法：
+修法（2026-12-11 首次修，2026-12-18 改口径）：
   - 六个取数子查询加 `AND coalesce(note,'') NOT LIKE '%[QUARANTINED]%'`；
   - metric_count 只数可用行；latest_grad_year 只取可用行的最大年份；
   - 另外单列 metric_quarantined，让「有数据但已隔离」这件事在数据层可见，
     而不是被静默抹掉（隔离 ≠ 删除）。
-  - 同时补上 school_id<>'' 的显式保护，避免全国基准行将来被误挂到某校。
+
+★ 2026-12-18：视图定义**不再自带副本**，改为从 `data/schema.sql` 取。
+
+  事故记录：本文件此前自带一份 `VIEW_SQL`（与 `etl/subject_req.py` 自带
+  `core_program_subject` 的 DDL 副本是**同一类缺陷**）。后果实测：
+  `data/schema.sql` 里 G14 段带的 v_school_employment 是**陈旧版**
+  （没有隔离过滤、没有 metric_quarantined），而活库用的是本文件的新版 ——
+  活库比真源新。于是跑 `employment_import.py --apply`（走
+  `apply_segment(DB, "G14")`）会 `DROP VIEW` + 用陈旧定义重建：
+      · 隔离过滤消失 → 127 条隔离行又混进「有数据」判定；
+      · `metric_quarantined` 列直接消失；
+      · `metric_count>0` 的院校数从 **92 掉到 0**。
+  真源才是唯一口径 → 定义必须住在真源里，脚本只负责把它落到活库。
 
 用法：python etl/rebuild_employment_view.py [--apply]   默认 dry-run
 """
@@ -18,48 +30,33 @@ from __future__ import annotations
 
 import argparse
 import sqlite3
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "data" / "gaokao.db"
+sys.path.insert(0, str(ROOT / "etl"))
 
-LIVE = "coalesce(e.note,'') NOT LIKE '%[QUARANTINED]%'"
+VIEW_NAME = "v_school_employment"
 
-VIEW_SQL = f"""CREATE VIEW v_school_employment AS
-SELECT s.school_id, s.name AS school_name,
-    -- ★ 宽口径（毕业去向落实率）与窄口径（就业率）分列，绝不同列。
-    --   两者差 1~3 个百分点，混在一列会让学校之间不可比（G-19）。
-    -- ★ 只取可用行：已隔离（[QUARANTINED]）的数据不参与展示，但仍在表里待回采。
-    (SELECT e.value_num FROM ref_employment_metric e
-      WHERE e.school_id=s.school_id AND e.metric_code='graduation_rate' AND {LIVE}
-      ORDER BY e.grad_year DESC, (e.level_scope='本科生') DESC,
-               CASE e.confidence WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END DESC
-      LIMIT 1) AS graduation_rate,
-    (SELECT e.value_num FROM ref_employment_metric e
-      WHERE e.school_id=s.school_id AND e.metric_code='employment_rate' AND {LIVE}
-      ORDER BY e.grad_year DESC, (e.level_scope='本科生') DESC,
-               CASE e.confidence WHEN 'high' THEN 3 WHEN 'medium' THEN 2 ELSE 1 END DESC
-      LIMIT 1) AS employment_rate,
-    (SELECT e.value_num FROM ref_employment_metric e
-      WHERE e.school_id=s.school_id AND e.metric_code='direct_employment_rate' AND {LIVE}
-      ORDER BY e.grad_year DESC, (e.level_scope='本科生') DESC LIMIT 1) AS direct_employment_rate,
-    (SELECT e.value_num FROM ref_employment_metric e
-      WHERE e.school_id=s.school_id AND e.metric_code='further_study_rate' AND {LIVE}
-      ORDER BY e.grad_year DESC, (e.level_scope='本科生') DESC LIMIT 1) AS further_study_rate,
-    (SELECT e.value_num FROM ref_employment_metric e
-      WHERE e.school_id=s.school_id AND e.metric_code='overseas_study_rate' AND {LIVE}
-      ORDER BY e.grad_year DESC, (e.level_scope='本科生') DESC LIMIT 1) AS overseas_study_rate,
-    (SELECT e.grad_year FROM ref_employment_metric e
-      WHERE e.school_id=s.school_id AND {LIVE}
-      ORDER BY e.grad_year DESC LIMIT 1) AS latest_grad_year,
-    (SELECT COUNT(*) FROM ref_employment_metric e
-      WHERE e.school_id=s.school_id AND {LIVE}) AS metric_count,
-    -- 隔离行数：>0 表示该校有数据但来源待回采，前端应显示「待核验」而非「无数据」。
-    (SELECT COUNT(*) FROM ref_employment_metric e
-      WHERE e.school_id=s.school_id
-        AND coalesce(e.note,'') LIKE '%[QUARANTINED]%') AS metric_quarantined
-FROM core_school s
-"""
+
+def view_sql_from_source() -> str:
+    """从 `data/schema.sql`（DDL 唯一真源）切出本视图的定义。
+
+    不自己拼 SQL —— 一旦这里再带一份副本，就会重演 2026-12-18 的回退事故。
+    """
+    from schema_guard import schema_text, split_sql_statements
+
+    sql = schema_text()
+    for stmt in split_sql_statements(sql):
+        t = stmt.strip()
+        if not t:
+            continue
+        if t.upper().startswith("CREATE VIEW ") and VIEW_NAME in t.split("(")[0]:
+            return t
+    raise RuntimeError(
+        f"schema.sql 里找不到 {VIEW_NAME} 的 CREATE VIEW —— "
+        "真源被改名或删了，拒绝用本地副本兜底（宁可报错，不要漂移）")
 
 
 def main() -> int:
@@ -67,25 +64,46 @@ def main() -> int:
     ap.add_argument("--apply", action="store_true", help="真正重建视图（默认 dry-run）")
     args = ap.parse_args()
 
+    view_sql = view_sql_from_source()
+    print("视图定义来源：data/schema.sql（DDL 唯一真源）")
+
     con = sqlite3.connect(DB)
     old = con.execute(
-        "SELECT sql FROM sqlite_master WHERE type='view' AND name='v_school_employment'"
+        "SELECT sql FROM sqlite_master WHERE type='view' AND name=?", (VIEW_NAME,)
     ).fetchone()
     if not old:
         print("视图不存在，中止")
         return 1
 
-    print("旧视图：metric_count 含隔离行、latest_grad_year 取全部行 → 会出现「有 N 条却全空」")
-    print("新视图：六个字段 + metric_count/latest_grad_year 只算可用行，另加 metric_quarantined")
+    old_has_quarantine = "metric_quarantined" in (old[0] or "")
+    print(f"旧视图：{'含' if old_has_quarantine else '不含'} metric_quarantined "
+          f"（{'已隔离过滤' if '[QUARANTINED]' in (old[0] or '') else '无隔离过滤'}）")
+    print("新视图（真源）：六个字段 + metric_count/latest_grad_year 只算可用行，"
+          "另加 metric_quarantined")
 
     if not args.apply:
         print("\n[DRY-RUN] 未修改视图。加 --apply 执行。")
+        con.close()
         return 0
 
     with con:
-        con.execute("DROP VIEW IF EXISTS v_school_employment")
-        con.execute(VIEW_SQL)
+        con.execute(f"DROP VIEW IF EXISTS {VIEW_NAME}")
+        con.execute(view_sql)
     print("\n视图已重建。")
+
+    # 读回验收：定义必须与真源一致，且隔离过滤必须生效。
+    now = con.execute(
+        "SELECT sql FROM sqlite_master WHERE type='view' AND name=?", (VIEW_NAME,)
+    ).fetchone()[0] or ""
+    if "metric_quarantined" not in now:
+        con.close()
+        print("!! 读回失败：metric_quarantined 列不见了 —— 真源可能没改对")
+        return 1
+    if "[QUARANTINED]" not in now:
+        con.close()
+        print("!! 读回失败：隔离过滤不见了")
+        return 1
+
     rows = con.execute(
         "SELECT count(*) FROM v_school_employment WHERE metric_count>0").fetchone()[0]
     q = con.execute(

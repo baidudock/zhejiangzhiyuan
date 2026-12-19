@@ -205,12 +205,17 @@ def check_manual_status() -> None:
                      .read_text(encoding="utf-8"))
     blocked = [r for r in raw if r.get("terminal_reason") in
                ("waf_403", "captcha_gate", "not_public", "dead_link_404")]
-    ok(len(blocked) == 4, f"4 所站点阻断校都有终态记录（实际 {len(blocked)}）")
+    ok(len(blocked) >= 4, f"站点阻断校都有终态记录（{len(blocked)} 条）")
     codes = {"pending", "dropped_in", "abandoned"}
-    ok(all(r.get("manual_status") in codes for r in blocked),
-       "每条阻断记录都有合法的人工进度码")
-    ok(all((r.get("manual_next") or "").strip() for r in blocked),
-       "每条阻断记录都写明人工下一步")
+    # 人工过闸进度只挂在人工清单校（其余阻断记录是自动终态，没有人工进度码）
+    gated = [r for r in raw if r.get("manual_status")]
+    ok(bool(gated) and all(r.get("manual_status") in codes for r in gated),
+       "每条人工过闸记录都有合法的人工进度码")
+    ok(all((r.get("manual_next") or "").strip() for r in gated),
+       "每条人工过闸记录都写明人工下一步")
+    four = {"安徽工商职业学院", "安徽财经大学", "沈阳大学", "滁州学院"}
+    ok(four <= {r.get("school") for r in gated},
+       "4 所人工过闸校都在人工进度清单里")
 
     catalog = gaps.quarantine_catalog().get("manual_status") or []
     ok({x["code"] for x in catalog} == codes, "后端人工进度字典封闭且完整")
@@ -320,6 +325,51 @@ def check_grad_year_availability() -> None:
     ok("school_employment_years" in html, "前端渲染家长报告的届次块")
 
 
+def check_pending_verification() -> None:
+    """待核实冲突：库内值与候选不一致、双方都不能直接采信，必须标「待核实」。"""
+    print("=== 8d. 就业指标冲突待核实层 ===")
+    s = gaps.summary()
+    pv = s.get("pending_verification") or {}
+    items = pv.get("items") or []
+    ok(pv.get("total") == len(items), "待核实总数与明细一致")
+    ok(pv.get("total") == 4,
+       f"浙财两项按校方原件订正后待核实从 6 降到 4（当前 {pv.get('total')}）")
+    ok(len(items) >= 1, f"审计「需回原件」冲突进入缺口页（{len(items)} 项）")
+    ok(all(it.get("school_id") and it.get("metric_label") and it.get("grad_year")
+           for it in items), "每条待核实冲突带 school_id/届次/指标名")
+    ok(all(it.get("db_values") and it.get("candidate_values") for it in items),
+       "每条同时给出库内值与候选值，不隐藏任何一方")
+    ok(all("待核实" in (it.get("status_label") or "") for it in items),
+       "状态文案明写「待核实」")
+    note = pv.get("note") or ""
+    ok("不采用任何一方" in note and "不进入家长报告" in note,
+       "待核实层明写不采用任何一方、不进家长报告")
+    ok("可参考同校其它专业" not in json.dumps(pv, ensure_ascii=False),
+       "待核实层不含「可参考同校其它专业」措辞")
+    # 单校接口同样能取到本校的待核实冲突
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    try:
+        row = con.execute(
+            "SELECT school_id FROM core_school WHERE name='浙江财经大学'").fetchone()
+    finally:
+        con.close()
+    if row:
+        d = gaps.by_school(row[0])
+        pvs = d.get("pending_verification") or []
+        ok(len(pvs) == 1, "浙财单校只剩 2024 全体落实率一项待核实")
+        rvs = (d.get("resolved_verification") or {}).get("items") or []
+        ok(len(rvs) == 2, "浙财单校带出两项已订正记录，不混入待核实")
+    rvs_all = (s.get("resolved_verification") or {}).get("items") or []
+    ok(len(rvs_all) == 2, "总览显示两项按校方原件订正并读回的冲突")
+    ok(all(x.get("new_value") in (25.21, 22.66) for x in rvs_all),
+       "已订正项的新值与读回结果一致")
+    html = (ROOT / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+    ok("id=\"gaps-pending-rows\"" in html, "缺口页有待核实冲突表")
+    ok("id=\"gaps-resolved-stats\"" in html, "缺口页有已订正统计块")
+    ok("d.pending_verification" in html, "单校缺口查询展示待核实冲突")
+    ok("d.resolved_verification" in html, "单校缺口查询展示已订正冲突")
+
+
 def main() -> int:
     before = _fp()
     s = check_summary()
@@ -328,6 +378,7 @@ def main() -> int:
     check_manual_status()
     check_line_units()
     check_grad_year_availability()
+    check_pending_verification()
     check_frontend_entry()
     print("=== 9. 只读性 ===")
     after = _fp()

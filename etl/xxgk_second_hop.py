@@ -190,6 +190,17 @@ def drill_one(row: dict, known: set[str], timeout: int = 8,
     return res
 
 
+def retry_targets(prev_rows: list[dict], src_rows: list[dict]) -> list[dict]:
+    """二级下钻的重试集：上次 fetch_error/error 的行 + 首轮重试后新出现的 column_found。"""
+    retry_ids = {r["school_id"] for r in prev_rows
+                 if r.get("status") in ("fetch_error", "error")}
+    have = {r["school_id"] for r in prev_rows}
+    new_cols = {r["school_id"] for r in src_rows
+                if r.get("status") == "column_found" and r["school_id"] not in have}
+    want = retry_ids | new_cols
+    return [r for r in src_rows if r.get("school_id") in want]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--src", default=str(SRC))
@@ -201,6 +212,8 @@ def main() -> int:
     ap.add_argument("--pool", type=int, default=10)
     ap.add_argument("--timeout", type=int, default=8)
     ap.add_argument("--max-columns", type=int, default=8)
+    ap.add_argument("--retry-errors", action="store_true",
+                    help="只重跑既有二级索引里 fetch_error/error 的行 + 新增 column_found")
     args = ap.parse_args()
     if not args.apply and not args.dry_run:
         ap.error("必须显式指定 --dry-run 或 --apply")
@@ -209,7 +222,18 @@ def main() -> int:
     all_rows = src.get("rows", [])
     known = known_report_urls(all_rows)
     school_names = {r["school"] for r in all_rows if r.get("school")}
-    todo = [r for r in all_rows if r.get("status") == "column_found"]
+    out_path = Path(args.out)
+    prev_rows: list[dict] = []
+    if args.retry_errors and out_path.exists():
+        prev_rows = json.loads(out_path.read_text(encoding="utf-8")).get("rows", [])
+    if args.retry_errors:
+        todo = retry_targets(prev_rows, all_rows)
+        keep_rows = [r for r in prev_rows
+                     if r.get("school_id") not in {t["school_id"] for t in todo}]
+        print(f"重试二级下钻 {len(todo)} 校（既有索引 {len(prev_rows)} 行，pool={args.pool}）")
+    else:
+        todo = [r for r in all_rows if r.get("status") == "column_found"]
+        keep_rows = []
     if args.only_school:
         todo = [r for r in todo if r.get("school") == args.only_school]
     if args.limit:
@@ -235,6 +259,7 @@ def main() -> int:
             if done % 50 == 0:
                 print(f"  进度 {done}/{len(todo)}")
 
+    rows = keep_rows + rows
     rows.sort(key=lambda r: r.get("school") or "")
     # 已有抽取队列/候选里的链接不算「可回采」，但仍保留在索引里供复核
     queued: set[str] = set()

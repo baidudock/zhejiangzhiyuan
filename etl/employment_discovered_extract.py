@@ -159,7 +159,10 @@ SUBGROUP_KW = (
 # 「截至 6 月 30 日 / 8 月 31 日」是离校/初次口径，不是年终口径
 CALIBER_KW = ("离校", "初次", "调研", "8月31日", "6月30日", "12月30日")
 # 「本校…81.45%。在与疆内院校A（86.60%…」是同类院校对比段
-COMPARE_KW = ("同类院校", "院校A", "院校B", "院校C", "比对", "对标")
+COMPARE_KW = ("同类院校", "院校A", "院校B", "院校C", "比对", "对标",
+              # ★ 2026-12-17：「例如，川农大2020届普通类本科毕业生深造率已经
+              #   超过30%」是他校举例，不能当本校指标（泸州医疗器械职院踩坑）。
+              "例如", "比如")
 SCHOOL_MARK_RE = re.compile(
     r"(?:全校|学校|我校|本校|学院|大学)(?:20\d{2}届)?(?:全体)?(?:毕业生|本科毕业生)?")
 LABEL_RE = re.compile(r"([\u4e00-\u9fa5A-Za-z0-9]{2,18}?)(?:为|达|是|：|:)\s*$")
@@ -175,6 +178,67 @@ ORPHAN_HEAD = ("率", "比", "占比")
 # 正常指标名开头（剥完词尾后剩下的「总体/年终/初次/毕业生…」）
 NORMAL_HEAD = ("总体", "年终", "毕业生", "全校", "学校", "本校", "我校",
                "离校", "初次", "调研", "届", "年", "总体就业", "本科", "专科")
+
+# ★ 2026-12-17：合法学历层次是 level_scope 的取值，不是「分项群体」。
+#    旧 caliber_gate 一见 level_scope != 全体 就整条拒，导致宁波大学 2025
+#    「毕业研究生的毕业去向落实率为 95.27%」这种**正确层级值**进不了库
+#    （库里那行被错填成全校值 94.45，只能走订正）。只对已知层次放行，
+#    未知 scope 仍按原逻辑拒；自身层次词也从分项判据里剔除，但其它群体词
+#    （性别/民族/帮扶/分项学院）一律保留，绝不放水。
+LEVEL_SCOPE_KW: dict[str, tuple[str, ...]] = {
+    "本科生": ("本科",),
+    "研究生": ("研究生",),
+    "硕士生": ("硕士",),
+    "博士生": ("博士",),
+    "专科生": ("专科", "高职", "职教本科", "专升本"),
+}
+
+
+def _scope_kw(cand: dict) -> tuple[str, ...]:
+    return LEVEL_SCOPE_KW.get(cand.get("level_scope") or "全体", ())
+
+
+def _drop_own_scope(text: str, own: tuple[str, ...]) -> str:
+    """抹掉候选自身层次的学历词，避免「毕业研究生的…95.27%」被自身的
+    「研究生」命中分项判据。只抹自身层次，其它群体词照留。"""
+    for k in own:
+        text = text.replace(k, "")
+    return text
+
+
+def _school_self_mark(sent: str, school: str) -> bool:
+    """就业率叙述句里「我校/我院/学院」指学校自身（不是二级学院分项）。
+
+    浙江宇翔职业技术学院 2024 原文「我院毕业生就业人数2772人，毕业生就业率
+    达97.43%」——「我院」就是全校，旧 strict_gate 只认「全校/学校/总体」，
+    把唯一正确的 97.43 拒收（库里被错填成专业极值 100%）。
+
+    ★ 不放水：只认紧邻就业率句的自指（「我院…就业人数/就业率达」、
+    「我校/本校/全校毕业生」），不扫整段目录/章节标题里的「总体」二字
+    （丽水学院目录页、陕师大师范生结构段曾被误放行）。
+    """
+    if re.search(r"(?:全校|我校|本校)毕业生", sent) or "总体就业率" in sent[:60]:
+        return True
+    if "我院" in sent and "学院" in school:
+        return True
+    if school.endswith("学院") and re.search(
+            r"(?<![各分按])学院(?:20\d{2}届)?毕业生[^。；]{0,40}(?:就业人数|就业率达)", sent):
+        return True
+    return False
+
+
+def _mask_school_self(ent: str, school: str) -> str:
+    """报告里的「我校/我院/学院」指学校自身时，不是二级学院分项主语。
+
+    - 「我校/本校/全校/学校/我院 + （20XX届）毕业生」是校级自指；
+    - 学校名本身以「学院」结尾（如浙江工商大学杭州商学院）时，报告正文
+      常简称「学院2025届毕业生」，同样按校级自指处理。
+    - 「各学院/分学院/按学院」仍保留，strict_gate 的 MAJOR_LEVEL_RE 会拒。
+    """
+    out = re.sub(r"(?:全校|学校|我校|本校|我院)(?:20\d{2}届)?(?:全体)?毕业生", "", ent)
+    if school.endswith("学院"):
+        out = re.sub(r"(?<![各分按])学院(?:20\d{2}届)?(?:全体)?毕业生", "", out)
+    return out
 
 
 def _nearest_label(flat: str, s: int) -> str:
@@ -201,18 +265,55 @@ def caliber_gate(cand: dict, flat: str, pos: int) -> str | None:
                     "avg_monthly_salary", "overseas_study_rate",
                     "region_zhejiang_share"):
         return f"未纳入闸门的指标 {code}"
-    if cand["level_scope"] != "全体":
-        return f"分学历口径 {cand['level_scope']}"
+    scope = cand.get("level_scope") or "全体"
+    own = _scope_kw(cand)
+    if scope != "全体" and not own:
+        return f"分学历口径 {scope}"
     snip = cand.get("snippet") or ""
     before = flat[max(0, pos - 60):pos]
     label = _nearest_label(flat, pos)
     # 剥掉指标名词尾后的「主体部分」：群体词都在这一段里
     subject = LABEL_SUFFIX_RE.sub("", label) or label
+    # ★ 学历层次值必须在**紧贴数值的标签**里写明层次词才放行。宁波大学 2025
+    #   的 94.45 是全校总体值，抽取器误标成研究生层；其标签是「…2025届毕业生
+    #   的毕业去向落实率」，没有「研究生」——必须继续拒，不能因为放宽层级就
+    #   把全校值当成研究生值放进来。只有「毕业研究生的…95.27%」这种标签
+    #   自带层次词的才收。
+    # ★ 2026-12-17：境内升学率的主体常写在标签前 30–50 字，紧贴标签只有
+    #   「国内升学率为 / 国内深造率为」，`_nearest_label` 的 24 字窗口取不到
+    #   「本科毕业生」：浙财 2024「本科毕业生国内深造人数为1030人，国内升学率
+    #   为25.21%」、2025「本科毕业生国内深造人数为940人，国内深造率为22.66%」
+    #   被误杀。只对 further_study_rate + 明确境内标签开 60 字窄窗，且窗口内
+    #   只能出现本层次词、不得有「分别/各学历」歧义；其它指标与其它口径照旧。
+    level_in_wide = False
+    if (scope != "全体" and code == "further_study_rate"
+            and not any(k in subject for k in own)):
+        _wide = flat[max(0, pos - 60):pos]
+        _base = ("本科", "专科", "研究生", "硕士", "博士")
+        level_in_wide = bool(
+            re.search(r"国内(?:升学率|深造率)|境内升学率", _wide)
+            and any(k in _wide for k in own)
+            and not re.search(r"分别|各学历|不同学历", _wide)
+            and not any(k in _wide for k in _base if k not in own))
+    if scope != "全体" and not any(k in subject for k in own) and not level_in_wide:
+        return f"分学历口径标签未写明层次（{scope}）"
+    # ★ 多学历「分别为A元、B元」时，抽取器只看数值前最后一个学历词，会把
+    #   本科值标成专科（温州商学院 2023 5445.08 实为本科月收入）。只要
+    #   前文同时出现两个以上层次词且写了「分别」，层次与数值对应不确定，
+    #   一律拒收（宁漏不错）。
+    if scope != "全体":
+        _pre = flat[max(0, pos - 60):pos]
+        _lv = {k for k in ("本科", "专科", "研究生", "硕士", "博士") if k in _pre}
+        if len(_lv) > 1 and "分别" in _pre:
+            return f"多学历分别列值（层次与数值对应不明：{'/'.join(sorted(_lv))}）"
+    subject_ck = _drop_own_scope(subject, own)
+    school = cand.get("school") or ""
 
     # (a) 最近标签本身是分项群体 → 直接拒（最硬判据）。
     #     ★ 不查「专科」「学院」：「专科学校毕业生」「职业技术学院毕业生」
-    #       是校名，不是分项。
-    if any(k in subject for k in SUBGROUP_KW):
+    #       是校名，不是分项。自身层次词（研究生/本科…）已剔除，但其它
+    #       群体词（性别/民族/帮扶/二级学院）一律照拒。
+    if any(k in subject_ck for k in SUBGROUP_KW):
         return f"最近标签为分项「{subject[-10:]}」"
     # (a2) 标签没有群体词时，看标签的**限定语**（主语）是不是分项群体。
     #      窗口要跨过「落实人数2038人，」这类插话，否则主语被数字串挤出去：
@@ -224,8 +325,16 @@ def caliber_gate(cand: dict, flat: str, pos: int) -> str | None:
     #        「落实人数2038人，」这类插话与数值隔开，切了就会漏判。
     #        跨句噪声由下面的 ent2 用「校级标记重置主语」处理。
     ent = flat[max(0, pos - 34):pos]
-    if any(k in ent for k in SUBGROUP_KW):
-        return f"限定语为分项「{ent[-12:]}」"
+    # ★ 自身层次已在标签里写明（「毕业研究生的…落实率」）时，主语由标签
+    #   确定，不再用前置窗口判分项——否则同句「本科毕业生…93.78%」会把
+    #   紧随其后的研究生值当成 93.78 的分项而误拒（宁波大学 2025 踩坑）。
+    #   ★ 校名自指（我院/学院2025届毕业生）先抹掉，否则「学院」命中
+    #   SUBGROUP_KW 会把杭州商学院「较多选择在省内就业（78.43%）」误判分项。
+    label_has_own = bool(own) and any(k in subject for k in own)
+    if not label_has_own:
+        ent_ck = _mask_school_self(_drop_own_scope(ent, own), school)
+        if any(k in ent_ck for k in SUBGROUP_KW):
+            return f"限定语为分项「{ent[-12:]}」"
     # 主语被 34 字窗口切掉时（「…北疆生源毕业生毕业人数2003人，落实人数
     # 1850人，年终毕业去向落实率为」），「源毕业生」只剩半个词。
     # 再往前看 14 字补齐主语，仍只做群体词匹配。
@@ -386,6 +495,45 @@ NON_YEarend_DATE_RE = re.compile(r"(?:截至|到|截止)[^。；]{0,12}?(\d{1,2}
 DATE_CTX_RE = re.compile(
     r"(?:统计截止时间为|统计截止日期为|数据统计截止日期为|截止到|截至|截止)"
     r"[^。；]{0,20}?(\d{1,2})月(\d{1,2})日")
+# ★ 2026-12-17：日期写法不止「8月31日」——还有 ISO 短横线「2025-08-31」与
+#   「8月底/8月末」（曲阜师范 2021/2025 报告期 8月31日/8月29日、温州商学院 2025
+#   「数据统计截止日期为 2025-08-31」「截至2025年8月底」都被原正则漏掉）。
+ISO_DATE_RE = re.compile(r"(20\d{2})[-/](\d{1,2})[-/](\d{1,2})")
+MONTH_END_RE = re.compile(r"(?<!\d)(\d{1,2})月(?:底|末)")
+# 报告级口径声明：报告期/数据期/统计截止日期。非 12-31 则整份报告按非年终处理。
+# ★ 2026-12-17 试改「截至/截止到 M月D日」纳入本正则后，实测让 4 条已入库值
+#   重新不可抽（浙江万里 17.34 / 浙财 25.21 / 浙越秀 13.73 / 长沙医学院 11.06），
+#   其中浙财 25.21 正是本日刚按原件订正入库的值——上海电力 3.86 与浙财 25.21
+#   同为「8/31 快照报告里的境内升学率」，仅凭报告级截止日期无法区分二者。
+#   故回退该宽改动，见台账 regate_domestic_study_20261217.json 与文档第 29 节。
+REPORT_CUTOFF_RE = re.compile(
+    r"(?:本报告数据期(?:为|是)|报告数据期(?:为|是)|数据期(?:为|是)|"
+    r"数据统计截止日期(?:为|是)?|数据统计截止时间(?:为|是)?|"
+    r"统计截止日期(?:为|是)?|统计截止时间(?:为|是)?)"
+    r"[^。；]{0,12}?(?:20\d{2}年)?(\d{1,2})月(\d{1,2})日")
+
+
+def _norm_cutoff_text(s: str) -> str:
+    """把 ISO 日期与「M月底/月末」归一成「YYYY年M月D日」便于统一判口径。"""
+    s = ISO_DATE_RE.sub(r"\1年\2月\3日", s or "")
+    return MONTH_END_RE.sub(r"\1月31日", s)
+
+
+def _report_cutoff_reason(flat: str) -> str | None:
+    """报告级声明非年终统计截止（如 2025-08-31 / 8月底）→ 返回拒收原因。
+
+    注意：若报告同时声明了 12-31/年终口径（伊犁师范 2025 同时列 6/30、8/31、
+    12/31 三个统计截止日期，91.51 与 8.41 都是年终值），不能整份拒收——
+    报告支持年终口径，具体值由句内/上下文判据决定。
+    """
+    t = _norm_cutoff_text(flat)
+    if re.search(r"12月31日|12月底|年终|年底", t):
+        return None
+    for m in REPORT_CUTOFF_RE.finditer(t):
+        mo, dy = int(m.group(1)), int(m.group(2))
+        if not (mo == 12 and dy == 31):
+            return f"报告统计截止非年终（{mo}月{dy}日）"
+    return None
 # 专业/学院层面值（中原工学院 78.46「较低的专业是工商管理（78.46%）」）。
 MAJOR_LEVEL_RE = re.compile(
     r"(?:各|分|按)?专业(?:中|的|是|为|层面|毕业生|就业率|落实率|升学率)|"
@@ -411,6 +559,18 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
 
     if any(k in sent for k in FORMULA_KW):
         return "公式/权重表，不是实测值"
+    # ★ 2026-12-17：公式定义行与误差提示语里的 100% 不是实测值。
+    #   上海电力学院 2014「不同性别升学率=（不同性别升学人数÷该性别毕业生总人数）×100%」
+    #   与「由于存在微小的误差，因此有时比例之和不等于100.00%」被抽成
+    #   further_study_rate=100.0——标签「比例之和不等于」不含指标名，是
+    #   说明性文字。数值句内没有公式关键词（×100 在下一句），所以上一道
+    #   FORMULA_KW 判不到。判据：数值左侧紧邻「不等于/之和/合计为/比例之和」
+    #   等误差提示语，或数值所在分句以「=（」开头的公式定义 → 拒收。
+    _head40 = flat[max(0, pos - 40):pos]
+    if re.search(r"不等于|比例之和|之和|合计为|合计是|误差", _head40):
+        return "误差提示语/合计说明里的百分数，不是实测值"
+    if re.search(r"=\s*[（(]", sent):
+        return "公式定义行（指标=（分子÷分母）×100%）"
     if "同类院校" in sent or "比对分析" in sent:
         return "同类院校对比段"
     # ★ 反向校区错配：标题写「某某大学珠海校区」但候选学校是校本部时，
@@ -433,12 +593,54 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
     if code == "employment_rate":
         if any(k in subject for k in BAD_EMP_SUBJECT):
             return f"分项就业率「{subject[-10:]}」"
+        _self = _school_self_mark(sent, school)
+        # 这一道仍只认紧贴数值的校级标记；_self 只放宽下面的「总体标记」，
+        # 否则目录页里一个「总体」章节名就能让任意就业率蒙混过关。
         if not re.search(r"(?:全校|学校|我校|本校|总体|20\d{2}届毕业生)", subject + sent[:20]):
             return "无校级主体"
         # 「就业率」必须明确是总体/全校，不接受单独的「就业率为」出现在段落中间
+        # ★ 2026-12-17：学校本身叫「XX学院」时，「我院毕业生就业人数…毕业生
+        #   就业率达」是全校口径（浙江宇翔 97.43），纳入校级标记。
         if "总体就业率" not in subject and "全校" not in subject and \
-                "总体就业" not in subject and "毕业生实现就业" not in sent:
+                "总体就业" not in subject and "毕业生实现就业" not in sent \
+                and not _self:
             return "未见总体/全校标记"
+        # ★ 2026-12-18：补齐与 graduation_rate 分支对齐的**报告级口径**检查。
+        #   此前 employment_rate 分支没有 `_report_cutoff_reason`，
+        #   报告自己声明「数据统计截止日期为 8月31日 / 2025-08-31 / 8月底」
+        #   时，就业率仍会被当成年度总体值收下（闸门缺口）。
+        #   实测影响面：库内 26 条 employment_rate 中 **0 条 ACTIVE 受影响**
+        #   （3 条 QUARANTINED 命中：树人 12/28、水利水电 9/30、越秀 8/31），
+        #   属预防性补检，不改动任何已入库值。
+        #   （2026-12-18 用户拍板「全部补齐 + 隔离 3 条」）
+        #   注：仅补「报告级声明」这一道；句内「截至M月D日」/ per-value 日期
+        #   上下文这两道会波及 3 条 ACTIVE（浙城大 12/6、宇翔 12/26、
+        #   浙财东方 8/31+初次），属口径拍板项，未纳入本次。
+        _rc = _report_cutoff_reason(flat)
+        if _rc:
+            return _rc
+        # ★ 2026-12-18（用户拍板）：与 graduation_rate 分支对齐的三道判据。
+        #   实测命中 3 条 ACTIVE（已隔离，见 docs 第 39 节）：
+        #     metric 95  浙城大 2024 59.30 —— 实为「单位就业率」分项
+        #     metric 135 宇翔 2024 97.43 —— 截至 12月26日 快照
+        #     metric 369 浙财东方 2025 91.70 —— 截至 8月底「初次」就业率
+        #   (1) 句内「截至/截止 M月D日」非年终
+        _m = NON_YEarend_DATE_RE.search(_norm_cutoff_text(sent))
+        if _m and not (_m.group(1) == "12" and _m.group(2) == "31"):
+            return f"非年终口径（截至{_m.group(1)}月{_m.group(2)}日）"
+        #   (2) 值前 160 字日期上下文（跨句的统计截止日期）
+        v = str(cand["value"])
+        for mm in re.finditer(re.escape(v), flat):
+            ctx = _norm_cutoff_text(flat[max(0, mm.start() - 160):mm.start()])
+            dates = list(DATE_CTX_RE.finditer(ctx))
+            if dates and not (dates[-1].group(1) == "12" and dates[-1].group(2) == "31"):
+                return (f"报告统计截止非年终（{dates[-1].group(1)}月"
+                        f"{dates[-1].group(2)}日）")
+        #   (3) 初次/离校/调研口径（只看标签与紧贴数值的口径词）
+        _pre_caliber = flat[max(0, pos - 24):pos]
+        if any(k in subject for k in ("离校", "初次", "调研")) or \
+                re.search(r"(?:初次|离校|调研)[^。；，,]{0,14}$", _pre_caliber):
+            return "非年终口径（离校/初次/调研）"
         return None
 
     if code == "graduation_rate":
@@ -463,15 +665,25 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
             return "性别分项，非全校总体"
         # ★ 2026-12-15：用人单位「总体满意度 100.00%」被抽成落实率
         #   （中原工学院 / 广州大学 2023）。标签必须真的是落实率。
-        if not re.search(r"落实率|去向率", subject + flat[max(0, pos - 20):pos]):
+        # ★ 只看数值所在的当前分句：江苏大学 2023「…落实率总体平稳。其中，
+        #   本科生升学出国率为36.67%」的 20 字窗口跨过句号把上一句的
+        #   「落实率」卷进来，把升学出国率当成落实率放行。
+        _label_ctx = re.split(r"[。；;]", flat[max(0, pos - 40):pos])[-1]
+        if not re.search(r"落实率|去向率", subject + _label_ctx):
             return "标签非毕业去向落实率（满意度/其它指标）"
+        # ★ OCR 图表残片：陕西师大 2021「本科各类毕业生毕业去向落实率99.90%
+        #   公费师范生普通师范生100.00%74.60%非师范生」——OCR 丢失了「哪类→
+        #   哪个值」的对应（99.90 同时出现在「公费师范生十年趋势」里），
+        #   不能当本科总体写库。含「各类」的分类图表标签一律拒（宁漏不错）。
+        if "各类" in label:
+            return "分类图表值（各类，OCR 对应不明）"
         # ★ 专业层面值：中原工学院「落实率较低的专业是工商管理（78.46%）」。
         #   只看数值所在句的当前分句，避免上一句的「各专业」误伤校级总体。
         _near_sent = re.split(r"[。；;]", flat[max(0, pos - 100):pos])[-1]
         if MAJOR_LEVEL_RE.search(subject) or MAJOR_LEVEL_RE.search(_near_sent):
             return "专业/学院层面值"
         # 校级毕业去向落实率只收年终（12月31日）或明确的年度总体结论。
-        m = NON_YEarend_DATE_RE.search(sent)
+        m = NON_YEarend_DATE_RE.search(_norm_cutoff_text(sent))
         if m and not (m.group(1) == "12" and m.group(2) == "31"):
             return f"非年终口径（截至{m.group(1)}月{m.group(2)}日）"
         # 只写「截至/截止 2024 年 12 月」而无「年终/12月31日/年底」佐证，
@@ -489,17 +701,30 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
             return "非年终口径（离校/初次/调研）"
         # ★ 同一数值若在报告别处被明确系到「统计截止时间 8月31日」这类
         #   初次口径，即使另一句没写日期也不能收（湖南农大 87.07 踩坑）。
+        #   ★ 2026-12-17：ISO 日期与「8月底」同样识别。
         v = str(cand["value"])
         for mm in re.finditer(re.escape(v), flat):
-            ctx = flat[max(0, mm.start() - 160):mm.start()]
+            ctx = _norm_cutoff_text(flat[max(0, mm.start() - 160):mm.start()])
             dates = list(DATE_CTX_RE.finditer(ctx))
             if dates and not (dates[-1].group(1) == "12" and dates[-1].group(2) == "31"):
                 return (f"报告统计截止非年终（{dates[-1].group(1)}月{dates[-1].group(2)}日）")
+        # ★ 报告级口径声明：报告期/数据期写成 8月31日 / 2025-08-31 / 8月底，
+        #   即使数值句只写「截至报告期」也不能当校级年终落实率
+        #   （曲阜师范 2021 84.21、2025 88.83，温州商学院 2025 94.36 实测）。
+        _rc = _report_cutoff_reason(flat)
+        if _rc:
+            return _rc
         # ★ 不能只凭「20XX届毕业生」放行：滁州「毕业生签约毕业去向落实率
         #   85.08%」是签约口径，不是全校总体落实率。必须有「总体/年终/全校」
         #   这类显式校级标记之一。
-        if not re.search(r"年终|年底|12月31日|总体|全校|学校|本校|我校",
-                         subject + sent[:30]):
+        # ★ 2026-12-17：学历层次值（level_scope 为研究/本科/专科等）由层次词
+        #   自身充当显式主体——「毕业研究生的毕业去向落实率为95.27%」不应再
+        #   要求句里另写「学校/总体/年终」。全体值判据不变。
+        _own = _scope_kw(cand)
+        _level_marked = bool(_own) and any(k in subject for k in _own)
+        if not _level_marked and not re.search(
+                r"年终|年底|12月31日|总体|全校|学校|本校|我校",
+                subject + sent[:30]):
             return "无校级/年终显式标记"
         # 「取得了毕业生去向落实率91.48%」这类叙述句常是另一次统计，
         # 若同报告已有明确的「年终总体落实率 X%」，不再收叙述值。
@@ -521,6 +746,12 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
         #   说明句可能落在下一句（句号之后），所以连 tail 一起看。
         # ★ 广西大学 2024「总体升学 20.28%，其中境内升学 19.22%；境外留学 1.06%」
         #   是同一坑的另一版措辞（境内/境外而非国内/出国）。
+        # ★ 2026-12-17：「国（境）内外升学」「境内外升学」是国内+境外合计，
+        #   不是 further_study_rate 的境内口径（浙江农林暨阳学院 2024 6.23
+        #   所在段写明「国（境）内外升学情况，其中考取国内202名、境外36名」）。
+        if code == "further_study_rate" and re.search(
+                r"国[（(]?境[）)]?内外升学|境内外升学|国内外升学", sent + tail):
+            return "升学合计口径（境内外），非境内升学率"
         if code == "further_study_rate" and not re.search(r"境内|国内", subject):
             if re.search(
                     r"(?:含出国出境|含境外|含出国|其中国内升学[^。]{0,80}(?:出国|境外)"
@@ -542,18 +773,40 @@ def strict_gate(cand: dict, flat: str, pos: int) -> str | None:
         #   （首都经济贸易大学 2023 26.65），不是境内升学率。
         if "深造率" in subject and re.search(r"第二学士学位|出国|出境|留学|境外", tail):
             return "「深造率」含第二学士学位/出国出境，非境内升学率"
+        # 「选择继续深造，升学率为X%」未写明境内时，可能含第二学位/出国，
+        # 不能进境内升学列（杭商院 2024 8.59 踩坑）。放在「深造率」专项判据
+        # 之后，让含第二学位/出国的具体拒因优先。明确写国内/境内的照常收。
+        if code == "further_study_rate" and "继续深造" in sent and not re.search(
+                r"国内升学率|境内升学率", _nearest_label(flat, pos)):
+            return "继续深造口径（未写明境内升学）"
         # ★ 2026-12-15：滁州 2023 全报告统计截止 12月20日，升学率 11.56 非年终。
         if code == "further_study_rate":
             v = str(cand["value"])
             for mm in re.finditer(re.escape(v), flat):
-                ctx = flat[max(0, mm.start() - 160):mm.start()]
+                ctx = _norm_cutoff_text(flat[max(0, mm.start() - 160):mm.start()])
                 dates = list(DATE_CTX_RE.finditer(ctx))
                 if dates and not (dates[-1].group(1) == "12" and dates[-1].group(2) == "31"):
                     return (f"报告统计截止非年终（{dates[-1].group(1)}月{dates[-1].group(2)}日）")
+            _rc = _report_cutoff_reason(flat)
+            if _rc:
+                return _rc
         # ★ 专业层面升学率（「各专业升学率…」）同样不收。
         _near_sent = re.split(r"[。；;]", flat[max(0, pos - 100):pos])[-1]
         if MAJOR_LEVEL_RE.search(subject) or MAJOR_LEVEL_RE.search(_near_sent):
             return "专业/学院层面值"
+        # ★ 2026-12-17：浙江理工科艺 2024「其中，国内升学有101人（包含5个第二
+        #   学位），国内升学率为3.07%」——数值所在分句被「其中，」截断，但同段
+        #   有「整体升学率…较2023届…」与图表标题「2024届各学院升学」。标签明确
+        #   写「国内升学率」且上下文（含图表标题）有本届届次时放行；其它升学
+        #   口径（升学合计/含境外/分项/专业层面）已被上面的判据逐一挡掉。
+        _scope_here = cand.get("level_scope") or "全体"
+        if code == "further_study_rate" and re.search(
+                r"国内升学率|境内升学率", _nearest_label(flat, pos)) \
+                and (re.search(r"20\d{2}届", flat[max(0, pos - 260):pos + 120])
+                     or (_scope_here != "全体" and re.search(
+                         r"(?:本科|研究生|硕士|博士|专科)(?:生)?毕业生",
+                         flat[max(0, pos - 80):pos]))):
+            return None
         if not re.search(r"20\d{2}届|总体|学校|全校|本校|我校", sent[:45]):
             return "无届次/校级主体"
         return None
@@ -653,6 +906,52 @@ def find_attachment(raw: bytes, base: str) -> str | None:
     return cands[0][1] if cands else None
 
 
+def _queue_match(s: dict, item: dict) -> bool:
+    """队列项给出的每个约束都必须与 status 行一致，缺字段则不加约束。"""
+    for sk, ik in (("school", "school"), ("grad_year", "grad_year"),
+                   ("found_by", "found_by"), ("source_type", "source_type"),
+                   ("official_url", "official_url"), ("pdf_url", "pdf_url"),
+                   ("index_url", "index_url")):
+        want = item.get(ik)
+        if want is not None and s.get(sk) != want:
+            return False
+    want_status = item.get("expected_status")
+    return want_status is None or s.get("status") == want_status
+
+
+def select_retry_queue(statuses: list[dict], qrows: list[dict],
+                       only: set[str] | None = None) -> list[dict]:
+    """精确定位 blocked 记录，避免同名同年/同源跨批次误刷。
+
+    可给 status_index 做绝对定位；即使不给，也按顺序校验
+    school+year+found_by+source_type+official_url+pdf_url+index_url+status，
+    任一项不符即报错，绝不「差不多就刷」。
+    """
+    only = only or set()
+    todo: list[dict] = []
+    seen_ids: set[int] = set()
+    for item in qrows:
+        if only and item.get("school") not in only:
+            continue
+        idx = item.get("status_index")
+        if idx is not None:
+            if type(idx) is not int or not 0 <= idx < len(statuses):
+                raise ValueError(f"retry-queue 下标越界：{item}")
+            if not _queue_match(statuses[idx], item):
+                raise ValueError(f"retry-queue 下标与记录不符：{item}")
+            matches = [statuses[idx]]
+        else:
+            matches = [s for s in statuses if _queue_match(s, item)]
+        if len(matches) != 1:
+            raise ValueError(f"retry-queue 定位失败（{len(matches)} 条）：{item}")
+        if id(matches[0]) in seen_ids:
+            continue
+        seen_ids.add(id(matches[0]))
+        matches[0]["refresh_note"] = item.get("note") or "低频刷新既有失败终态"
+        todo.append(matches[0])
+    return todo
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--dry-run", action="store_true")
@@ -661,6 +960,8 @@ def main() -> int:
     ap.add_argument("--school", default="")
     ap.add_argument("--retry", action="store_true",
                     help="重采 career_nav_discover 来源的 no_pdf_link/pdf_error（换直链后）")
+    ap.add_argument("--retry-queue", type=Path, default=None,
+                    help="只重采指定清单里的 blocked 条目（JSON）；按学校+届次+发现器+URL 精确定位，不动其它记录")
     ap.add_argument("--skip-ocr", action="store_true",
                     help="文本层不足时标 image_pdf 留给 employment_pdf_ocr.py，"
                          "批量回源不因单份扫描件阻塞整批")
@@ -669,13 +970,23 @@ def main() -> int:
     args = ap.parse_args()
     if not args.apply and not args.dry_run:
         ap.error("必须显式指定 --dry-run 或 --apply")
+    if args.retry and args.retry_queue:
+        ap.error("--retry 与 --retry-queue 不可同时使用")
 
     from employment_report_import import extract_candidates, write_outputs
 
     statuses = json.loads(STATUS.read_text(encoding="utf-8"))
     cands = json.loads(CANDIDATES.read_text(encoding="utf-8")) if CANDIDATES.exists() else []
     only = {s.strip() for s in args.school.split(",") if s.strip()}
-    if args.retry:
+    if args.retry_queue:
+        q = json.loads(args.retry_queue.read_text(encoding="utf-8"))
+        qrows = q.get("targets", []) if isinstance(q, dict) else q
+        try:
+            todo = select_retry_queue(statuses, qrows, only)
+        except ValueError as e:
+            print(e)
+            return 2
+    elif args.retry:
         todo = [s for s in statuses
                 if s.get("status") in ("no_pdf_link", "pdf_error")
                 and s.get("source_type") == "career_nav_discover"
@@ -685,7 +996,9 @@ def main() -> int:
                 and (not only or s["school"] in only)]
     if args.limit:
         todo = todo[:args.limit]
-    print(f"待抽取{'重试' if args.retry else 'discovered'}: {len(todo)} 条")
+    queue_label = ("refresh-queue" if args.retry_queue else
+                   "重试" if args.retry else "discovered")
+    print(f"待抽取{queue_label}: {len(todo)} 条")
     OUTDIR.mkdir(parents=True, exist_ok=True)
     # 已有文本直接复用（省一次下载；伊犁 5.6MB 的 PDF 不必重抽）
     reuse = [r for r in todo if r.get("txt_path") and Path(r["txt_path"]).exists()]
@@ -720,6 +1033,8 @@ def main() -> int:
             dropped = dropped1 + dropped2
             del cands[before:]
             cands.extend(kept)
+            rec.pop("error", None)
+            rec.pop("terminal_reason", None)
             rec.update(status="ok", txt_path=cached, text_chars=n,
                        gate_kept=len(kept), gate_dropped=len(dropped))
             rec["gate_detail"] = [
@@ -814,6 +1129,18 @@ def main() -> int:
                         continue
                 elif raw2:
                     t2 = html_text(raw2)
+                    _low2 = raw2[:6000].decode("utf-8", "ignore").lower()
+                    # ★ 附件下载被验证码拦下（沈阳大学 2025 实测：download.jsp
+                    #   返回 3804 字「附件下载」验证码页）。不绕验证码，如实记
+                    #   captcha_gate，不能拿几百字导航壳标 ok。
+                    if ("请输入验证码" in t2 or "createimage.jsp" in _low2
+                            or ("验证码" in t2 and "附件下载" in t2)):
+                        rec.update(status="no_pdf_link",
+                                   error="附件下载需验证码（captcha_gate）",
+                                   terminal_reason="captcha_gate",
+                                   attachment_url=att)
+                        print(f"  [{i}] {rec['school'][:14]} 附件下载需验证码 → captcha_gate")
+                        continue
                     if len(re.sub(r"\s+", "", t2)) > len(re.sub(r"\s+", "", text)):
                         text = t2
                         rec["attachment_url"] = att
@@ -833,6 +1160,8 @@ def main() -> int:
             continue
         tp = OUTDIR / f"{tag}.txt"
         tp.write_text(text, encoding="utf-8")
+        rec.pop("error", None)
+        rec.pop("terminal_reason", None)
         rec.update(txt_path=str(tp), text_chars=n, status="ok")
         before = len(cands)
         extract_candidates(text, rec, rec.get("grad_year"),

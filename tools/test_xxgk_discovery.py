@@ -118,5 +118,16 @@ try:
 finally:
     X.fetch_page = _orig_fetch
 
+# --- 错误行重试：只挑网络错误，口径拒收的不重试 -----------------------------
+_rows = [
+    {"school_id": "S1", "status": "fetch_error"},
+    {"school_id": "S2", "status": "xxgk_error"},
+    {"school_id": "S3", "status": "no_xxgk"},
+    {"school_id": "S4", "status": "report_found"},
+    {"school_id": "S5", "status": "column_found"},
+]
+ok(X.retry_error_ids(_rows) == {"S1", "S2"},
+   f"重试集只含 fetch_error/xxgk_error（得到 {X.retry_error_ids(_rows)}）")
+
 print(f"PASS {PASS} FAIL {FAIL}")
 raise SystemExit(1 if FAIL else 0)

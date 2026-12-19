@@ -161,5 +161,23 @@ src = (ROOT / "etl" / "xxgk_second_hop.py").read_text(encoding="utf-8")
 ok("sqlite3" not in src and "INSERT" not in src and "UPDATE " not in src,
    "二级发现脚本不得写数据库")
 
+# 8) 重试集：上次 fetch_error/error 的行 + 首轮重试后新出现的 column_found
+prev = [
+    {"school_id": "A", "status": "fetch_error"},
+    {"school_id": "B", "status": "error"},
+    {"school_id": "C", "status": "no_report"},
+    {"school_id": "D", "status": "new_report_found"},
+]
+src = [
+    {"school_id": "A", "status": "column_found"},
+    {"school_id": "B", "status": "column_found"},
+    {"school_id": "C", "status": "column_found"},
+    {"school_id": "E", "status": "column_found"},
+    {"school_id": "F", "status": "report_found"},
+]
+got = {r["school_id"] for r in H.retry_targets(prev, src)}
+ok(got == {"A", "B", "E"},
+   f"重试集应为错误行 + 新增 column_found（得到 {got}）")
+
 print(f"PASS {PASS} FAIL {FAIL}")
 raise SystemExit(1 if FAIL else 0)

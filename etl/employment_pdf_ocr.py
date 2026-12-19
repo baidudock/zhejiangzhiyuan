@@ -111,6 +111,17 @@ def ocr_page(ocr, img: Path) -> str:
     return "\n".join(out)
 
 
+def cached_page_text(stem: str, idx: int, img: Path, cache_dir: Path,
+                     ocr, refresh: bool = False) -> str:
+    """逐页 OCR 文本缓存：长报告中断后可从下一页继续，不整份重做。"""
+    cache = cache_dir / f"{stem}_p{idx:02d}.txt"
+    if cache.exists() and not refresh:
+        return cache.read_text(encoding="utf-8")
+    text = ocr_page(ocr, img)
+    cache.write_text(text, encoding="utf-8")
+    return text
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--school", default="", help="只处理指定学校（可逗号分隔）")
@@ -153,7 +164,7 @@ def main() -> int:
         texts: list[str] = []
         per_page: list[int] = []
         for i, img in enumerate(pages):
-            t = ocr_page(ocr, img)
+            t = cached_page_text(stem, i, img, PAGEDIR, ocr, args.refresh)
             texts.append(t)
             per_page.append(len(re.sub(r"\s+", "", t)))
             print(f"    p{i:02d} {per_page[-1]:>5} 字", flush=True)
@@ -167,6 +178,8 @@ def main() -> int:
             print(f"  ⚠ {s['school']}: {s['ocr_note']}", flush=True)
             continue
         txt.write_text(body, encoding="utf-8")
+        s.pop("error", None)
+        s.pop("terminal_reason", None)
         s.update({"status": "ok", "txt_path": str(txt), "text_chars": total,
                   "ocr_pages": per_page, "ocr": True})
         s.pop("ocr_note", None)
