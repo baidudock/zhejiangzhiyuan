@@ -134,10 +134,15 @@ def main() -> int:
         for typ, block in (("military", sp["military"]), ("police", sp["police"])):
             for x in block["schools"]:
                 sid = None
-                row = con.execute("SELECT school_id FROM core_school WHERE name=?",
-                                  (x["school"],)).fetchone()
-                if row:
-                    sid = row[0]
+                # ★ 2026-12-17：校名经 core_school_alias 归一（更名旧称 → 现行院校），
+                #   避免旧校名查不到而把 school_id 留空。
+                from school_alias_index import build_school_name_index
+                sid = build_school_name_index(con).get((x["school"] or "").strip())
+                if not sid:
+                    row = con.execute("SELECT school_id FROM core_school WHERE name=?",
+                                      (x["school"],)).fetchone()
+                    if row:
+                        sid = row[0]
                 con.execute(
                     """INSERT OR REPLACE INTO special_school_plan
                        (year,school_name,school_id,special_type,plan_total,male,female,
@@ -155,9 +160,13 @@ def main() -> int:
         for book in books:
             bmeta = book["meta"]
             school_name = bmeta["school"]
-            sid = bmeta.get("school_id") or con.execute(
-                "SELECT school_id FROM core_school WHERE name=?",
-                (school_name,)).fetchone()[0]
+            from school_alias_index import build_school_name_index
+            sid = bmeta.get("school_id") or build_school_name_index(con).get(
+                (school_name or "").strip())
+            if not sid:
+                sid = con.execute(
+                    "SELECT school_id FROM core_school WHERE name=?",
+                    (school_name,)).fetchone()[0]
             school_code = con.execute(
                 "SELECT moe_code FROM core_school WHERE school_id=?",
                 (sid,)).fetchone()[0][-5:]

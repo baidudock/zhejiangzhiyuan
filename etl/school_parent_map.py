@@ -191,24 +191,55 @@ def build_mapping(con: sqlite3.Connection) -> list[dict]:
 
 
 def apply(con: sqlite3.Connection, rows: list[dict]) -> int:
-    """写入 core_school_parent。"""
-    from schema_guard import assert_scoped, segment
+    """写入 core_school_parent。
+
+    ★ 2026-12-18：DDL 不再自带副本，改为从 `data/schema.sql` 切出。
+
+      事故记录：本函数此前内嵌一份 `CREATE TABLE core_school_parent` 副本，
+      **丢掉了真源里的两条外键**（child_id / parent_id → core_school.school_id）。
+      于是活库的 core_school_parent 一直没有 FK 约束 —— 与
+      `etl/subject_req.py` 自带 `core_program_subject` 副本、
+      `etl/rebuild_employment_view.py` 自带 `v_school_employment` 副本
+      是**同一类缺陷**：副本迟早漂移，且漂移会静默固化到活库。
+
+      现状（2026-12-18 核对）：19 行全部命中 core_school，无孤儿；
+      但这属于「碰巧没出事」，不是「有约束保证」。
+    """
+    from schema_guard import (assert_scoped, segment, split_sql_statements,
+                              strip_sql_comments)
 
     ddl = segment("G-11")
-    assert_scoped(ddl, {"core_school_parent", "charter_clause", "school_charter",
-                         "v_charter_gate", "v_charter_coverage", "v_program_charter_gate"})
-    # 只重建这一张表，别碰章程表本身
-    con.executescript(
-        "DROP TABLE IF EXISTS core_school_parent;\n"
-        "CREATE TABLE core_school_parent (\n"
-        "    child_id     TEXT PRIMARY KEY,\n"
-        "    parent_id    TEXT NOT NULL,\n"
-        "    relation     TEXT NOT NULL,\n"
-        "    note         TEXT,\n"
-        "    created_at   TEXT\n"
-        ");\n"
-        "CREATE INDEX idx_school_parent ON core_school_parent(parent_id);"
-    )
+
+    # 只重建这一张表，别碰章程表本身：从 G-11 段里精确挑出
+    # core_school_parent 的 DROP / CREATE / 索引三条，别整块执行。
+    #
+    # ★ 必须先剥注释再判定语句类型：这些语句前面都带着大段 `--` 说明
+    #   （「为什么必须显式建表而不能靠字符串推断」那一整段），
+    #   不剥的话 startswith('DROP TABLE ...') 一条都匹配不上。
+    wanted = []
+    for stmt in split_sql_statements(ddl):
+        t = strip_sql_comments(stmt).strip()
+        if not t:
+            continue
+        u = t.upper()
+        if u.startswith("DROP TABLE IF EXISTS CORE_SCHOOL_PARENT"):
+            wanted.append(t)
+        elif u.startswith("CREATE TABLE CORE_SCHOOL_PARENT"):
+            wanted.append(t)
+        elif u.startswith("CREATE INDEX") and "CORE_SCHOOL_PARENT" in u:
+            wanted.append(t)
+    if not wanted:
+        raise RuntimeError(
+            "G-11 段里切不出 core_school_parent 的 DDL —— "
+            "真源结构变了，拒绝用本地副本兜底（宁可报错，不要漂移）")
+
+    # 作用域校验只针对**真正要执行的这几条**，而不是整个 G-11 段。
+    # （旧写法对整段 assert_scoped，白名单漏了 G-11 后来新增的
+    #  charter_scoped_clause / v_program_scoped_gate → 直接抛错，
+    #   这个脚本的 --apply 其实一直跑不通。）
+    assert_scoped(";\n".join(wanted), {"core_school_parent"})
+
+    con.executescript(";\n".join(wanted) + ";")
     now = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     con.executemany(
         "INSERT OR REPLACE INTO core_school_parent"

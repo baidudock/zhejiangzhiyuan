@@ -190,6 +190,13 @@ def validate(sc: dict, books: list[dict]) -> list[str]:
 
 def ensure_school(con: sqlite3.Connection, idx: int, x: dict, year: int) -> str:
     name = x["school"]
+    # ★ 2026-12-17：先按 core_school_alias 归一（更名旧称 → 现行院校）。
+    #   此前只按 `WHERE name=?` 精确匹配：若计划表里出现旧校名，
+    #   查不到就**新建一条 core_school 记录** → 同一所学校被拆成两条血缘。
+    from school_alias_index import build_school_name_index
+    sid = build_school_name_index(con).get((name or "").strip())
+    if sid:
+        return sid
     row = con.execute("SELECT school_id FROM core_school WHERE name=?", (name,)).fetchone()
     if row:
         return row[0]

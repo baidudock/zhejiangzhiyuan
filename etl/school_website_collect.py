@@ -300,15 +300,27 @@ def main() -> int:
         print("dry-run：未写库。")
         return 0
 
-    # ---- 真写库：先按铁律走 schema_guard.apply_segment 加列（幂等） ----
-    from schema_guard import apply_segment
+    # ---- 真写库：先按铁律加列（幂等）----
+    # ★ 2026-12-18：原先走 `apply_segment(DB, "SCHOOLWEB")`，
+    #   而那个 schema 块（6 条 ALTER TABLE ADD COLUMN）已被删除 ——
+    #   它让整份 schema.sql 在空库上建不出来（ALTER ADD COLUMN 不幂等）。
+    #   旧库的升级路径改走 tools/migrate_school_web_columns.py，
+    #   列定义从真源推导，不自带副本。
+    from schema_guard import emergency_snapshot
     con = sqlite3.connect(DB)
     cols = {r[1] for r in con.execute("PRAGMA table_info(core_school)")}
     need = {"website", "admission_url", "career_url", "website_source",
             "website_verify", "website_checked_at"}
     if not need.issubset(cols):
-        snap = apply_segment(DB, "SCHOOLWEB")
-        print(f"DDL 已通过 apply_segment 原子加列，快照: {snap}")
+        snap = emergency_snapshot(DB, label="pre_school_web_columns")
+        print(f"快照: {snap}")
+        sys.path.insert(0, str(ROOT / "tools"))
+        from migrate_school_web_columns import main as migrate_main
+        sys.argv = ["migrate_school_web_columns.py", "--db", str(DB), "--apply"]
+        if migrate_main() != 0:
+            print("!! 加列失败，中止（不改数据）")
+            con.close()
+            return 1
         con.close()
         con = sqlite3.connect(DB)
     else:
