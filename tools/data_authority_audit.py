@@ -256,6 +256,35 @@ def main() -> int:
     elif stats["employment_metrics"]:
         warnings.append("ref_school_reputation 表缺失，D级社会评价未被审计")
 
+    # --- 学科级 D 级社会评价（软科中国最好学科排名）：同一套隔离铁律 ---
+    stats["discipline_reputation_labels"] = 0
+    has_dcsr = bool(con.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ref_discipline_reputation'"
+    ).fetchone())
+    if has_dcsr:
+        for r in con.execute(
+                "SELECT source_url, authority_level, is_official, use_in_engine, count(*) n "
+                "FROM ref_discipline_reputation GROUP BY 1,2,3,4"):
+            stats["discipline_reputation_labels"] += r["n"]
+            if r["authority_level"] != "D" or r["is_official"] or r["use_in_engine"]:
+                errors.append(
+                    f"学科D级标签越权: {r['source_url']} level={r['authority_level']} "
+                    f"official={r['is_official']} engine={r['use_in_engine']} × {r['n']}")
+            row = classify(host_of(r["source_url"]), registry)
+            if not row:
+                errors.append(f"学科D级标签来源未登记: {r['source_url']} × {r['n']}")
+            elif row["authority_level"] != "D" or row["allowed_in_engines"] != "no":
+                errors.append(f"学科D级标签来源被误设为可用: {row['source_id']}")
+        # 学科排名不得自动映射到 A 级学科评估表（口径不同：研究生一级学科 vs 评估等级）
+        if stats["discipline_reputation_labels"]:
+            cross = con.execute(
+                "SELECT COUNT(*) FROM ref_discipline_reputation r "
+                "JOIN ref_discipline_eval e ON e.school_id=r.school_id "
+                "AND e.discipline_name=r.discipline_name").fetchone()[0]
+            stats["dcsr_eval_name_overlap"] = cross
+    elif has_rep:
+        warnings.append("ref_discipline_reputation 表缺失，学科级 D 级社会评价未被审计")
+
     con.close()
 
     # --- 就业报告索引层来源主体 ---
@@ -313,6 +342,9 @@ def main() -> int:
               f"{ix['official_pdf']} / huaue 待替换 {ix['huaue']} / 其他 {ix['other']}"
               f"（官方占比 {(ix['official'] + ix['official_pdf']) / ix['total']:.1%}）")
     print(f"  D级社会评价标签 {stats['reputation_labels']} 行（非官方 / 禁止入引擎）")
+    print(f"  学科级D级社会评价 {stats['discipline_reputation_labels']} 行（非官方 / 禁止入引擎）"
+          + (f" / 与A级学科评估同名重叠 {stats['dcsr_eval_name_overlap']}"
+             if stats.get("dcsr_eval_name_overlap") else ""))
     print(f"  错误 {len(errors)} / 警告 {len(warnings)}")
     for e in errors[:20]:
         print("  ERROR", e)

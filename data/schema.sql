@@ -2420,6 +2420,31 @@ CREATE TABLE IF NOT EXISTS ref_school_reputation (
 CREATE INDEX IF NOT EXISTS idx_reputation_school ON ref_school_reputation(school_id, year);
 -- [[DREP END]]
 
+-- [[DMJR START]] 学科/专业级 D 级社会评价（软科中国最好学科排名）
+-- ★ 与 ref_school_reputation（校级）物理分表：一行 = 一校 × 一学科 × 一年。
+--   CHECK 约束把「官方化」和「参与排序/预测」从结构上堵死；不进任何引擎。
+--   discipline_code 为软科的一级学科代码（如 0101 哲学）；学科→本科专业不作
+--   自动映射（学科评估口径是研究生一级学科，与 core_major 不是一一对应）。
+CREATE TABLE IF NOT EXISTS ref_discipline_reputation (
+    label_id        INTEGER PRIMARY KEY AUTOINCREMENT,
+    school_id       TEXT NOT NULL REFERENCES core_school(school_id),
+    discipline_code TEXT NOT NULL,                -- 一级学科代码（4 位）
+    discipline_name TEXT NOT NULL,                -- 榜单发布的学科名
+    provider        TEXT NOT NULL,                -- 软科中国最好学科排名
+    rank_no         INTEGER,
+    score           REAL,
+    year            INTEGER NOT NULL,
+    source_url      TEXT NOT NULL,                -- 该学科详情页，可回查
+    authority_level TEXT NOT NULL DEFAULT 'D' CHECK (authority_level = 'D'),
+    is_official     INTEGER NOT NULL DEFAULT 0 CHECK (is_official = 0),
+    use_in_engine   INTEGER NOT NULL DEFAULT 0 CHECK (use_in_engine = 0),
+    note            TEXT,
+    UNIQUE (school_id, discipline_code, provider, year)
+);
+CREATE INDEX IF NOT EXISTS idx_drep_school ON ref_discipline_reputation(school_id, year);
+CREATE INDEX IF NOT EXISTS idx_drep_disc   ON ref_discipline_reputation(discipline_code, year, rank_no);
+-- [[DMJR END]]
+
 -- [[VOCAT START]] 教育部职业教育专业目录（2021 基线 + 2024/2025 官方增补）
 -- ★ 只存官方目录中的代码/名称/层次/分类；招生系统中的目录外名称仍留在注册表，禁据此造专业。
 CREATE TABLE IF NOT EXISTS ref_major_catalog_vocational (
