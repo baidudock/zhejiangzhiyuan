@@ -186,6 +186,10 @@ def one_page_report(plan_id: str) -> dict[str, Any]:
     # 措辞铁律：本页全页只允许 Q15 一处「录取概率」否定句，这里也不能写
     # 「不代表录取概率」，只能正面说它是「民间榜单，仅供参考」。
     reputation = _reputation_block(slots)
+    # ---- 4b-2. 社会评价（学科级，D 级，仅参考，禁入引擎）----
+    # 与校级榜单分开成块：校级看「学校整体名次趋势」，学科级看「该校学科覆盖面」，
+    # 两者口径不同，混在一张表里会被当成同一把尺子。
+    discipline_rep = _discipline_reputation_block(slots)
 
     # ---- 4c. 办学身份（教育部官方建设计划；不是排名，不进排序）----
     dual_high = _dual_high_block(slots)
@@ -217,6 +221,8 @@ def one_page_report(plan_id: str) -> dict[str, Any]:
             {"name": "校友会中国大学排名（D 级民间榜单，仅参考）",
              "url": "http://www.chinaxy.com/2022index/news/news.jsp?information_id=15885",
              "level": "D"},
+            {"name": "软科中国最好学科排名（D 级民间榜单，仅参考）",
+             "url": "https://www.shanghairanking.cn/rankings/bcsr/2026", "level": "D"},
             {"name": "项目内落库快照 vol_plan_slot", "url": "只读，不重算", "level": "内部"},
         ],
         # 措辞铁律：全页只允许 Q15 出现一次否定句。这里不能再说
@@ -239,7 +245,7 @@ def one_page_report(plan_id: str) -> dict[str, Any]:
         todo.append(f"末 5 位有 {len(tail5_hard)} 条硬风险，必须换掉或重新生成方案")
     todo.append("导出 CSV/PDF 与家人一起过一遍，确认地域、学费、校区可接受")
     todo.append("提交前在系统里再跑一次「提交前核对清单」")
-    if reputation["schools_with_labels"]:
+    if reputation["schools_with_labels"] or discipline_rep["schools_with_labels"]:
         todo.append("民间榜单只当参考：想验证学校实力，去看学科评估、"
                     "国家一流专业和校方就业质量报告原件")
 
@@ -256,6 +262,7 @@ def one_page_report(plan_id: str) -> dict[str, Any]:
         "tiers": tiers,
         "safety_net": safety,
         "reputation": reputation,
+        "discipline_reputation": discipline_rep,
         "dual_high": dual_high,
         "major_employment": major_emp,
         "school_employment_years": school_emp,
@@ -582,6 +589,128 @@ def _reputation_block(slots: list[dict[str, Any]]) -> dict[str, Any]:
         "available": bool(items),
         "warning": REPUTATION_WARNING,
         "level": "D",
+        "schools_with_labels": len(items),
+        "items": items,
+    }
+
+
+# ---------------------------------------------------------------------------
+# D 级社会评价（学科级）：只读 `ref_discipline_reputation`（软科中国最好学科排名），
+# 与校级榜单物理分表，CHECK 约束同样禁止官方化/入引擎。口径在校级三条之上再加两条：
+#   4. 学科口径是**研究生一级学科**，与本科招生专业不是一一对应——不能把「哲学学科
+#      名次」读成「哲学专业排名」，这里只说明该校的学科覆盖面与强项方向。
+#   5. 只在**同一所学校内部**按名次挑前几个学科展示，不跨校排序、不露分数；
+#      院校顺序沿用方案槽位顺序，避免表格本身变成一张校际榜单。
+# ---------------------------------------------------------------------------
+DISCIPLINE_REPUTATION_WARNING = (
+    "以下为软科「中国最好学科排名」的学科级名次，属 D 级社会评价，非教育主管部门发布，"
+    "仅供参考。学科口径为研究生一级学科，与本科招生专业不是一一对应，不能当作专业排名使用。"
+    "它不参与本方案的档位划分、位次预测与把握度排序；判断学科实力请以教育部学科评估为准。"
+)
+DISCIPLINE_REPUTATION_PROVIDER = "软科中国最好学科排名"
+DISCIPLINE_TOP_N = 5
+
+
+def _discipline_reputation_block(slots: list[dict[str, Any]]) -> dict[str, Any]:
+    """按方案里的院校聚合软科最好学科名次。任何异常都降级成空块，不阻断报告。"""
+    empty = {"available": False, "warning": DISCIPLINE_REPUTATION_WARNING,
+             "level": "D", "top_n": DISCIPLINE_TOP_N,
+             "schools_with_labels": 0, "items": []}
+    order: list[str] = []
+    names: dict[str, str] = {}
+    for s in slots:
+        sid = s.get("school_id")
+        if sid and sid not in names:
+            names[sid] = s.get("school_name") or ""
+            order.append(sid)
+    if not order:
+        return empty
+    try:
+        con = service.connect()
+        try:
+            rows = con.execute(
+                f"""SELECT r.school_id, r.discipline_code, r.discipline_name,
+                           r.year, r.rank_no, r.source_url,
+                           r.authority_level, r.is_official, r.use_in_engine
+                      FROM ref_discipline_reputation r
+                     WHERE r.school_id IN ({','.join('?' * len(order))})
+                       AND r.provider = ?
+                     ORDER BY r.school_id, r.discipline_code, r.year""",
+                (*order, DISCIPLINE_REPUTATION_PROVIDER)).fetchall()
+        finally:
+            con.close()
+    except Exception:  # 表缺失 / 只读库异常 → 不出学科级社会评价，不影响主报告
+        return empty
+    if not rows:
+        return empty
+
+    # 结构校验：一旦发现非 D 级或标记入引擎，整块不展示（宁可缺，不可错）
+    for r in rows:
+        if r["authority_level"] != "D" or r["is_official"] or r["use_in_engine"]:
+            return dict(empty, error="D 级隔离被破坏，已拒绝展示")
+
+    by_school: dict[str, dict[str, dict[str, Any]]] = {}
+    for r in rows:
+        disc = by_school.setdefault(r["school_id"], {}).setdefault(
+            r["discipline_code"], {"name": r["discipline_name"], "pts": [],
+                                   "source_url": r["source_url"]})
+        if r["rank_no"] is not None:
+            disc["pts"].append({"year": r["year"], "rank_no": r["rank_no"]})
+
+    items = []
+    for sid in order:
+        discs = by_school.get(sid)
+        if not discs:
+            continue
+        # 先定该校最新年份，再只保留**该年上榜**的学科——否则会把往年的名次
+        # 混进当年榜单，出现「2026 年 42 个学科上榜」但实际只有 26 个的错。
+        school_latest = max((p["year"] for d in discs.values() for p in d["pts"]),
+                            default=None)
+        lines = []
+        for code, d in discs.items():
+            pts = sorted(d["pts"], key=lambda x: x["year"])
+            if not pts or pts[-1]["year"] != school_latest:
+                continue
+            latest, earliest = pts[-1]["rank_no"], pts[0]["rank_no"]
+            if len(pts) < 2:
+                trend = "仅一年上榜"
+            elif latest < earliest:
+                trend = "名次上升"
+            elif latest > earliest:
+                trend = "名次下降"
+            else:
+                trend = "名次持平"
+            lines.append({
+                "discipline_code": code,
+                "discipline": d["name"],
+                "years": [p["year"] for p in pts],
+                "ranks": [p["rank_no"] for p in pts],
+                "latest_year": pts[-1]["year"],
+                "latest": latest,
+                "earliest": earliest,
+                "trend": trend,
+                "source_url": d["source_url"],
+            })
+        if not lines:
+            continue
+        lines.sort(key=lambda x: (x["latest"], x["discipline_code"]))
+        shown = lines[:DISCIPLINE_TOP_N]
+        items.append({
+            "school_id": sid,
+            "school_name": names.get(sid) or sid,
+            "discipline_count": len(lines),
+            "latest_year": school_latest,
+            "shown": len(shown),
+            "lines": shown,
+            "note": (f"{school_latest} 年有 {len(lines)} 个一级学科上榜，此处按该校自身名次"
+                     f"列前 {len(shown)} 个；名次数字越小越靠前。"),
+        })
+
+    return {
+        "available": bool(items),
+        "warning": DISCIPLINE_REPUTATION_WARNING,
+        "level": "D",
+        "top_n": DISCIPLINE_TOP_N,
         "schools_with_labels": len(items),
         "items": items,
     }

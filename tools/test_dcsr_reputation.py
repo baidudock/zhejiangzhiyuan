@@ -113,5 +113,72 @@ if has:
     ok(bad == 0, f"实际数据零越权（越权 {bad} 行）")
 con.close()
 
+# ---- 3. 展示层护栏：越界行必须让整块拒绝展示 ----
+sys.path.insert(0, str(ROOT / "webapp"))
+import parent_report as pr  # noqa: E402
+
+
+class _FakeCursor:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def fetchall(self):
+        return self._rows
+
+
+class _FakeConn:
+    def __init__(self, rows):
+        self._rows = rows
+
+    def execute(self, *a, **k):
+        return _FakeCursor(self._rows)
+
+    def close(self):
+        pass
+
+
+def _row(**kw):
+    base = dict(school_id="S1", discipline_code="0101", discipline_name="哲学",
+                year=2026, rank_no=3, source_url="https://example.com/bcsr/2026/0101",
+                authority_level="D", is_official=0, use_in_engine=0)
+    base.update(kw)
+    return base
+
+
+_orig_connect = pr.service.connect
+try:
+    slots = [{"school_id": "S1", "school_name": "甲大学"}]
+
+    # 干净的 D 级行 → 正常展示
+    pr.service.connect = lambda: _FakeConn([_row(year=2025, rank_no=5), _row(year=2026, rank_no=3)])
+    blk = pr._discipline_reputation_block(slots)
+    ok(blk["available"] is True and blk["level"] == "D" and not blk.get("error"),
+       f"干净 D 级行正常展示（实得 {blk.get('error')}）")
+    ok(blk["items"][0]["lines"][0]["latest"] == 3
+       and blk["items"][0]["lines"][0]["trend"] == "名次上升",
+       "最新名次与趋势取自逐年序列")
+    ok("score" not in blk["items"][0]["lines"][0], "展示行不含 score")
+
+    # 三种越界各试一次 → 整块拒绝，且不留任何条目
+    for label, kw in [("authority_level='A'", {"authority_level": "A"}),
+                      ("is_official=1", {"is_official": 1}),
+                      ("use_in_engine=1", {"use_in_engine": 1})]:
+        pr.service.connect = lambda kw=kw: _FakeConn([_row(), _row(**kw)])
+        blk = pr._discipline_reputation_block(slots)
+        ok(blk["available"] is False and blk["items"] == []
+           and "隔离被破坏" in (blk.get("error") or ""),
+           f"越界 {label} 时整块拒绝展示（实得 available={blk['available']}, err={blk.get('error')}）")
+
+    # 空表 / 查询异常 → 降级空块，不抛错、不阻断主报告
+    pr.service.connect = lambda: _FakeConn([])
+    blk = pr._discipline_reputation_block(slots)
+    ok(blk["available"] is False and blk["items"] == [] and not blk.get("error"),
+       "无榜单记录时降级为空块")
+    pr.service.connect = lambda: (_ for _ in ()).throw(RuntimeError("db down"))
+    blk = pr._discipline_reputation_block(slots)
+    ok(blk["available"] is False and blk["items"] == [], "查询异常时降级为空块")
+finally:
+    pr.service.connect = _orig_connect
+
 print(f"test_dcsr_reputation: PASS {ok_count} / FAIL {fail_count}")
 sys.exit(1 if fail_count else 0)

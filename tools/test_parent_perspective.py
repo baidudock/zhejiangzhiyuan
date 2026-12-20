@@ -151,6 +151,7 @@ def check_report(plan_id: str) -> None:
         (r["safety_net"] or {}).get("detail", ""),
         (r.get("evidence") or {}).get("note", ""),
         (r.get("reputation") or {}).get("warning", ""),
+        (r.get("discipline_reputation") or {}).get("warning", ""),
         " ".join(r["todo"]),
     ])
     n_forbidden_report = page_text.count("录取概率")
@@ -287,6 +288,70 @@ def check_report(plan_id: str) -> None:
             if m.get("sample") is not None:
                 ok(m["sample_low"] == (m["sample"] < me["min_sample"]),
                    "样本不足标注与阈值一致")
+
+
+    print("=== 6d. D 级社会评价（学科级） ===")
+    drep = r.get("discipline_reputation") or {}
+    ok("discipline_reputation" in r, "报告含学科级社会评价区块（缺失即降级，不阻断）")
+    ok(drep.get("level") == "D", f"学科级社会评价标注为 D 级（实得 {drep.get('level')}）")
+    dwarn = drep.get("warning") or ""
+    ok("非教育主管部门" in dwarn and "仅供参考" in dwarn,
+       "学科级警示语点明「非官方、仅参考」")
+    ok("不参与" in dwarn, "学科级警示语点明不参与档位/预测/排序")
+    ok("一级学科" in dwarn and "本科" in dwarn,
+       "学科级警示语点明「学科口径＝研究生一级学科，不等同于本科专业」")
+    ok("录取概率" not in dwarn, "学科级警示语不重复「录取概率」否定句")
+    # 顺序：院校按方案槽位顺序（不是按名次排），避免表格本身变成校际榜单
+    slot_order: list[str] = []
+    for s in slots:
+        sid = s.get("school_id")
+        if sid and sid not in slot_order:
+            slot_order.append(sid)
+    got_order = [it["school_id"] for it in drep.get("items") or []]
+    ok(got_order == [sid for sid in slot_order if sid in set(got_order)],
+       "院校顺序沿用方案槽位顺序，未按名次重排")
+    ok(len(got_order) == len(set(got_order)), "每所院校只出现一次")
+
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    try:
+        bad_d = con.execute(
+            "SELECT COUNT(*) FROM ref_discipline_reputation "
+            "WHERE authority_level <> 'D' OR is_official <> 0 OR use_in_engine <> 0"
+        ).fetchone()[0]
+        ok(bad_d == 0, f"学科级 D 级标签隔离完好（越界 {bad_d} 行）")
+        for it in drep.get("items") or []:
+            lines = it.get("lines") or []
+            ok(it["shown"] == len(lines) and 1 <= it["shown"] <= drep["top_n"],
+               f"{it['school_name']} 展示条数 = min(上榜学科数, {drep['top_n']})")
+            ok(it["discipline_count"] >= it["shown"],
+               f"{it['school_name']} 上榜学科数 ≥ 展示条数")
+            ok(it["discipline_count"] == con.execute(
+                   "SELECT COUNT(*) FROM ref_discipline_reputation "
+                   "WHERE school_id=? AND year=? AND provider=? AND rank_no IS NOT NULL",
+                   (it["school_id"], it["latest_year"],
+                    pr.DISCIPLINE_REPUTATION_PROVIDER)).fetchone()[0],
+               f"{it['school_name']} 上榜学科数与库内 {it['latest_year']} 年行数一致")
+            for ln in lines:
+                ok(len(ln["years"]) == len(ln["ranks"]),
+                   f"{it['school_name']}·{ln['discipline']} 年份与名次一一对应")
+                ok(ln["years"] == sorted(ln["years"]),
+                   f"{it['school_name']}·{ln['discipline']} 年份升序")
+                ok(ln["latest"] == ln["ranks"][-1] and ln["latest_year"] == ln["years"][-1],
+                   f"{it['school_name']}·{ln['discipline']} 最新名次取自最新年份")
+                ok("score" not in ln,
+                   f"{it['school_name']}·{ln['discipline']} 不展示榜单分数")
+                ok(ln["latest_year"] == it["latest_year"],
+                   f"{it['school_name']}·{ln['discipline']} 名次年份与该校当年一致（不混入往年）")
+                row = con.execute(
+                    "SELECT 1 FROM ref_discipline_reputation "
+                    "WHERE school_id=? AND discipline_code=? AND year=? AND provider=? "
+                    "AND rank_no=?",
+                    (it["school_id"], ln["discipline_code"], ln["latest_year"],
+                     pr.DISCIPLINE_REPUTATION_PROVIDER, ln["latest"])).fetchone()
+                ok(row is not None,
+                   f"{it['school_name']}·{ln['discipline']} 名次可回溯到库内行")
+    finally:
+        con.close()
 
 
 def check_readonly(plan_id: str) -> None:

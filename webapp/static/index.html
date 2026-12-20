@@ -1833,6 +1833,28 @@ async function loadReport() {
         <div class="hint" style="margin-top:8px">只列同一所学校的年度变化，<b>不做校际比较</b>；本方案 ${fmt(rep.schools_with_labels)} 所院校有可回溯的榜单记录。</div>
       </div>` : '';
 
+    // D 级社会评价（学科级）：只在校内看学科覆盖面与趋势，不跨校排序、不露分数。
+    const drep = r.discipline_reputation || {};
+    const drepRows = (drep.items || []).map(it => {
+      const ls = it.lines || [];
+      return ls.map((l, idx) => `
+      <tr>
+        ${idx === 0 ? `<td rowspan="${ls.length}">${esc(it.school_name)}<div class="hint">${it.latest_year} 年 ${fmt(it.discipline_count)} 个学科上榜</div></td>` : ''}
+        <td>${esc(l.discipline)}<div class="hint">${esc(l.discipline_code)}</div></td>
+        <td>${(l.years || []).map((y, i) => `${y}：第 ${fmt(l.ranks[i])} 名`).join(' → ')}</td>
+        <td>${esc(l.trend)}</td>
+        <td>${l.source_url ? `<a href="${esc(l.source_url)}" target="_blank" rel="noopener">原件</a>` : '—'}</td>
+      </tr>`).join('');
+    }).join('');
+    const drepBlock = (drep.available && drepRows) ? `
+      <div class="report-block">
+        <h3>社会评价 · 学科级（D 级 · 非官方 · 仅参考）</h3>
+        <div class="hint" style="margin-bottom:8px">${esc(drep.warning || '')}</div>
+        <div class="wrap"><table><thead><tr><th>院校</th><th>一级学科</th><th>历年名次</th><th>趋势</th><th>原件</th></tr></thead>
+          <tbody>${drepRows}</tbody></table></div>
+        <div class="hint" style="margin-top:8px">学科口径为研究生一级学科，<b>不等同于本科专业排名</b>；只列各校自身靠前的学科，<b>不做校际比较</b>；本方案 ${fmt(drep.schools_with_labels)} 所院校有可回溯的学科名次记录。</div>
+      </div>` : '';
+
     // 办学身份：教育部双高计划是官方「建设计划身份」，不是排名、没有分数。
     const dh = r.dual_high || {};
     const dhRows = (dh.items || []).map(it => `
@@ -1974,6 +1996,7 @@ async function loadReport() {
         <div class="hint" style="margin-top:10px">${esc(ev.note || '')}</div>
       </div>
       ${repBlock}
+      ${drepBlock}
       ${dhBlock}
       <div class="report-block">
         <h3>接下来要做的事</h3>
