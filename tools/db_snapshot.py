@@ -48,6 +48,7 @@ WATCH_TABLES = [
     "ref_major_metric",
     "ref_school_reputation",
     "ref_discipline_reputation",
+    "ref_first_class_major",
 ]
 WATCH_VIEWS = ["v_program_risk", "v_charter_gate", "v_program_charter_gate",
                "v_school_profile", "v_school_employment", "v_special_gate_scope"]

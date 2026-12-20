@@ -727,6 +727,42 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
      "名单原名在 2026 库里可能只剩 `SX000xx` 占位行。挂接必须按权威别名精确命中；"
      "挂不上就留 NULL，不能按字符串相似猜学校。本断言守条目数、档次分布、"
      "以及已挂 school_id 的真实性。"),
+    ("BB97 一流本科专业建设点官方名单完整性（教高厅函 双万计划）",
+     """SELECT CASE
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major) <> 915 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major
+                 WHERE batch_year=2019 AND level='国家级') <> 90 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major
+                 WHERE batch_year=2019 AND level='省级') <> 253 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major
+                 WHERE batch_year=2020 AND level='国家级') <> 110 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major
+                 WHERE batch_year=2020 AND level='省级') <> 222 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major
+                 WHERE batch_year=2021 AND level='国家级') <> 98 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major
+                 WHERE batch_year=2021 AND level='省级') <> 142 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major
+                 WHERE match_status='unmatched') <> 5 THEN 1
+          WHEN EXISTS (SELECT 1 FROM ref_first_class_major f
+                         LEFT JOIN core_school s ON s.school_id=f.school_id
+                        WHERE f.school_id IS NOT NULL AND s.school_id IS NULL) THEN 1
+          WHEN EXISTS (SELECT 1 FROM ref_first_class_major f
+                         LEFT JOIN core_major m ON m.major_id=f.major_id
+                        WHERE f.major_id IS NOT NULL AND m.major_id IS NULL) THEN 1
+          WHEN EXISTS (SELECT 1 FROM ref_first_class_major
+                        WHERE (match_status='matched' AND school_id IS NULL)
+                           OR (match_status='unmatched' AND school_id IS NOT NULL)) THEN 1
+          WHEN EXISTS (SELECT 1 FROM ref_first_class_major
+                        WHERE level NOT IN ('国家级','省级')) THEN 1
+          ELSE 0 END""",
+     "一流本科专业建设点是教育部官方建设点身份（不是排名、没有分数，不进档位/预测）。"
+     "名单附件按省拆分且只含省属高校，本表目前只收了安徽省 2019–2021 三年（90/253、"
+     "110/222、98/142），条数与安徽省教育厅公开口径（累计 298/617）一致。"
+     "\n"
+     "★ 5 条 unmatched 是 4 所已转设更名的独立学院（如安徽财经大学商学院），"
+     "库内无对应主体——只允许留 NULL，绝不允许按前缀挂到母体高校上。"
+     "本断言守条目数、级别分布、已挂 school_id/major_id 的真实性。"),
     ("BB77 教育部全国高校名单完整性（2026 官方附件）",
      """SELECT CASE
           WHEN (SELECT COUNT(*) FROM ref_moe_school_list) <> 3196 THEN 1
@@ -2657,6 +2693,8 @@ def main(strict: bool) -> int:
         checks += [c for c in VOLUNTEER_CHECKS if c[0].startswith("BB74")]
     if _exists("ref_dual_high_plan"):
         checks += [c for c in VOLUNTEER_CHECKS if c[0].startswith("BB76")]
+    if _exists("ref_first_class_major"):
+        checks += [c for c in VOLUNTEER_CHECKS if c[0].startswith("BB97")]
     # 职教目录回填：core_major 分类覆盖率
     if _exists("core_major") and _exists("ref_major_catalog_vocational"):
         checks += [c for c in VOLUNTEER_CHECKS if c[0].startswith("BB73")]

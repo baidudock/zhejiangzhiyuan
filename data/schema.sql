@@ -2512,6 +2512,32 @@ CREATE TABLE IF NOT EXISTS ref_dual_high_plan (
 CREATE INDEX IF NOT EXISTS idx_dualhigh_school ON ref_dual_high_plan(school_id);
 -- [[DUALHIGH END]]
 
+-- [[FCM START]] 一流本科专业建设点（教育部「双万计划」官方名单，分省公开）
+-- ★ 这是「官方建设点身份」，不是排名、没有分数：不折算、不进档位/预测/把握度排序。
+-- ★ 公开口径的结构性事实（2026-12-20 核实，见 docs/架构设计/48）：
+--   · 教育部通知（教高厅函〔2019〕46号 / 〔2021〕7号 / 〔2022〕14号）为部内发送，
+--     教育部公开网站不挂名单；
+--   · 名单附件按省拆分，且只含省（区、市）属高校——部属高校名单直接下发至本校；
+--   · 各省公开程度不一，本表只收「有官方附件可回溯」的省，缺省就是缺，不推算。
+-- ★ 校名/专业名两级匹配都只做**精确命中**：挂不上就留 NULL，绝不按相似度猜。
+CREATE TABLE IF NOT EXISTS ref_first_class_major (
+    entry_id             INTEGER PRIMARY KEY AUTOINCREMENT,
+    official_school_name TEXT NOT NULL,          -- 名单原校名
+    school_id            TEXT,                   -- 精确命中 core_school/alias 才有，否则 NULL
+    major_name           TEXT NOT NULL,          -- 名单原专业名（本科专业目录口径）
+    major_id             TEXT,                   -- 精确命中 core_major.name 才有，否则 NULL
+    level                TEXT NOT NULL CHECK (level IN ('国家级', '省级')),
+    batch_year           INTEGER NOT NULL,       -- 年度批次：2019 / 2020 / 2021
+    province             TEXT NOT NULL,          -- 附件所属省份
+    match_status         TEXT NOT NULL CHECK (match_status IN ('matched', 'unmatched')),
+    doc_no               TEXT NOT NULL,          -- 教高厅函文号
+    source_url           TEXT NOT NULL,          -- 官方附件可回溯页（省教育厅转发页）
+    UNIQUE (official_school_name, major_name, level, batch_year)
+);
+CREATE INDEX IF NOT EXISTS idx_fcm_school ON ref_first_class_major(school_id);
+CREATE INDEX IF NOT EXISTS idx_fcm_major ON ref_first_class_major(major_id);
+-- [[FCM END]]
+
 -- [[MOELIST START]] 教育部《全国高等学校名单》官方全量（普通+成人）
 -- ★ 名单身份数据：普通 2952 所按学校标识码与 core_school 一一挂接；
 --   成人 244 所不参加普通高考录取，只进名单表，不进志愿引擎/档位。

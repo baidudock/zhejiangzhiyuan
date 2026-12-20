@@ -285,6 +285,37 @@ def main() -> int:
     elif has_rep:
         warnings.append("ref_discipline_reputation 表缺失，学科级 D 级社会评价未被审计")
 
+    # --- 一流本科专业建设点（教育部「双万计划」官方名单，分省公开）---
+    stats["first_class_major_rows"] = 0
+    has_fcm = bool(con.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='ref_first_class_major'"
+    ).fetchone())
+    if has_fcm:
+        for r in con.execute(
+                "SELECT source_url, province, batch_year, count(*) n "
+                "FROM ref_first_class_major GROUP BY 1,2,3"):
+            stats["first_class_major_rows"] += r["n"]
+            row = classify(host_of(r["source_url"]), registry)
+            if not row:
+                errors.append(f"一流专业名单来源未登记: {r['source_url']} × {r['n']}")
+            elif row["authority_level"] != "A":
+                errors.append(f"一流专业名单来源等级不是 A: {row['source_id']}"
+                              f"={row['authority_level']}")
+        bad = con.execute(
+            "SELECT COUNT(*) FROM ref_first_class_major "
+            "WHERE (match_status='matched' AND school_id IS NULL) "
+            "OR (match_status='unmatched' AND school_id IS NOT NULL)").fetchone()[0]
+        if bad:
+            errors.append(f"一流专业名单匹配状态与 school_id 不一致 {bad} 行")
+        orphan = con.execute(
+            "SELECT COUNT(*) FROM ref_first_class_major f "
+            "LEFT JOIN core_school s ON s.school_id=f.school_id "
+            "WHERE f.school_id IS NOT NULL AND s.school_id IS NULL").fetchone()[0]
+        if orphan:
+            errors.append(f"一流专业名单挂接了不存在的 school_id {orphan} 行")
+    else:
+        warnings.append("ref_first_class_major 表缺失，一流本科专业名单未被审计")
+
     con.close()
 
     # --- 就业报告索引层来源主体 ---
@@ -345,6 +376,7 @@ def main() -> int:
     print(f"  学科级D级社会评价 {stats['discipline_reputation_labels']} 行（非官方 / 禁止入引擎）"
           + (f" / 与A级学科评估同名重叠 {stats['dcsr_eval_name_overlap']}"
              if stats.get("dcsr_eval_name_overlap") else ""))
+    print(f"  一流本科专业建设点 {stats['first_class_major_rows']} 行（教育部官方名单，分省公开）")
     print(f"  错误 {len(errors)} / 警告 {len(warnings)}")
     for e in errors[:20]:
         print("  ERROR", e)
