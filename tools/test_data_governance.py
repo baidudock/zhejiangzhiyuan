@@ -106,18 +106,29 @@ with (ROOT / "data" / "registry" / "employment_source_disposition.csv").open(
     disp = list(csv.DictReader(f))
 relink_path = ROOT / "data" / "registry" / "employment_source_relink_manifest.json"
 relink = json.loads(relink_path.read_text(encoding="utf-8")) if relink_path.exists() else None
-# 173 原始 huaue 行 - 已回链行数 = 仍隔离行数；3 行「原件无粒度」虽在 relink 组里，
-# 但实际未回链，必须计入隔离，不能按台账分组的 quarantine 之和（124）算。
-expected_q = (sum(int(r["metric_count"]) for r in disp)
-              - (relink["relinked_rows"] if relink else 0))
 # ★ 断言跟着语义走：隔离 / 回链后 huaue 不再报错，但必须在 stats 里看得见，
 #   否则就成了「降级即消失」——那才是真正的静默放过（BB21）。
+#
+# 计数口径（2026-12-20 修正）：expected 必须取**活库实际隔离行数**（DB 事实），
+# 不能用台账推算。旧算法 `173 原始 - 46 回链 = 127` 漏了 3 行「原件无粒度」——
+# 它们在 disposition 里标 relink，但因原件无该粒度实际未回链、仍带 [QUARANTINED]，
+# 真实隔离是 130 行。台账是计划、DB 是事实；断言守的是「审计如实数出 DB 里的隔离行」。
+# 台账推算值只作交叉校验：原始总数必须覆盖实际隔离行，否则说明台账漏记（反向下界）。
+_ledger_total = sum(int(r["metric_count"]) for r in disp)
+_con_q = sqlite3.connect(f"file:{ROOT / 'data' / 'gaokao.db'}?mode=ro", uri=True)
+_actual_q = _con_q.execute(
+    "SELECT count(*) FROM ref_employment_metric "
+    "WHERE coalesce(note,'') LIKE '%[QUARANTINED]%'").fetchone()[0]
+_con_q.close()
+ok(_ledger_total >= _actual_q,
+   f"台账覆盖实际隔离行（台账 {_ledger_total} ≥ 活库 {_actual_q}）")
 if q:
     # 校级错误文本以「就业指标」开头；专业级以「专业就业指标」开头。
     # 用 startswith 区分，不能拿子串 —— 「专业就业指标」里也含「就业指标」。
     ok(not any(e.startswith("就业指标") for e in huaue),
        "校级华禹来源已隔离，不再计为权威性错误")
-    ok(q == expected_q, f"华禹隔离行数如实计数（{q} 行待回采）")
+    ok(q == _actual_q,
+       f"华禹隔离行数如实计数（审计报告 {q} = 活库实际 {_actual_q} 行待回采）")
 else:
     ok(bool(huaue), "华禹第三方来源被审计明确报出，不静默放过")
 

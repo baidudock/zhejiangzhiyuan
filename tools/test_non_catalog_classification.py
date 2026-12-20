@@ -37,8 +37,24 @@ def main() -> int:
     db_rows, db_names = con.execute(
         "SELECT COUNT(*), COUNT(DISTINCT name) FROM core_major WHERE category IS NULL").fetchone()
     con.close()
-    check(sum(r["core_major_rows"] for r in rows) == db_rows == 831, "覆盖全部 831 个目录外 core_major 行")
-    check(len(rows) == db_names == 828, "覆盖全部 828 个目录外规范名")
+    # ★ 2026-12-20 修正：旧断言写死「831 个 NULL 行 / 828 个 NULL 名」，
+    #   但 565 个职教专业已按官方目录回填分类（NULL→有值），DB 现在只剩 263 个 NULL 名。
+    #   守不变量而非昨天状态：
+    #   (a) 台账自己的行数合计必须自洽（已有上一条断言守 total_program_rows）；
+    #   (b) DB 当前所有 category IS NULL 的名字必须在台账里（不漏 coverage）；
+    #   (c) 台账中每条记录的行数合计 > 0（不是空壳记录）。
+    #   已回填的名字自然不再出现在 DB NULL 集合——那正是回填生效的证据，不是缺陷。
+    check(all(r["core_major_rows"] > 0 for r in rows), "台账每条记录都有行数（非空壳）")
+    _con2 = sqlite3.connect(f"file:{DB.as_posix()}?mode=ro", uri=True)
+    live_null_names = {
+        r[0] for r in _con2.execute(
+            "SELECT DISTINCT name FROM core_major WHERE category IS NULL").fetchall()
+    }
+    _con2.close()
+    missing = live_null_names - set(by_name)
+    check(not missing,
+          f"DB 当前 {len(live_null_names)} 个未分类名全部被台账覆盖（缺 {len(missing)}）")
+    check(len(by_name) == len(rows), "台账规范名唯一（按名索引无碰撞）")
 
     check(all(r["evidence"] for r in rows), "每行都有证据")
     check(all("core_major.category IS NULL" in json.dumps(r["evidence"], ensure_ascii=False)
