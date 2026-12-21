@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """一流本科专业建设点（教育部「双万计划」）官方名单导入。
 
-来源与结构性事实（2026-12-20 核实，详见 docs/架构设计/49）：
+来源与结构性事实（2026-12-20 核实，2026-12-21 扩省，详见 docs/架构设计/49）：
   * 教育部三轮通知：教高厅函〔2019〕46号（2019 年度）、〔2021〕7号（2020 年度）、
     〔2022〕14号（2021 年度）。通知为「部内发送」，教育部公开网站不挂名单。
   * 名单附件按省拆分（原始附件名形如 `12安徽省.xlsx`），且**只含省（区、市）属高校**：
     「中央部门所属高校（含部省合建高校）一流专业建设点名单直接发送至本校」。
   * 因此本脚本按「省 × 年度」逐份收：只收有官方附件可回溯的，缺省就是缺，不推算。
+  * 少数省份（如河北）省教育厅会自行发文公布本省完整名单（通知正文给全省口径，
+    附件 PDF 含「(河北省)」省属页 + 「(某校)」部省合建单校页），此时按 PDF 解析，
+    两段合计必须等于通知正文口径。附件形态支持 xlsx（默认）与 pdf（fmt="pdf"）。
 
 语义铁律：
   * 「一流本科专业建设点」是**官方建设点身份**，不是排名、没有分数，不进档位/预测/排序。
@@ -26,6 +29,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import re
 import sqlite3
 import sys
 from datetime import datetime, timezone
@@ -66,6 +70,17 @@ SOURCES: list[dict[str, Any]] = [
                      "&wbfileid=92A64ACB6B4A1C7A634C630AFA3A4C4D"),
          expect={"国家级": 98, "省级": 142},
          anchor="省厅公开：2021 年度省属高校 240 个（国家级 98 / 省级 142），累计 298 / 617"),
+    # ---- 河北：省教育厅在教育部通知之外自行发文公布本省名单（冀教高函〔2022〕41号），
+    # 通知正文给出全省口径 110（国家级）/ 239（省级）；附件 1/2 为「(河北省)」省属高校
+    # 93/227，另附「(河北大学)」单校页 17/12（河北大学为部省合建高校，名单直发本校）。
+    # 两段合计 110/239 与通知正文逐项一致。来源为河北科技大学教务处公开的完整 PDF。
+    dict(year=2021, province="河北省", file="2021/河北省.pdf", fmt="pdf",
+         doc_no="冀教高函〔2022〕41号",
+         page_url="https://jiaowu.web.hebust.edu.cn/tzgg/a3071d6963ce407597bb45af30fac8a9.htm",
+         attach_url=("https://jiaowu.web.hebust.edu.cn/docs/2025-09/"
+                     "3c284ee9501a4304b920de1bf4663d66.pdf"),
+         expect={"国家级": 110, "省级": 239},
+         anchor="河北省教育厅通知正文：全省 110 个国家级 / 239 个省级（省属 93/227 + 河北大学 17/12）"),
 ]
 
 # 省厅公开的三年累计口径（安徽）：国家级 298、省级 617（44 所省属本科高校）
@@ -126,6 +141,97 @@ def parse_xlsx(path: Path, expect: dict[str, int]) -> list[dict[str, Any]]:
     return out
 
 
+def parse_pdf(path: Path, expect: dict[str, int]) -> list[dict[str, Any]]:
+    """解析省厅通知 PDF：正文 + 附件名单（每行 序号/高校名称/专业名称 各占一行）。
+
+    结构变化（缺名单标题、序号不连续、截断、条数与通知口径不符、文件内重复）一律拒收整份。
+    同时解析「(河北省)」全省页与「(某校)」单校附页（部省合建高校名单直发本校），
+    以两者合计对齐通知正文口径；不区分来源页，只校验总条数。
+    """
+    try:
+        import fitz  # PyMuPDF
+    except ImportError as e:  # pragma: no cover
+        raise SystemExit(f"解析 PDF 需要 PyMuPDF（fitz）：{e}")
+    doc = fitz.open(path)
+    flat: list[str] = []
+    for pno in range(doc.page_count):
+        for line in doc[pno].get_text().split("\n"):
+            if line.strip():
+                flat.append(line.strip())
+    entries: list[dict[str, Any]] = []
+    level: str | None = None
+    scope: str | None = None
+    expected = 0
+    i = 0
+    while i < len(flat):
+        n = norm(flat[i])
+        # 名单标题：只含 国家级 或 只含 省级（正文「国家级和省级」不会被匹配）
+        if "一流本科专业建设点名单" in n and (("国家级" in n) != ("省级" in n)):
+            level = "国家级" if "国家级" in n else "省级"
+            scope = None
+            expected = 0
+            i += 1
+            continue
+        # 范围行：「(河北省)」「(河北大学)」
+        if re.fullmatch(r"[（(][^（）()]{2,12}[)）]", n):
+            scope = n.strip("（）()")
+            expected = 0
+            i += 1
+            continue
+        if n.replace(" ", "") in ("序号", "高校名称", "专业名称", "附件1", "附件2", "—"):
+            i += 1
+            continue
+        if level is None or scope is None:
+            i += 1
+            continue
+        if n.isdigit():
+            # 页脚「— 2 —」在文本流里可能是 0/1 拆开的数字串，后面紧跟「—」
+            j = i
+            while j < len(flat) and norm(flat[j]).isdigit():
+                j += 1
+            if j < len(flat) and flat[j] == "—":
+                i = j
+                continue
+            if int(n) != expected + 1:
+                raise SystemExit(f"{path.name} 序号不连续：{n} != {expected + 1}")
+            if i + 2 >= len(flat):
+                raise SystemExit(f"{path.name} 文本截断（序号 {n} 缺校名/专业名）")
+            school, major = norm(flat[i + 1]), norm(flat[i + 2])
+            if not school or not major or "—" in (school, major):
+                raise SystemExit(f"{path.name} 序号 {n} 有空校名/专业名")
+            entries.append({"official_school_name": school, "major_name": major,
+                            "level": level, "scope": scope})
+            expected += 1
+            i += 3
+            continue
+        # 范围行与表头之间的说明文字（仅出现在每个名单的第一行之前）
+        if expected == 0 and ("名单" in n or "高校" in n or "如下" in n):
+            i += 1
+            continue
+        raise SystemExit(f"{path.name} 无法解析的行：{flat[i]!r}")
+    got = {lv: sum(1 for x in entries if x["level"] == lv) for lv in LEVELS}
+    if got != expect:
+        raise SystemExit(
+            f"{path.name} 条数与省厅口径不符：文件 {got} != 锚点 {expect}")
+    seen: set[tuple[str, str, str]] = set()
+    for x in entries:
+        key = (x["official_school_name"], x["major_name"], x["level"])
+        if key in seen:
+            raise SystemExit(f"{path.name} 文件内重复条目：{key}")
+        seen.add(key)
+    return entries
+
+
+def parse_source(src: dict[str, Any]) -> list[dict[str, Any]]:
+    """按附件格式分发解析（xlsx 默认 / pdf）。"""
+    path = RAW / src["file"]
+    if not path.exists():
+        raise SystemExit(f"缺附件文件：{path}")
+    if src.get("fmt") == "pdf":
+        return parse_pdf(path, src["expect"])
+    return parse_xlsx(path, src["expect"])
+
+
 def load_school_alias(con: sqlite3.Connection) -> dict[str, str]:
     """校名 → school_id（复用双高导入的权威性排序；同分歧义留空，绝不猜）。"""
     sys.path.insert(0, str(ROOT / "etl"))
@@ -181,7 +287,7 @@ def main() -> int:
         path = RAW / src["file"]
         if not path.exists():
             raise SystemExit(f"缺附件文件：{path}")
-        entries = parse_xlsx(path, src["expect"])
+        entries = parse_source(src)
         rows = build_rows(entries, src, alias, major_idx)
         all_rows.extend(rows)
         sch_matched = len({r["official_school_name"] for r in rows
@@ -190,6 +296,8 @@ def main() -> int:
         major_hit = sum(1 for r in rows if r["major_id"])
         registry.append({
             "province": src["province"], "year": src["year"], "doc_no": src["doc_no"],
+            "format": src.get("fmt", "xlsx"),
+            "scopes": sorted({r.get("scope", "") for r in entries} - {""}),
             "page_url": src["page_url"], "attach_url": src["attach_url"],
             "local_file": str(path.relative_to(ROOT)).replace("\\", "/"),
             "sha256": sha256(path),

@@ -729,7 +729,7 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
      "以及已挂 school_id 的真实性。"),
     ("BB97 一流本科专业建设点官方名单完整性（教高厅函 双万计划）",
      """SELECT CASE
-          WHEN (SELECT COUNT(*) FROM ref_first_class_major) <> 915 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major) <> 1264 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
                  WHERE batch_year=2019 AND level='国家级') <> 90 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
@@ -739,9 +739,15 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
                  WHERE batch_year=2020 AND level='省级') <> 222 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
-                 WHERE batch_year=2021 AND level='国家级') <> 98 THEN 1
+                 WHERE batch_year=2021 AND level='国家级') <> 208 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
-                 WHERE batch_year=2021 AND level='省级') <> 142 THEN 1
+                 WHERE batch_year=2021 AND level='省级') <> 381 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major
+                 WHERE province='河北省' AND batch_year=2021
+                   AND level='国家级') <> 110 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major
+                 WHERE province='河北省' AND batch_year=2021
+                   AND level='省级') <> 239 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
                  WHERE match_status='unmatched') <> 5 THEN 1
           WHEN EXISTS (SELECT 1 FROM ref_first_class_major f
@@ -757,8 +763,9 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
                         WHERE level NOT IN ('国家级','省级')) THEN 1
           ELSE 0 END""",
      "一流本科专业建设点是教育部官方建设点身份（不是排名、没有分数，不进档位/预测）。"
-     "名单附件按省拆分且只含省属高校，本表目前只收了安徽省 2019–2021 三年（90/253、"
-     "110/222、98/142），条数与安徽省教育厅公开口径（累计 298/617）一致。"
+     "名单附件按省拆分且只含省属高校。本表目前收了：安徽省 2019–2021 三年"
+     "（90/253、110/222、98/142，累计 298/617 与省厅口径一致）；河北省 2021 年"
+     "（冀教高函〔2022〕41号，省属 93/227 + 河北大学 17/12 = 110/239，与通知正文一致）。"
      "\n"
      "★ 5 条 unmatched 是 4 所已转设更名的独立学院（如安徽财经大学商学院），"
      "库内无对应主体——只允许留 NULL，绝不允许按前缀挂到母体高校上。"
