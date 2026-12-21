@@ -269,7 +269,8 @@
     }
     if(it.value_note) box.appendChild(el('p','note', it.value_note));
     if(it.unknown_reason) box.appendChild(el('p','note','缺口原因：' + it.unknown_reason));
-    if(it.note) box.appendChild(el('p','note', it.note));
+    // C 层 sanitize() 会把 note 原样填入 unknown_reason，二者相同则只渲染一次。
+    if(it.note && it.note !== it.unknown_reason) box.appendChild(el('p','note', it.note));
     if(it.source_url && /^https?:\/\//.test(it.source_url)){
       const a = el('a','src','查看原文 ↗');
       a.href = it.source_url; a.target = '_blank'; a.rel = 'noopener noreferrer';
