@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>2025 浙江一段本科录取 · 查询工作台</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e0e0e0;--hd:#f5f5f5;--acc:#1a6fb5;--warn:#fff3e0;--na:#999;--card:#fff}
+*{box-sizing:border-box}
+body{font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;margin:0;background:var(--bg);color:var(--fg);font-size:13px}
+.wrap{max-width:1400px;margin:0 auto;padding:20px}
+h1{font-size:18px;margin:0 0 4px}
+.sub{color:var(--mut);font-size:12px;margin-bottom:12px;line-height:1.6}
+.note{background:var(--warn);border-radius:8px;padding:9px 12px;color:#e65100;font-size:12px;margin-bottom:12px;line-height:1.6}
+.panel{background:var(--hd);border-radius:8px;padding:12px;margin-bottom:10px}
+.qrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px}
+.qrow:last-child{margin-bottom:0}
+label{font-size:12px;color:var(--mut)}
+input,select{padding:6px 9px;border:1px solid var(--bd);border-radius:6px;font-size:13px;background:var(--bg);color:var(--fg)}
+input[type=number]{width:86px}
+input#school{width:190px}input#major{width:180px}input#city{width:110px}
+button{padding:6px 11px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--fg);cursor:pointer}
+button:hover{border-color:var(--acc)}
+button:disabled{opacity:.5;cursor:default}
+button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.stats{display:flex;flex-wrap:wrap;gap:14px;align-items:center;background:var(--card);border:0.5px solid var(--bd);border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:12px}
+.stats b{font-size:14px}
+.stats span{color:var(--mut)}
+.tabs{display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap}
+.tblbox{max-height:560px;overflow:auto;border:1px solid var(--bd);border-radius:8px;background:var(--bg)}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th,td{border-bottom:1px solid var(--bd);padding:7px 9px;text-align:left;white-space:nowrap}
+th{background:var(--hd);user-select:none;position:sticky;top:0;z-index:2}
+th[data-k]{cursor:pointer}
+th[data-k]:hover{color:var(--acc)}
+th .arrow{color:var(--acc);font-size:10px}
+tr:hover td{background:#fafafa}
+.rank25{font-weight:500;color:var(--acc)}.na{color:var(--na)}
+.up{color:#c62828}.down{color:#2e7d32}
+.tier-c{color:#c62828}.tier-w{color:#e65100}.tier-s{color:#2e7d32}
+.btn-add{border:none;background:var(--acc);color:#fff;padding:3px 9px;border-radius:4px;font-size:11px;cursor:pointer}
+.btn-del{border:none;background:var(--warn);color:#e65100;padding:3px 9px;border-radius:4px;font-size:11px;cursor:pointer}
+.btn-add:disabled{background:var(--bd);color:var(--na);cursor:default}
+.pager{display:flex;gap:10px;align-items:center;padding:8px 10px;color:var(--mut);font-size:12px;flex-wrap:wrap}
+.mybox{background:var(--card);border:0.5px solid var(--bd);border-radius:8px;padding:12px;margin-top:10px}
+.myhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;gap:10px;flex-wrap:wrap}
+.myhead b{font-size:14px}.mystat{color:var(--mut);font-size:12px}
+#mylist{overflow-x:auto}
+.mytbl{width:100%;border-collapse:collapse;font-size:12px}
+.mytbl td,.mytbl th{padding:5px 8px;border-bottom:1px solid var(--bd);text-align:left}
+.mytbl th{background:var(--hd);position:static}
+.empty{color:var(--na);font-size:12px;padding:8px 0}
+.more{color:var(--mut);font-size:12px;padding:8px 10px}
+.clickable{color:var(--acc);cursor:pointer;text-decoration:underline}
+.err{color:#c62828}
+.ai-a{line-height:1.7;white-space:pre-wrap}
+.ai-ev{margin:6px 0 0 18px;padding:0}
+.ai-ev li{margin:3px 0}
+#aiQ{flex:1;min-width:240px}
+</style></head>
+<body>
+<div class="wrap">
+<h1>2025 浙江一段本科录取 · 查询工作台</h1>
+<div class="sub">数据由服务端按条件查询、分页返回（每页最多 50 条），本页不内嵌全量数据；不提供整表或筛选结果导出，导出只针对「我的志愿清单」中已选定的志愿（最多 80 个）。规则与政策类问题可用「AI 辅助回答」选项。</div>
+<div class="note">位次越小越难考。按「我的位次」分档：<b>冲</b> = 2025 位次低于我的位次（更难），<b>稳</b> = 我的位次 ~ 我的位次×1.2，<b>保</b> = 高于我的位次×1.2。跨年位次按同校同专业血缘关联，当年未按该专业招生则显示「—」。</div>
+
+<div class="panel">
+<div class="qrow">
+<label>院校 <input id="school" list="schoolList" placeholder="如：西安交通大学" autocomplete="off"><datalist id="schoolList"></datalist></label>
+<label>专业 <input id="major" list="majorList" placeholder="如：大数据 / 计算机" autocomplete="off"><datalist id="majorList"></datalist></label>
+<label>城市 <input id="city" list="cityList" placeholder="如：杭州" autocomplete="off"><datalist id="cityList"></datalist></label>
+<label>选考要求 <select id="req"><option value="all">全部</option><option value="wlh">物化生可报</option><option value="free">不提/不限科目</option></select></label>
+</div>
+<div class="qrow">
+<label>2025 位次 <input id="lo" type="number" placeholder="最低"> – <input id="hi" type="number" placeholder="最高"></label>
+<label>最低分 <input id="slo" type="number" placeholder="最低"> – <input id="shi" type="number" placeholder="最高"></label>
+<label>计划数 ≥ <input id="planMin" type="number" placeholder="0"></label>
+<label>我的位次 <input id="myRank" type="number" value="3000" min="1"></label>
+</div>
+<div class="qrow">
+<button id="tAll" class="on">全部</button><button id="tC">冲</button><button id="tW">稳</button><button id="tS">保</button>
+<button id="btnReset">重置筛选</button>
+<button id="btnChg" title="按 |2025位次 − 最早往年位次| 从大到小排序">位次变化最大</button>
+<button id="btnExport">导出我的志愿清单 (0)</button>
+</div>
+</div>
+
+<div class="stats" id="stats">加载中…</div>
+
+<div class="tabs">
+<button id="vDetail" class="on">明细表</button>
+<button id="vSchool">按院校汇总</button>
+<button id="vMajor">按专业汇总</button>
+<button id="vAi">AI 辅助回答</button>
+</div>
+
+<div class="tblbox" id="detailView">
+<table><thead><tr>
+<th data-k="r25">2025位次 <span class="arrow"></span></th>
+<th>操作</th>
+<th data-k="r24">2024位次 <span class="arrow"></span></th>
+<th data-k="r23">2023位次 <span class="arrow"></span></th>
+<th data-k="score">最低分 <span class="arrow"></span></th>
+<th data-k="school">院校 <span class="arrow"></span></th>
+<th data-k="major">专业 <span class="arrow"></span></th>
+<th data-k="plan">计划 <span class="arrow"></span></th>
+<th data-k="admit">录取 <span class="arrow"></span></th>
+<th>城市</th><th>选考要求</th>
+</tr></thead><tbody id="tb"></tbody></table>
+<div id="pager" class="pager"></div>
+</div>
+
+<div id="schoolView" class="tblbox" style="display:none">
+<table><thead><tr><th>院校</th><th>专业数</th><th>位次范围</th><th>位次中位</th><th>平均分</th><th>计划合计</th><th>操作</th></tr></thead>
+<tbody id="tbSchool"></tbody></table>
+<div id="noteSchool" class="more"></div>
+</div>
+
+<div id="majorView" class="tblbox" style="display:none">
+<table><thead><tr><th>专业</th><th>院校数</th><th>位次范围</th><th>位次中位</th><th>平均分</th><th>计划合计</th><th>操作</th></tr></thead>
+<tbody id="tbMajor"></tbody></table>
+<div id="noteMajor" class="more"></div>
+</div>
+
+<div id="aiView" class="mybox" style="display:none">
+<div class="myhead"><div><b>AI 辅助回答</b> <span class="mystat">规则 / 政策 / 信息中心数据问答；不按位次筛选专业，筛选请用上方查询条件</span></div></div>
+<div class="qrow">
+<input id="aiQ" placeholder="如：退档后还能投到第二个志愿吗？ / 浙江大学计算机就业怎么样？">
+<button id="aiBtn">提问</button>
+</div>
+<div class="qrow" id="aiQuick">
+<button data-q="退档后还能投到第二个志愿吗？">退档后还能投到第二个志愿吗</button>
+<button data-q="我家孩子色弱，会被退档吗？">色弱会被退档吗</button>
+<button data-q="什么是平行志愿？">什么是平行志愿</button>
+<button data-q="浙江大学计算机专业就业怎么样？">浙江大学计算机就业</button>
+</div>
+<div id="aiAns" class="more">输入问题或点上面的示例提问。AI 回答仅作辅助参考，录取判断以上方查询到的 2025 真实数据与招生章程为准。</div>
+</div>
+
+<div class="mybox">
+<div class="myhead">
+<div><b>我的志愿清单</b> <span id="myn">0</span>/80 <span class="mystat" id="mystat"></span></div>
+<button id="btnClear">清空清单</button>
+</div>
+<div id="mylist"></div>
+</div>
+</div>
+
+<script>
+const API='/api/admit2025';
+window.addEventListener('error',e=>{try{$('stats').innerHTML='<span class="err">页面脚本错误：'+esc(e.message)+'</span>';}catch(_){}});
+const KEY='zj_my_vol_list';
+const MKEY='zj_my_rank';
+const $=id=>document.getElementById(id);
+function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function jsq(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\n/g,'\\n');}
+
+let META={units:null};
+const state={school:'',major:'',city:'',req:'all',lo:'',hi:'',slo:'',shi:'',planMin:'',tier:'all',sort:'r25',dir:'asc',offset:0,view:'detail',myRank:3000};
+let LAST={total:0,rows:[]};
+let MY=loadMy();
+
+function loadMy(){
+ try{
+  const arr=JSON.parse(localStorage.getItem(KEY)||'[]');
+  return Array.isArray(arr)?arr.filter(x=>x&&typeof x==='object'&&x.program_id):[];
+ }catch(e){return [];}
+}
+function saveMy(){try{localStorage.setItem(KEY,JSON.stringify(MY));}catch(e){}}
+function inMy(pid){return MY.some(x=>x.program_id===pid);}
+function myRank(){const v=parseInt(state.myRank,10);return (isFinite(v)&&v>0)?v:3000;}
+function tierOf(rank){const b=myRank();if(rank<b)return ['冲','tier-c'];if(rank<=Math.round(b*1.2))return ['稳','tier-w'];return ['保','tier-s'];}
+
+function addVol(pid){
+ if(inMy(pid))return;
+ if(MY.length>=80){alert('最多 80 个志愿');return;}
+ const r=LAST.rows.find(x=>x.program_id===pid);
+ if(!r)return;
+ MY.push(r);saveMy();renderMy();syncAddButtons();
+}
+function delVol(i){MY.splice(i,1);saveMy();renderMy();syncAddButtons();}
+function clearAll(){if(!confirm('确定清空我的志愿清单？'))return;MY=[];saveMy();renderMy();syncAddButtons();}
+function syncAddButtons(){
+ document.querySelectorAll('button.btn-add[data-pid]').forEach(b=>{
+  const added=inMy(b.dataset.pid);b.disabled=added;b.textContent=added?'已加':'添加';});
+ $('btnExport').textContent='导出我的志愿清单 ('+MY.length+')';
+ $('btnExport').disabled=MY.length===0;
+}
+function renderMy(){
+ $('myn').textContent=MY.length;
+ const box=$('mylist');
+ if(!MY.length){box.innerHTML='<div class="empty">尚未添加志愿。在明细表每行点「添加」选定；清单保存在本机浏览器，刷新不丢失。导出只导出这份清单。</div>';$('mystat').textContent='';syncAddButtons();return;}
+ let c=0,w=0,s=0;
+ let html='<table class="mytbl"><tr><th>#</th><th>档位</th><th>2025位次</th><th>2024</th><th>2023</th><th>最低分</th><th>院校</th><th>专业</th><th>计划</th><th>操作</th></tr>';
+ MY.forEach((r,i)=>{const t=tierOf(r.r25);if(t[0]==='冲')c++;else if(t[0]==='稳')w++;else s++;
+  html+='<tr><td>'+(i+1)+'</td><td class="'+t[1]+'">'+t[0]+'</td><td class="rank25">'+r.r25+'</td><td>'+(r.r24==null?'—':r.r24)+'</td><td>'+(r.r23==null?'—':r.r23)+'</td><td>'+(r.score==null?'—':r.score)+'</td><td>'+esc(r.school)+'</td><td>'+esc(r.major)+'</td><td>'+(r.plan==null?'—':r.plan)+'</td><td><button class="btn-del" onclick="delVol('+i+')">删除</button></td></tr>';});
+ box.innerHTML=html+'</table>';
+ $('mystat').textContent='冲'+c+' / 稳'+w+' / 保'+s;
+ syncAddButtons();
+}
+
+function fmtCell(v,base){
+ if(v==null)return '<span class="na">—</span>';
+ if(base==null||v===base)return String(v);
+ const d=v-base;
+ if(d>0)return v+' <span class="up">+'+d+'</span>';
+ return v+' <span class="down">'+d+'</span>';
+}
+function params(){
+ const p=new URLSearchParams();
+ if(state.school)p.set('school',state.school);
+ if(state.major)p.set('major',state.major);
+ if(state.city)p.set('city',state.city);
+ if(state.req&&state.req!=='all')p.set('req',state.req);
+ if(state.lo!=='')p.set('rank_lo',state.lo);
+ if(state.hi!=='')p.set('rank_hi',state.hi);
+ if(state.slo!=='')p.set('score_lo',state.slo);
+ if(state.shi!=='')p.set('score_hi',state.shi);
+ if(state.planMin!=='')p.set('plan_min',state.planMin);
+ if(state.tier&&state.tier!=='all')p.set('tier',state.tier);
+ p.set('my_rank',String(myRank()));
+ return p;
+}
+
+let reqSeq=0;
+async function refresh(){
+ if(state.view==='detail')return fetchRows();
+ return fetchGroup(state.view);
+}
+async function fetchRows(){
+ const seq=++reqSeq;
+ const p=params();p.set('sort',state.sort);p.set('dir',state.dir);p.set('limit','30');p.set('offset',String(state.offset));
+ let d;
+ try{
+  const r=await fetch(API+'/rows?'+p.toString());
+  if(!r.ok){const e=await r.json().catch(()=>({}));showErr(e.detail||('请求失败（'+r.status+'）'));return;}
+  d=await r.json();
+ }catch(e){showErr('无法连接服务端：请通过 uvicorn webapp.main:app 启动后访问 /admit2025');return;}
+ if(seq!==reqSeq)return;
+ LAST={total:d.total,rows:d.rows};
+ renderStats(d);renderDetail(d);renderPager(d);
+}
+async function fetchGroup(by){
+ const seq=++reqSeq;
+ const p=params();p.set('by',by);p.set('limit','100');p.set('offset','0');
+ let d;
+ try{
+  const r=await fetch(API+'/group?'+p.toString());
+  if(!r.ok){const e=await r.json().catch(()=>({}));showErr(e.detail||('请求失败（'+r.status+'）'));return;}
+  d=await r.json();
+ }catch(e){showErr('无法连接服务端：请通过 uvicorn webapp.main:app 启动后访问 /admit2025');return;}
+ if(seq!==reqSeq)return;
+ renderStats({total:d.total_rows,stats:null,groupMode:true});
+ if(by==='school')renderSchool(d);else renderMajor(d);
+}
+function showErr(msg){$('stats').innerHTML='<span class="err">'+esc(msg)+'</span>';}
+
+function renderStats(d){
+ const s=d.stats;
+ let h='<span>筛选结果 <b>'+d.total.toLocaleString()+'</b> 条</span>';
+ if(META.units)h+='<span>共 '+META.units.toLocaleString()+' 条</span>';
+ if(s){
+  h+='<span>位次中位 <b>'+(s.median_rank==null?'—':s.median_rank.toLocaleString())+'</b></span>';
+  h+='<span>位次范围 '+(s.min_rank==null?'—':s.min_rank.toLocaleString()+'–'+s.max_rank.toLocaleString())+'</span>';
+  h+='<span>平均分 '+(s.avg_score==null?'—':s.avg_score)+'</span>';
+  h+='<span>计划合计 '+s.plan_sum.toLocaleString()+'</span>';
+ }
+ $('stats').innerHTML=h;
+}
+
+function renderDetail(d){
+ $('tb').innerHTML=d.rows.map(r=>{
+  const added=inMy(r.program_id);
+  return '<tr><td class="rank25">'+r.r25+'</td>'+
+   '<td><button class="btn-add" data-pid="'+esc(r.program_id)+'" '+(added?'disabled':'onclick="addVol(this.dataset.pid)"')+'>'+(added?'已加':'添加')+'</button></td>'+
+   '<td>'+fmtCell(r.r24,r.r25)+'</td><td>'+fmtCell(r.r23,r.r24)+'</td>'+
+   '<td>'+(r.score==null?'—':r.score)+'</td><td>'+esc(r.school)+'</td><td>'+esc(r.major)+'</td>'+
+   '<td>'+(r.plan==null?'—':r.plan)+'</td><td>'+(r.admit==null?'—':r.admit)+'</td>'+
+   '<td>'+esc(r.city||'—')+'</td><td>'+esc(r.req||'—')+'</td></tr>';}).join('');
+ document.querySelectorAll('#detailView th[data-k]').forEach(th=>{
+  const a=th.querySelector('.arrow');if(a)a.textContent=(th.dataset.k===state.sort?(state.dir==='asc'?'▲':'▼'):'');});
+}
+function renderPager(d){
+ const from=d.total?d.offset+1:0, to=Math.min(d.offset+d.rows.length,d.total);
+ let h='<button id="pgPrev" '+(d.offset<=0?'disabled':'')+'>上一页</button>'+
+  '<span>第 '+from+'–'+to+' 条 / 共 '+d.total.toLocaleString()+' 条（每页 '+d.limit+' 条）</span>'+
+  '<button id="pgNext" '+(d.offset+d.limit>=d.total?'disabled':'')+'>下一页</button>';
+ if(d.total>2000+30)h+='<span>翻页最多到第 2,030 条，请用院校/专业/位次等条件缩小范围</span>';
+ $('pager').innerHTML=h;
+ $('pgPrev').onclick=()=>{if(state.offset>0){state.offset=Math.max(0,state.offset-30);fetchRows();}};
+ $('pgNext').onclick=()=>{if(state.offset+30<d.total){state.offset+=30;fetchRows();}};
+}
+function drillSchool(name){state.school=name;state.major='';state.offset=0;setView('detail',true);$('school').value=name;$('major').value='';}
+function drillMajor(name){state.major=name;state.school='';state.offset=0;setView('detail',true);$('major').value=name;$('school').value='';}
+function renderSchool(d){
+ $('tbSchool').innerHTML=d.groups.map(g=>'<tr><td><span class="clickable" onclick="drillSchool(\''+jsq(g.name)+'\')">'+esc(g.name)+'</span></td><td>'+g.n+'</td><td>'+(g.min_rank==null?'—':g.min_rank+' – '+g.max_rank)+'</td><td>'+(g.median_rank==null?'—':g.median_rank)+'</td><td>'+(g.avg_score==null?'—':g.avg_score)+'</td><td>'+g.plan_sum+'</td><td><button onclick="drillSchool(\''+jsq(g.name)+'\')">查看明细</button></td></tr>').join('');
+ $('noteSchool').textContent=d.total_groups>d.limit?('共 '+d.total_groups+' 所院校，仅显示前 '+d.limit+' 所，请用院校/专业/位次等条件缩小范围。'):'';
+}
+function renderMajor(d){
+ $('tbMajor').innerHTML=d.groups.map(g=>'<tr><td><span class="clickable" onclick="drillMajor(\''+jsq(g.name)+'\')">'+esc(g.name)+'</span></td><td>'+g.n+'</td><td>'+(g.min_rank==null?'—':g.min_rank+' – '+g.max_rank)+'</td><td>'+(g.median_rank==null?'—':g.median_rank)+'</td><td>'+(g.avg_score==null?'—':g.avg_score)+'</td><td>'+g.plan_sum+'</td><td><button onclick="drillMajor(\''+jsq(g.name)+'\')">查看明细</button></td></tr>').join('');
+ $('noteMajor').textContent=d.total_groups>d.limit?('共 '+d.total_groups+' 个专业，仅显示前 '+d.limit+' 个，请用院校/专业/位次等条件缩小范围。'):'';
+}
+
+async function askAI(q){
+ q=(q||'').trim();
+ if(!q){$('aiAns').innerHTML='<span class="na">请输入问题。</span>';return;}
+ $('aiAns').innerHTML='<span class="na">查询中…</span>';
+ let html='';
+ try{
+  const r=await fetch('/api/parent/qa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q})});
+  if(r.ok){const d=await r.json();
+   if(d.matched){html='<div class="ai-a">'+esc(d.answer)+'</div>';
+    if(d.sources&&d.sources.length)html+='<div class="more">来源：'+d.sources.map(esc).join('；')+'</div>';}
+  }
+ }catch(e){}
+ if(!html){
+  try{
+   const r2=await fetch('/api/info/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q,limit:5})});
+   if(r2.ok){const d2=await r2.json();
+    html='<div class="ai-a">'+esc(d2.text||'')+'</div>';
+    const ev=d2.evidence||[];
+    if(ev.length){html+='<div class="more"><b>证据</b>（'+ev.length+' 条，来自信息中心，分 A/B/C 层）：</div><ul class="ai-ev">'+ev.map(e=>'<li>['+esc(e.tier)+'层 · '+esc(e.topic)+'] '+esc(e.title)+'：'+esc(e.value)+(e.unit?esc(e.unit):'')+(e.source_url?' <a href="'+esc(e.source_url)+'" target="_blank" rel="noopener">来源</a>':'')+'</li>').join('')+'</ul>';}
+    if(d2.model_note)html+='<div class="more">'+esc(d2.model_note)+'</div>';
+   }
+  }catch(e){}
+ }
+ if(!html)html='<span class="err">无法获取回答，请稍后再试。</span>';
+ $('aiAns').innerHTML=html;
+}
+let timer=null;
+function schedule(){clearTimeout(timer);timer=setTimeout(()=>{state.offset=0;refresh();},250);}
+function setTier(t){state.tier=t;state.offset=0;
+ ['all','冲','稳','保'].forEach(x=>{const b=$(x==='all'?'tAll':x==='冲'?'tC':x==='稳'?'tW':'tS');b.classList.toggle('on',x===t);});
+ refresh();}
+function setView(v,silent){state.view=v;state.offset=0;
+ ['detail','school','major'].forEach(x=>{$(x+'View').style.display=x===v?'':'none';$('v'+x.charAt(0).toUpperCase()+x.slice(1)).classList.toggle('on',x===v);});
+ $('aiView').style.display=v==='ai'?'':'none';$('vAi').classList.toggle('on',v==='ai');
+ if(v==='ai')return;
+ refresh();}
+function sortBy(k){if(state.sort===k)state.dir=state.dir==='asc'?'desc':'asc';else{state.sort=k;state.dir='asc';}state.offset=0;fetchRows();}
+function resetAll(){
+ ['school','major','city'].forEach(k=>{state[k]='';$(k).value='';});
+ state.req='all';$('req').value='all';
+ ['lo','hi','slo','shi','planMin'].forEach(k=>{state[k]='';$(k).value='';});
+ setTier('all');
+}
+
+let sugTimer={};
+function scheduleSuggest(field){
+ clearTimeout(sugTimer[field]);
+ sugTimer[field]=setTimeout(async()=>{
+  const q=$(field).value.trim();
+  const listId=field==='school'?'schoolList':field==='major'?'majorList':'cityList';
+  const dl=$(listId);
+  if(!q){dl.innerHTML='';return;}
+  try{
+   const r=await fetch(API+'/suggest?field='+field+'&q='+encodeURIComponent(q)+'&limit=10');
+   if(!r.ok)return;
+   const d=await r.json();
+   dl.innerHTML=(d.items||[]).map(v=>'<option value="'+esc(v)+'">').join('');
+  }catch(e){}
+ },200);
+}
+
+async function exportMy(){
+ if(!MY.length){alert('请先在明细表中点「添加」选定志愿，再导出。');return;}
+ let r;
+ try{r=await fetch(API+'/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({program_ids:MY.map(x=>x.program_id)})});}
+ catch(e){alert('无法连接服务端');return;}
+ if(!r.ok){let d='导出失败';try{d=(await r.json()).detail||d;}catch(e){}alert(d);return;}
+ const blob=await r.blob();
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='我的志愿清单.csv';document.body.appendChild(a);a.click();a.remove();
+ setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+}
+
+function bind(){
+ [['school','school'],['major','major'],['city','city']].forEach(([id,k])=>{
+  $(id).addEventListener('input',()=>{state[k]=$(id).value.trim();scheduleSuggest(id);schedule();});});
+ $('req').addEventListener('change',()=>{state.req=$('req').value;state.offset=0;refresh();});
+ [['lo','lo'],['hi','hi'],['slo','slo'],['shi','shi'],['planMin','planMin']].forEach(([id,k])=>{
+  $(id).addEventListener('input',()=>{state[k]=$(id).value.trim();schedule();});});
+ $('myRank').addEventListener('input',()=>{state.myRank=$('myRank').value.trim();renderMy();schedule();});
+ $('tAll').onclick=()=>setTier('all');$('tC').onclick=()=>setTier('冲');$('tW').onclick=()=>setTier('稳');$('tS').onclick=()=>setTier('保');
+ $('btnReset').onclick=resetAll;
+ $('btnChg').onclick=()=>{state.sort='chg';state.dir='desc';state.offset=0;if(state.view!=='detail')setView('detail');else fetchRows();};
+ $('btnExport').onclick=exportMy;
+ $('btnClear').onclick=clearAll;
+ $('vDetail').onclick=()=>setView('detail');$('vSchool').onclick=()=>setView('school');$('vMajor').onclick=()=>setView('major');$('vAi').onclick=()=>setView('ai');
+ $('aiBtn').onclick=()=>askAI($('aiQ').value);
+ $('aiQ').addEventListener('keydown',e=>{if(e.key==='Enter')askAI($('aiQ').value);});
+ document.querySelectorAll('#aiQuick button').forEach(b=>{b.onclick=()=>{$('aiQ').value=b.dataset.q;askAI(b.dataset.q);};});
+ document.querySelectorAll('#detailView th[data-k]').forEach(th=>{th.onclick=()=>sortBy(th.dataset.k);});
+}
+
+(async function init(){
+ bind();
+ const saved=localStorage.getItem(MKEY);if(saved&&parseInt(saved,10)>0){state.myRank=parseInt(saved,10);$('myRank').value=state.myRank;}
+ $('myRank').addEventListener('change',()=>{try{localStorage.setItem(MKEY,String(myRank()));}catch(e){}});
+ renderMy();
+ try{const r=await fetch(API+'/meta');if(r.ok){META=await r.json();}}catch(e){}
+ refresh();
+})();
+</script>
+</body></html>
