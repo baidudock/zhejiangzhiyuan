@@ -3,9 +3,9 @@
 
 守六件事：
   1. 省级附件解析：xlsx 两 sheet / pdf 通知附件，表头定位、条数锚点（省厅口径）必须对上，结构变了就拒收；
-  2. 部属高校校方自公布解析（P1 18 所 HTML 表 + P2 25 所单年表/学院表/正文枚举）：
-     表头定位、序号连续、级别/年度映射、条数锚点（校方公开总数 / 名单页序号 1..N /
-     正文「N 个专业」）必须对上，锚点不符整校拒收；
+  2. 部属高校校方自公布解析（P1 18 所 HTML 表 + P2 25 所单年表/学院表/正文枚举
+     + P3 5 所附件型）：表头定位、序号连续、级别/年度映射、条数锚点（校方公开总数 /
+     名单页序号 1..N / 正文「N 个专业」/ 附件交叉校验）必须对上，锚点不符整校拒收；
   3. 落库表 CHECK / UNIQUE 约束：级别只能是 国家级/省级，匹配状态只能是 matched/unmatched；
   4. 校名/专业名两级精确命中：已挂 school_id/major_id 必须真实存在，未命中留 NULL；
   5. 专业名重名时的选取规则确定可复现（program_count 最大，再按 major_id 升序）；
@@ -23,6 +23,7 @@ sys.path.insert(0, str(ROOT / "etl"))
 import first_class_major_import as fcm  # noqa: E402
 import first_class_major_school_import as fcms  # noqa: E402
 import first_class_major_school_import_p2 as fcmp2  # noqa: E402
+import first_class_major_school_import_p3 as fcmp3  # noqa: E402
 
 DB = ROOT / "data" / "gaokao.db"
 RAW = ROOT / "data" / "raw" / "first_class_major"
@@ -186,6 +187,56 @@ try:
 except SystemExit:
     ok(True, "P2 锚点不符时拒收整校（不静默写入）")
 
+# ---- 1d. P3 附件型 5 校（PDF/docx/zip/xlsx/HTML 汇总表）----
+_p3_reg_path = ROOT / "data" / "registry" / "first_class_major_school_sources_p3.json"
+_p3_reg = json.loads(_p3_reg_path.read_text(encoding="utf-8")) if _p3_reg_path.exists() else {}
+_p3_counts = {s["school"]: s["counts"] for s in _p3_reg.get("schools", [])}
+_exp_p3 = {
+    "上海海关学院": {"国家级": 1, "省级": 2},
+    "东北师范大学": {"国家级": 46, "省级": 12},
+    "暨南大学": {"国家级": 52, "省级": 34},
+    "江南大学": {"国家级": 37, "省级": 18},
+    "海南大学": {"国家级": 45, "省级": 18},
+}
+p3_total = {"国家级": 0, "省级": 0}
+for school, parser in fcmp3.PARSERS.items():
+    for f in fcmp3.FILES[school]:
+        ok((fcmp3.RAW / f).exists(), f"P3 原始附件存在：{f}")
+    entries, meta = parser(_major_names)
+    deduped = fcmp3.dedup(entries)
+    got = {lv: sum(1 for e in deduped if e["level"] == lv) for lv in fcmp3.LEVELS}
+    exp = _p3_counts.get(school, _exp_p3[school])
+    ok(got == exp, f"P3 {school} 条数=校方口径（{got} vs {exp}）")
+    ok(got == _exp_p3[school], f"P3 {school} 与硬编码锚点一致（防 registry 漂移）")
+    ok(len(deduped) == len(entries), f"P3 {school} 无重复条目")
+    ok(all(e["major_name"] in _major_names for e in deduped),
+       f"P3 {school} 专业名 100% 精确命中 core_major")
+    ok(all(e["batch_year"] in fcmp3.VALID_YEARS for e in deduped),
+       f"P3 {school} 年度取值合法")
+    ok(school in _alias, f"P3 {school} 校名精确命中 core_school")
+    for lv in p3_total:
+        p3_total[lv] += got[lv]
+ok(p3_total == {"国家级": 181, "省级": 84},
+   f"P3 5 校合计 265 条 = 国家级 181 + 省级 84（实得 {p3_total}）")
+# 东北师大省级列错位：靠专业名命中选列，不能把学院名当专业
+_ok = fcmp3.parse_nenu(_major_names)[0]
+ok(all(e["major_name"] in {"学前教育", "哲学", "图书馆学", "行政管理", "人力资源管理",
+                            "电子信息科学与技术", "地理信息科学", "国际政治", "市场营销",
+                            "视觉传达设计", "武术与民族传统体育", "播音与主持艺术"}
+       for e in _ok if e["level"] == "省级"),
+   "东北师大省级行学院/专业列错位已按专业名命中纠正")
+# 暨南组合行拆分：2021 国家级 21 与 zip 附件一致（parse_jinan 内部已强校验）
+_jn = fcmp3.parse_jinan(_major_names)[0]
+ok(sum(1 for e in _jn if e["batch_year"] == 2021 and e["level"] == "国家级") == 21,
+   "暨南 2021 国家级 21 与 zip 附件1逐项相等")
+# 江南品牌专业剔除：一流本科专业表恰 55 条（37 国 + 18 省），
+# 同页 5 张江苏品牌专业表行数远多于此，55 锚点即证明未混入
+_jn2 = fcmp3.parse_jiangnan(_major_names)[0]
+ok(len(_jn2) == 55
+   and sum(1 for e in _jn2 if e["level"] == "国家级") == 37
+   and sum(1 for e in _jn2 if e["level"] == "省级") == 18,
+   "江南只收一流本科专业 55 条（37 国 + 18 省），江苏品牌专业项目未混入")
+
 # ---- 2. 落库表约束 ----
 con = sqlite3.connect(DB)
 has = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
@@ -235,18 +286,18 @@ if has:
         con.execute("RELEASE t")
 
     # ---- 3. 实际数据分布与引用完整性 ----
-    ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major").fetchone()[0] == 2566,
-       "总行数 2566（省级附件 1264 + 高校自公布 1302）")
+    ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major").fetchone()[0] == 2831,
+       "总行数 2831（省级附件 1264 + 高校自公布 1567）")
     kinds = dict(con.execute(
         "SELECT source_kind, COUNT(*) FROM ref_first_class_major GROUP BY 1").fetchall())
-    ok(kinds == {"省级附件": 1264, "高校自公布": 1302},
+    ok(kinds == {"省级附件": 1264, "高校自公布": 1567},
        f"来源分类计数（{kinds}）")
     dist = {(y, l): n for y, l, n in con.execute(
         "SELECT batch_year, level, COUNT(*) FROM ref_first_class_major GROUP BY 1,2")}
     ok(dist == {(0, "国家级"): 143, (0, "省级"): 79,
-                (2019, "国家级"): 414, (2019, "省级"): 277,
-                (2020, "国家级"): 434, (2020, "省级"): 283,
-                (2021, "国家级"): 483, (2021, "省级"): 453},
+                (2019, "国家级"): 480, (2019, "省级"): 292,
+                (2020, "国家级"): 485, (2020, "省级"): 323,
+                (2021, "国家级"): 547, (2021, "省级"): 482},
        f"年度×级别分布与锚点一致（{dist}）")
     prov_dist = {(y, l): n for y, l, n in con.execute(
         "SELECT batch_year, level, COUNT(*) FROM ref_first_class_major "
@@ -259,8 +310,8 @@ if has:
                    "WHERE batch_year=0").fetchone()[0] == 222,
        "校方累计表未标注年度 222 条（batch_year=0，不推算）")
     ok(con.execute("SELECT COUNT(DISTINCT school_id) FROM ref_first_class_major "
-                   "WHERE source_kind='高校自公布' AND school_id IS NOT NULL").fetchone()[0] == 43,
-       "高校自公布命中 43 所部属/部省合建高校（P1 18 + P2 25）")
+                   "WHERE source_kind='高校自公布' AND school_id IS NOT NULL").fetchone()[0] == 48,
+       "高校自公布命中 48 所部属/部省合建高校（P1 18 + P2 25 + P3 5）")
     # 河北 2021：省属 93/227 + 河北大学（部省合建，名单直发本校）17/12 = 通知正文 110/239
     hb = con.execute(
         "SELECT level, COUNT(*) FROM ref_first_class_major WHERE province='河北省' "
@@ -292,8 +343,8 @@ if has:
                    "WHERE province='安徽省' AND school_id IS NOT NULL").fetchone()[0] == 44,
        "安徽命中 44 所省属本科高校（与省厅口径一致）")
     ok(con.execute("SELECT COUNT(DISTINCT school_id) FROM ref_first_class_major "
-                   "WHERE school_id IS NOT NULL").fetchone()[0] == 133,
-       "合计命中 133 所高校（省级附件 91 + 校方自公布 43，河北大学在两条路径中交叉去重）")
+                   "WHERE school_id IS NOT NULL").fetchone()[0] == 138,
+       "合计命中 138 所高校（省级附件 91 + 校方自公布 48，河北大学/海南大学在两条路径中交叉去重）")
     hbu = dict(con.execute(
         "SELECT source_kind, COUNT(*) FROM ref_first_class_major "
         "WHERE official_school_name='河北大学' GROUP BY 1").fetchall())
