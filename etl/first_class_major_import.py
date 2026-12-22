@@ -10,6 +10,9 @@
   * 少数省份（如河北）省教育厅会自行发文公布本省完整名单（通知正文给全省口径，
     附件 PDF 含「(河北省)」省属页 + 「(某校)」部省合建单校页），此时按 PDF 解析，
     两段合计必须等于通知正文口径。附件形态支持 xlsx（默认）与 pdf（fmt="pdf"）。
+  * 部属/部省合建高校的全校名单由校方自行公布，由 etl/first_class_major_school_import.py
+    单独采集，写入同一张表（source_kind='高校自公布'）；本脚本只管省级附件
+    （source_kind='省级附件'），重跑只替换本类行，不碰校方自公布行。
 
 语义铁律：
   * 「一流本科专业建设点」是**官方建设点身份**，不是排名、没有分数，不进档位/预测/排序。
@@ -335,14 +338,17 @@ def main() -> int:
         con.execute("BEGIN IMMEDIATE")
         before = con.execute(f"SELECT COUNT(*) FROM {TABLE}").fetchone()[0]
         for src in SOURCES:
-            con.execute(f"DELETE FROM {TABLE} WHERE province=? AND batch_year=?",
-                        (src["province"], src["year"]))
+            con.execute(
+                f"DELETE FROM {TABLE} WHERE source_kind='省级附件' "
+                "AND province=? AND batch_year=?",
+                (src["province"], src["year"]))
         con.executemany(
             f"""INSERT INTO {TABLE}
                 (official_school_name, school_id, major_name, major_id, level,
-                 batch_year, province, match_status, doc_no, source_url)
+                 batch_year, province, match_status, doc_no, source_url, source_kind)
                 VALUES (:official_school_name, :school_id, :major_name, :major_id, :level,
-                        :batch_year, :province, :match_status, :doc_no, :source_url)""",
+                        :batch_year, :province, :match_status, :doc_no, :source_url,
+                        '省级附件')""",
             all_rows)
         n = con.execute(f"SELECT COUNT(*) FROM {TABLE}").fetchone()[0]
         con.commit()

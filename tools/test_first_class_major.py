@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """一流本科专业建设点（教育部「双万计划」官方名单）回归。
 
-守五件事：
-  1. 附件解析：xlsx 两 sheet / pdf 通知附件，表头定位、条数锚点（省厅口径）必须对上，结构变了就拒收；
-  2. 落库表 CHECK / UNIQUE 约束：级别只能是 国家级/省级，匹配状态只能是 matched/unmatched；
-  3. 校名/专业名两级精确命中：已挂 school_id/major_id 必须真实存在，未命中留 NULL；
-  4. 专业名重名时的选取规则确定可复现（program_count 最大，再按 major_id 升序）；
-  5. 4 所已转设独立学院只能 unmatched —— 绝不允许按前缀挂到母体高校上。
+守六件事：
+  1. 省级附件解析：xlsx 两 sheet / pdf 通知附件，表头定位、条数锚点（省厅口径）必须对上，结构变了就拒收；
+  2. 部属高校校方自公布解析（P1 18 所 HTML 表）：表头定位、序号连续、级别/年度映射、条数锚点
+     （校方公开总数 / 名单页序号 1..N）必须对上，锚点不符整校拒收；
+  3. 落库表 CHECK / UNIQUE 约束：级别只能是 国家级/省级，匹配状态只能是 matched/unmatched；
+  4. 校名/专业名两级精确命中：已挂 school_id/major_id 必须真实存在，未命中留 NULL；
+  5. 专业名重名时的选取规则确定可复现（program_count 最大，再按 major_id 升序）；
+  6. 4 所已转设独立学院只能 unmatched —— 绝不允许按前缀挂到母体高校上。
 """
 from __future__ import annotations
 
@@ -17,6 +19,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "etl"))
 import first_class_major_import as fcm  # noqa: E402
+import first_class_major_school_import as fcms  # noqa: E402
 
 DB = ROOT / "data" / "gaokao.db"
 RAW = ROOT / "data" / "raw" / "first_class_major"
@@ -75,6 +78,53 @@ for src in fcm.SOURCES:
 ok(total == fcm.ANCHOR_TOTAL["安徽省"],
    f"安徽三年累计与省厅口径一致（{total}）")
 
+# ---- 1b. 部属高校校方自公布（P1 18 所 HTML 表）解析与锚点 ----
+school_total = {"国家级": 0, "省级": 0}
+for spec in fcms.SCHOOLS:
+    path = RAW / spec["file"]
+    ok(path.exists(), f"原始页存在：{spec['file']}")
+    if not path.exists():
+        continue
+    entries, _meta = fcms.parse_school(spec)
+    exp_total = {lv: 0 for lv in fcm.LEVELS}
+    for tspec in spec["tables"]:
+        for lv, n in tspec["expect"].items():
+            exp_total[lv] += n
+    got = {lv: sum(1 for e in entries if e["level"] == lv) for lv in fcm.LEVELS}
+    ok(got == exp_total, f"{spec['school']} 条数=校方口径（{got} vs {exp_total}）")
+    ok(all(e["official_school_name"] and e["major_name"] for e in entries),
+       f"{spec['school']} 无空校名/专业名")
+    ok(len({(e["major_name"], e["level"], e["batch_year"]) for e in entries}) == len(entries),
+       f"{spec['school']} 无重复条目")
+    ok(all(e["batch_year"] in fcms.VALID_YEARS for e in entries),
+       f"{spec['school']} 年度取值合法")
+    for lv in fcm.LEVELS:
+        school_total[lv] += got[lv]
+ok(school_total == {"国家级": 691, "省级": 114},
+   f"18 校合计 805 条 = 国家级 691 + 省级 114（实得 {school_total}）")
+
+# 锚点必须真的会拦：把第一张表的 expect 改大 1，解析必须拒收
+_s0 = dict(fcms.SCHOOLS[0])
+_t0 = dict(_s0["tables"][0])
+_lv0 = next(iter(_t0["expect"]))
+_t0["expect"] = {_lv0: _t0["expect"][_lv0] + 1}
+_s0["tables"] = [_t0]
+try:
+    fcms.parse_school(_s0)
+    ok(False, "校方表锚点不符时必须拒收整校")
+except SystemExit:
+    ok(True, "校方表锚点不符时拒收整校（不静默写入）")
+
+# 级别映射：北京市级 → 省级；校级不属双万计划（青海大学剔除 21 行）
+_buaa = next(s for s in fcms.SCHOOLS if s["school"] == "北京航空航天大学")
+_es, _ = fcms.parse_school(_buaa)
+ok({e["level"] for e in _es} == {"国家级", "省级"},
+   "北航「北京市级」归入省级")
+_qhu = next(s for s in fcms.SCHOOLS if s["school"] == "青海大学")
+_es, _m = fcms.parse_school(_qhu)
+ok(len(_es) == 30 and _m["skipped_rows"] == 21,
+   f"青海大学校级 21 行剔除（实得 {len(_es)} 条 / 剔除 {_m['skipped_rows']}）")
+
 # ---- 2. 落库表约束 ----
 con = sqlite3.connect(DB)
 has = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' "
@@ -124,14 +174,32 @@ if has:
         con.execute("RELEASE t")
 
     # ---- 3. 实际数据分布与引用完整性 ----
-    ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major").fetchone()[0] == 1264,
-       "总行数 1264")
+    ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major").fetchone()[0] == 2069,
+       "总行数 2069（省级附件 1264 + 高校自公布 805）")
+    kinds = dict(con.execute(
+        "SELECT source_kind, COUNT(*) FROM ref_first_class_major GROUP BY 1").fetchall())
+    ok(kinds == {"省级附件": 1264, "高校自公布": 805},
+       f"来源分类计数（{kinds}）")
     dist = {(y, l): n for y, l, n in con.execute(
         "SELECT batch_year, level, COUNT(*) FROM ref_first_class_major GROUP BY 1,2")}
-    ok(dist == {(2019, "国家级"): 90, (2019, "省级"): 253,
-                (2020, "国家级"): 110, (2020, "省级"): 222,
-                (2021, "国家级"): 208, (2021, "省级"): 381},
-       f"年度×级别分布与官方附件一致（{dist}）")
+    ok(dist == {(0, "国家级"): 143, (0, "省级"): 79,
+                (2019, "国家级"): 308, (2019, "省级"): 258,
+                (2020, "国家级"): 309, (2020, "省级"): 244,
+                (2021, "国家级"): 339, (2021, "省级"): 389},
+       f"年度×级别分布与锚点一致（{dist}）")
+    prov_dist = {(y, l): n for y, l, n in con.execute(
+        "SELECT batch_year, level, COUNT(*) FROM ref_first_class_major "
+        "WHERE source_kind='省级附件' GROUP BY 1,2")}
+    ok(prov_dist == {(2019, "国家级"): 90, (2019, "省级"): 253,
+                     (2020, "国家级"): 110, (2020, "省级"): 222,
+                     (2021, "国家级"): 208, (2021, "省级"): 381},
+       f"省级附件年度×级别分布与官方附件一致（{prov_dist}）")
+    ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major "
+                   "WHERE batch_year=0").fetchone()[0] == 222,
+       "校方累计表未标注年度 222 条（batch_year=0，不推算）")
+    ok(con.execute("SELECT COUNT(DISTINCT school_id) FROM ref_first_class_major "
+                   "WHERE source_kind='高校自公布' AND school_id IS NOT NULL").fetchone()[0] == 18,
+       "高校自公布命中 18 所部属/部省合建高校")
     # 河北 2021：省属 93/227 + 河北大学（部省合建，名单直发本校）17/12 = 通知正文 110/239
     hb = con.execute(
         "SELECT level, COUNT(*) FROM ref_first_class_major WHERE province='河北省' "
@@ -163,8 +231,13 @@ if has:
                    "WHERE province='安徽省' AND school_id IS NOT NULL").fetchone()[0] == 44,
        "安徽命中 44 所省属本科高校（与省厅口径一致）")
     ok(con.execute("SELECT COUNT(DISTINCT school_id) FROM ref_first_class_major "
-                   "WHERE school_id IS NOT NULL").fetchone()[0] == 91,
-       "两省合计命中 91 所高校（44 + 47）")
+                   "WHERE school_id IS NOT NULL").fetchone()[0] == 108,
+       "合计命中 108 所高校（省级附件 91 + 校方自公布新增 17，河北大学已含在 91 内）")
+    hbu = dict(con.execute(
+        "SELECT source_kind, COUNT(*) FROM ref_first_class_major "
+        "WHERE official_school_name='河北大学' GROUP BY 1").fetchall())
+    ok(hbu == {"省级附件": 29, "高校自公布": 24},
+       f"河北大学：2021 年 17/12 来自省级附件 + 2019/2020 国家级 24 来自校方页（{hbu}）")
     ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major "
                    "WHERE major_id IS NULL").fetchone()[0] == 0,
        "专业名 100% 精确命中 core_major")
