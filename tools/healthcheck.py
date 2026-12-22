@@ -729,23 +729,23 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
      "以及已挂 school_id 的真实性。"),
     ("BB97 一流本科专业建设点官方名单完整性（教高厅函 双万计划 + 部属高校校方公布）",
      """SELECT CASE
-          WHEN (SELECT COUNT(*) FROM ref_first_class_major) <> 2069 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major) <> 2566 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
                  WHERE source_kind='省级附件') <> 1264 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
-                 WHERE source_kind='高校自公布') <> 805 THEN 1
+                 WHERE source_kind='高校自公布') <> 1302 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
-                 WHERE batch_year=2019 AND level='国家级') <> 308 THEN 1
+                 WHERE batch_year=2019 AND level='国家级') <> 414 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
-                 WHERE batch_year=2019 AND level='省级') <> 258 THEN 1
+                 WHERE batch_year=2019 AND level='省级') <> 277 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
-                 WHERE batch_year=2020 AND level='国家级') <> 309 THEN 1
+                 WHERE batch_year=2020 AND level='国家级') <> 434 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
-                 WHERE batch_year=2020 AND level='省级') <> 244 THEN 1
+                 WHERE batch_year=2020 AND level='省级') <> 283 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
-                 WHERE batch_year=2021 AND level='国家级') <> 339 THEN 1
+                 WHERE batch_year=2021 AND level='国家级') <> 483 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
-                 WHERE batch_year=2021 AND level='省级') <> 389 THEN 1
+                 WHERE batch_year=2021 AND level='省级') <> 453 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
                  WHERE batch_year=0) <> 222 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
@@ -773,7 +773,7 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
                  WHERE province='河北省' AND batch_year=2021
                    AND level='省级') <> 239 THEN 1
           WHEN (SELECT COUNT(DISTINCT school_id) FROM ref_first_class_major
-                 WHERE school_id IS NOT NULL) <> 108 THEN 1
+                 WHERE school_id IS NOT NULL) <> 133 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
                  WHERE match_status='unmatched') <> 5 THEN 1
           WHEN EXISTS (SELECT 1 FROM ref_first_class_major f
@@ -796,7 +796,9 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
      "名单附件按省拆分且只含省属高校；部属/部省合建高校名单直发本校，由校方自行公布。"
      "本表目前收了：安徽省 2019–2021 三年（90/253、110/222、98/142，累计 298/617 与省厅口径一致）；"
      "河北省 2021 年（冀教高函〔2022〕41号，省属 93/227 + 河北大学 17/12 = 110/239，与通知正文一致）；"
-     "部属/部省合建 18 所高校校方公布的名单 805 条（source_kind='高校自公布'，见 docs/架构设计/51）。"
+     "部属/部省合建 18 所高校校方公布的名单 805 条（P1，见 docs/架构设计/51）；"
+     "P2 再收 25 所单年表/学院表/正文枚举 497 条（见 docs/架构设计/52），"
+     "合计高校自公布 1302 条，命中 43 所部属/部省合建高校。"
      "\n"
      "★ 5 条 unmatched 是 4 所已转设更名的独立学院（如安徽财经大学商学院），"
      "库内无对应主体——只允许留 NULL，绝不允许按前缀挂到母体高校上。"

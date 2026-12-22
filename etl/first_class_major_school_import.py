@@ -333,7 +333,7 @@ def table_grid(tb: Any) -> list[list[str]]:
 def _parse_year(raw: str, spec: dict[str, Any], ctx: str) -> int:
     kind = spec.get("kind")
     if kind == "int":
-        m = re.fullmatch(r"(\d{4})\s*年?", norm(raw))
+        m = re.fullmatch(r"(\d{4})\s*(?:年度?)?", norm(raw))
         if not m:
             raise SystemExit(f"{ctx} 年度无法解析：{raw!r}")
         return int(m.group(1))
