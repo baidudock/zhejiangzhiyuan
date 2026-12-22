@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-1.x-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![SQLite](https://img.shields.io/badge/SQLite-single--file-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
-[![Docs](https://img.shields.io/badge/设计文档-53%20篇-blue)](#文档索引)
+[![Docs](https://img.shields.io/badge/设计文档-54%20篇-blue)](#文档索引)
 [![Free](https://img.shields.io/badge/收费-核心功能永久免费-brightgreen)](#关于收费)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
 
@@ -108,7 +108,7 @@ tools/                  巡检、验收与修复（121 个脚本）
 ├── test_parent_perspective.py  家长视角表述诚实性回归
 └── README.md             各脚本用途与幂等性说明
 
-docs/架构设计/          53 篇架构决策 / 落地报告 / 踩坑清单（另有 1 份 HTML 总览）
+docs/架构设计/          54 篇架构决策 / 落地报告 / 踩坑清单（另有 1 份 HTML 总览）
 data/                   本地数据（不入库，见下节）
 ```
 
@@ -176,7 +176,7 @@ python tools/test_parent_perspective.py               # 表述诚实性（与数
 
 ## 文档索引
 
-设计文档在 `docs/架构设计/`，共 53 篇。建议按这个顺序读：
+设计文档在 `docs/架构设计/`，共 54 篇。建议按这个顺序读：
 
 | 文档 | 内容 |
 |---|---|
@@ -192,6 +192,7 @@ python tools/test_parent_perspective.py               # 表述诚实性（与数
 | `51-部属高校一流本科专业名单入库（P1）.md` | 18 所校方表格解析入库 805 行（source_kind 区分两类来源） |
 | `52-部属高校一流本科专业名单入库（P2）.md` | 25 所单年表/学院表/正文枚举入库 497 行（正文锚点 + 最长优先扫描） |
 | `53-部属高校一流本科专业名单入库（P3：5 所附件型）.md` | 5 所附件型入库 265 行（PDF/docx/zip/xlsx 解析 + 跨附件交叉校验） |
+| `54-部属高校一流本科专业名单入库（P4：4 所边界校与 2 所拒收）.md` | 4 所正文锚点入库 56 行 + 2 所（仅总数/校网超时）如实拒收 |
 | `17-80志愿引擎落地报告.md` | 冲稳保分档与槽位编排 |
 | `23`–`28` | 批次维度、体检结构化、二段边界、单科门槛作用域 |
 | `19-踩坑清单.md` | 80+ 条踩坑记录，改代码前值得先翻 |
