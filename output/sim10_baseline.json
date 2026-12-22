@@ -1,0 +1,254 @@
+[
+ {
+  "id": 1,
+  "tag": "5800 女 物化技 近程+四城",
+  "rank": 5800,
+  "total": 80,
+  "hit_no": 16,
+  "hit_tier": "冲",
+  "hit_school": "中山大学",
+  "hit_major": "临床医学(深圳)",
+  "hit_real_rank": 7511,
+  "hit_real_score": 661,
+  "hit_pred": 2855,
+  "hit_prob": 24,
+  "tiers": {
+   "冲": 16,
+   "稳": 32,
+   "保": 32
+  },
+  "by_family": {
+   "计算机": 46,
+   "大数据": 12,
+   "人工智能": 10,
+   "临床医学": 10,
+   "互联网金融": 2
+  },
+  "no_2026": 0,
+  "n": 80
+ },
+ {
+  "id": 2,
+  "tag": "12000 男 物化生 沪宁杭",
+  "rank": 12000,
+  "total": 51,
+  "hit_no": 18,
+  "hit_tier": "稳",
+  "hit_school": "南京信息工程大学",
+  "hit_major": "人工智能",
+  "hit_real_rank": 16891,
+  "hit_real_score": 642,
+  "hit_pred": 19616,
+  "hit_prob": 68,
+  "tiers": {
+   "冲": 9,
+   "稳": 26,
+   "保": 16
+  },
+  "by_family": {
+   "人工智能": 18,
+   "计算机": 33
+  },
+  "no_2026": 0,
+  "n": 51
+ },
+ {
+  "id": 3,
+  "tag": "3000 女 物化生 只临床 不限地域",
+  "rank": 3000,
+  "total": 39,
+  "hit_no": 1,
+  "hit_tier": "冲",
+  "hit_school": "中山大学",
+  "hit_major": "临床医学",
+  "hit_real_rank": 3049,
+  "hit_real_score": 675,
+  "hit_pred": 918,
+  "hit_prob": 6,
+  "tiers": {
+   "冲": 10,
+   "稳": 16,
+   "保": 13
+  },
+  "by_family": {
+   "临床医学": 39
+  },
+  "no_2026": 0,
+  "n": 39
+ },
+ {
+  "id": 4,
+  "tag": "45000 男 物化技 近程",
+  "rank": 45000,
+  "total": 80,
+  "hit_no": 24,
+  "hit_tier": "稳",
+  "hit_school": "浙江师范大学",
+  "hit_major": "计算机科学与技术(师范)",
+  "hit_real_rank": 47315,
+  "hit_real_score": 606,
+  "hit_pred": 47228,
+  "hit_prob": 63,
+  "tiers": {
+   "冲": 16,
+   "稳": 32,
+   "保": 32
+  },
+  "by_family": {
+   "计算机": 63,
+   "大数据": 17
+  },
+  "no_2026": 0,
+  "n": 80
+ },
+ {
+  "id": 5,
+  "tag": "8000 男 物化地 浙江",
+  "rank": 8000,
+  "total": 5,
+  "hit_no": 3,
+  "hit_tier": "保",
+  "hit_school": "浙江工业大学",
+  "hit_major": "数据科学与大数据技术",
+  "hit_real_rank": 19738,
+  "hit_real_score": 638,
+  "hit_pred": 21499,
+  "hit_prob": 82,
+  "tiers": {
+   "冲": 2,
+   "稳": 0,
+   "保": 3
+  },
+  "by_family": {
+   "大数据": 2,
+   "人工智能": 3
+  },
+  "no_2026": 0,
+  "n": 5
+ },
+ {
+  "id": 6,
+  "tag": "25000 女 物技地 北上广深",
+  "rank": 25000,
+  "total": 13,
+  "hit_no": 13,
+  "hit_tier": "保",
+  "hit_school": "北京联合大学",
+  "hit_major": "物联网工程",
+  "hit_real_rank": 49799,
+  "hit_real_score": 604,
+  "hit_pred": 50358,
+  "hit_prob": 97,
+  "tiers": {
+   "冲": 10,
+   "稳": 2,
+   "保": 1
+  },
+  "by_family": {
+   "计算机": 11,
+   "互联网金融": 2
+  },
+  "no_2026": 0,
+  "n": 13
+ },
+ {
+  "id": 7,
+  "tag": "60000 女 物化生 江浙",
+  "rank": 60000,
+  "total": 27,
+  "hit_no": 16,
+  "hit_tier": "稳",
+  "hit_school": "浙江中医药大学",
+  "hit_major": "临床医学",
+  "hit_real_rank": 63371,
+  "hit_real_score": 592,
+  "hit_pred": 55982,
+  "hit_prob": 47,
+  "tiers": {
+   "冲": 14,
+   "稳": 10,
+   "保": 3
+  },
+  "by_family": {
+   "临床医学": 9,
+   "大数据": 18
+  },
+  "no_2026": 0,
+  "n": 27
+ },
+ {
+  "id": 8,
+  "tag": "1500 男 物化技 北杭沪",
+  "rank": 1500,
+  "total": 12,
+  "hit_no": 6,
+  "hit_tier": "稳",
+  "hit_school": "北京航空航天大学",
+  "hit_major": "网络空间安全(卓越人才培养试验班)",
+  "hit_real_rank": 2151,
+  "hit_real_score": 679,
+  "hit_pred": 1700,
+  "hit_prob": 59,
+  "tiers": {
+   "冲": 5,
+   "稳": 4,
+   "保": 3
+  },
+  "by_family": {
+   "计算机": 8,
+   "人工智能": 4
+  },
+  "no_2026": 0,
+  "n": 12
+ },
+ {
+  "id": 9,
+  "tag": "90000 男 物化生 不限",
+  "rank": 90000,
+  "total": 80,
+  "hit_no": 18,
+  "hit_tier": "稳",
+  "hit_school": "山西财经大学",
+  "hit_major": "数据科学与大数据技术",
+  "hit_real_rank": 97578,
+  "hit_real_score": 564,
+  "hit_pred": 96213,
+  "hit_prob": 66,
+  "tiers": {
+   "冲": 16,
+   "稳": 32,
+   "保": 32
+  },
+  "by_family": {
+   "大数据": 44,
+   "人工智能": 36
+  },
+  "no_2026": 0,
+  "n": 80
+ },
+ {
+  "id": 10,
+  "tag": "3500 女 物化生 近程+京蓉",
+  "rank": 3500,
+  "total": 60,
+  "hit_no": 4,
+  "hit_tier": "冲",
+  "hit_school": "浙江大学医学院",
+  "hit_major": "临床医学(儿科方向，5+3一体化)",
+  "hit_real_rank": 3935,
+  "hit_real_score": 671,
+  "hit_pred": 2674,
+  "hit_prob": 14,
+  "tiers": {
+   "冲": 11,
+   "稳": 19,
+   "保": 30
+  },
+  "by_family": {
+   "计算机": 44,
+   "临床医学": 16
+  },
+  "no_2026": 0,
+  "n": 60
+ }
+]

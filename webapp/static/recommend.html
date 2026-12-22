@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI 辅助推荐 · 80 志愿</title>
+<style>
+:root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e0e0e0;--hd:#f5f5f5;--acc:#1a6fb5;--warn:#fff3e0;--na:#999;--card:#fff}
+*{box-sizing:border-box}
+body{font-family:-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;margin:0;background:var(--bg);color:var(--fg);font-size:13px}
+.wrap{max-width:1400px;margin:0 auto;padding:20px}
+h1{font-size:18px;margin:0 0 4px}
+.sub{color:var(--mut);font-size:12px;margin-bottom:10px;line-height:1.6}
+.sub a{color:var(--acc)}
+.note{background:var(--warn);border-radius:8px;padding:9px 12px;color:#e65100;font-size:12px;margin-bottom:12px;line-height:1.7}
+.panel{background:var(--hd);border-radius:8px;padding:12px;margin-bottom:10px}
+.qrow{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:8px}
+.qrow:last-child{margin-bottom:0}
+label{font-size:12px;color:var(--mut)}
+.mut{color:var(--mut);font-size:12px}
+textarea{width:100%;padding:8px 10px;border:1px solid var(--bd);border-radius:6px;font-size:13px;font-family:inherit;resize:vertical;background:var(--bg);color:var(--fg)}
+input,select{padding:6px 9px;border:1px solid var(--bd);border-radius:6px;font-size:13px;background:var(--bg);color:var(--fg)}
+input[type=number]{width:82px}
+button{padding:6px 12px;border:1px solid var(--bd);border-radius:6px;background:var(--bg);color:var(--fg);cursor:pointer}
+button:hover{border-color:var(--acc)}
+button:disabled{opacity:.5;cursor:default}
+button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.chk{display:inline-flex;align-items:center;gap:4px;padding:3px 8px;border:1px solid var(--bd);border-radius:14px;background:var(--bg);cursor:pointer;font-size:12px;user-select:none}
+.chk.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.chk .n{opacity:.7;font-size:11px}
+.stats{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;background:var(--card);border:0.5px solid var(--bd);border-radius:8px;padding:9px 12px;margin-bottom:10px;font-size:12px;line-height:1.8}
+.stats b{font-size:14px}
+.stats span{color:var(--mut)}
+.tblbox{overflow:auto;border:1px solid var(--bd);border-radius:8px;background:var(--bg);max-height:70vh}
+table{border-collapse:collapse;width:100%;font-size:12px}
+th,td{border-bottom:1px solid var(--bd);padding:6px 8px;text-align:left;white-space:nowrap}
+th{background:var(--hd);position:sticky;top:0;z-index:2}
+tr:hover td{background:#fafafa}
+tr.sep td{background:var(--warn);color:#e65100;font-weight:600;font-size:12px}
+.r25{font-weight:600;color:var(--acc)}.na{color:var(--na)}
+.tier-c{color:#c62828;font-weight:600}.tier-w{color:#e65100;font-weight:600}.tier-s{color:#2e7d32;font-weight:600}
+.tag{display:inline-block;padding:0 5px;border-radius:3px;font-size:11px;border:1px solid var(--bd);color:var(--mut)}
+.tag.g{color:#2e7d32;border-color:#a5d6a7}.tag.b{color:#1565c0;border-color:#90caf9}.tag.o{color:#e65100;border-color:#ffcc80}
+.score{font-weight:600}.brk{color:var(--mut);font-size:11px}
+.err{color:#c62828}
+.mybox{background:var(--card);border:0.5px solid var(--bd);border-radius:8px;padding:12px;margin-top:10px;font-size:12px;line-height:1.8}
+.mybox b{font-size:13px}
+.mybox code{background:var(--hd);padding:1px 4px;border-radius:3px}
+/* 多选下拉 */
+.ms{position:relative;display:inline-block}
+.ms>button{min-width:120px;text-align:left}
+.mspanel{display:none;position:absolute;z-index:30;top:110%;left:0;width:340px;max-height:320px;overflow:auto;background:var(--card);border:1px solid var(--bd);border-radius:8px;box-shadow:0 6px 18px rgba(0,0,0,.12);padding:8px}
+.ms.open .mspanel{display:block}
+.mspanel .mshead{position:sticky;top:-8px;background:var(--card);padding:4px 2px 8px;border-bottom:1px solid var(--bd);margin-bottom:6px}
+.mspanel input[type=text]{width:100%;margin-bottom:6px}
+.mslist{display:flex;flex-direction:column;gap:2px}
+.msrow{display:flex;align-items:center;gap:6px;padding:3px 4px;border-radius:4px;cursor:pointer;font-size:12px}
+.msrow:hover{background:var(--hd)}
+.msrow .c{margin-left:auto;color:var(--mut);font-size:11px}
+.msgrp{font-size:11px;color:var(--mut);margin:6px 0 2px;font-weight:600}
+.warnbox{background:#fff8e1;border:1px solid #ffe0b2;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;color:#e65100;line-height:1.7}
+details.adv{margin-top:8px}
+details.adv summary{cursor:pointer;color:var(--mut);font-size:12px}
+.prio{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border:1px solid var(--bd);border-radius:4px;background:var(--card);font-size:12px}
+.prio b{color:var(--acc)}
+.prio button{padding:0 5px;font-size:11px;line-height:1.4}
+</style></head>
+<body>
+<div class="wrap">
+<h1>AI 辅助推荐 · 80 志愿（按 个人喜好 / 学校档次 / 专业前景 排序）</h1>
+<div class="sub">选考、位次、兴趣、地域、档位配额全部可直接勾选 → 生成 80 个志愿推荐表。每个志愿都带 2025/2024/2023 实际位次、2026 预测位次、相对把握度与综合分构成。<a href="/admit2025">← 回 2025 查询工作台</a></div>
+<div class="note">口径：<b>相对把握度</b>不是录取概率；位次缺失显示「—」，不补数；综合分 = 兴趣优先级（最高 60）+ 学校档次（最高 25）+ 专业前景（最高 15）；投档顺序保持 <b>冲 → 稳 → 保</b>，保档最后 8 个固定留给最稳的安全垫。地域与兴趣专业族是硬约束（不在范围内的志愿不会出现）。</div>
+
+<div class="panel">
+  <div class="qrow"><textarea id="desc" rows="2" placeholder="例：2026年考生，物理化学技术，全省位次5800左右，女生，对计算机、大数据、人工智能、互联网金融、临床医学感兴趣（已按兴趣排序），不想离家太远，北京西安成都广州可以考虑。"></textarea></div>
+  <div class="qrow">
+    <button id="btnParse">AI 解析描述</button>
+    <button id="btnGen" class="on">生成 80 志愿推荐表</button>
+    <span class="mut" id="parseMsg"></span>
+  </div>
+</div>
+
+<div class="panel">
+  <div class="qrow">
+    <label>全省位次 <input id="rank" type="number" min="1" placeholder="如 5800"></label>
+    <label>性别 <select id="gender"><option value="">不限</option><option value="女">女</option><option value="男">男</option></select></label>
+    <span class="mut">选考（3 门）：</span><span id="subjBox"></span>
+  </div>
+  <div class="qrow">
+    <span class="mut">兴趣专业（点击勾选，勾选顺序即优先级）：</span><span id="intBox"></span>
+  </div>
+  <div class="qrow" style="display:none" id="prioRow"><span class="mut">优先级排序：</span><span id="prioBox"></span></div>
+  <div class="qrow">
+    <span class="mut">地域：</span><span id="regBox"></span>
+    <span class="ms" id="msProv">
+      <button id="btnProv">按省选择</button>
+      <div class="mspanel">
+        <div class="mshead"><input type="text" id="provSearch" placeholder="搜索省份（如 江苏）"><button id="provClear">清空</button></div>
+        <div class="mslist" id="provList"></div>
+      </div>
+    </span>
+    <span class="ms" id="msCity">
+      <button id="btnCity">按市选择</button>
+      <div class="mspanel">
+        <div class="mshead"><input type="text" id="citySearch" placeholder="搜索城市（如 南京）"><button id="cityClear">清空</button></div>
+        <div class="mslist" id="cityList"></div>
+      </div>
+    </span>
+    <button id="btnRegionReset">不限地域</button>
+    <span class="mut" id="regionEcho"></span>
+  </div>
+  <div class="qrow">
+    <span class="mut">档位配额（合计 80）：</span>
+    <label>冲 <input id="qChase" type="number" min="0" max="80" value="8"></label>
+    <label>稳 <input id="qStable" type="number" min="0" max="80" value="34"></label>
+    <label>保 <input id="qSafe" type="number" min="0" max="80" value="38"></label>
+    <button id="btnQuotaReset">恢复默认</button>
+    <span class="mut" id="quotaEcho"></span>
+  </div>
+  <details class="adv">
+    <summary>高级：档位判定系数</summary>
+    <div class="qrow" style="margin-top:8px">
+      <label>冲档下限系数 chase_floor（预测位次 ≥ 位次 ÷ 该值才进冲档）
+        <input id="pFloor" type="number" min="1" max="100" step="0.5" value="12"></label>
+      <label>保档上限倍数 max_safe_ratio（预测位次 ≤ 位次 × 该值才进保档）
+        <input id="pRatio" type="number" min="1" max="20" step="0.1" value="3.5"></label>
+      <button id="btnParaReset">恢复默认</button>
+    </div>
+  </details>
+</div>
+
+<div class="stats" id="stats">填写条件后点「生成 80 志愿推荐表」。</div>
+<div class="warnbox" id="shortBox" style="display:none"></div>
+<div class="tblbox" id="tblBox" style="display:none">
+<table><thead><tr>
+<th>#</th><th>档</th><th>院校</th><th>层次</th><th>专业</th><th>城市</th>
+<th>2025</th><th>2024</th><th>2023</th><th>2026预测</th><th>相对把握度</th><th>计划</th><th>学费</th>
+<th>兴趣</th><th>综合分</th><th>前景依据</th>
+</tr></thead><tbody id="tbody"></tbody></table>
+</div>
+<div class="qrow" style="margin-top:10px"><button id="btnCsv" disabled>导出推荐表 CSV (0)</button></div>
+<div class="mybox" id="method" style="display:none"></div>
+</div>
+<script>
+const API='/api/recommend';
+const $=s=>document.getElementById(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let META=null, LAST=null;
+const S={rank:null, gender:'', subjects:[], interests:[], regions:new Set(),
+         provinces:new Set(), cities:new Set(),
+         quota:{冲:8,稳:34,保:38}, chase_floor:12, max_safe_ratio:3.5};
+
+window.addEventListener('error',e=>{$('stats').textContent='页面脚本错误：'+(e.message||e);});
+
+/* ---------------- 基础控件 ---------------- */
+function renderChips(){
+  $('subjBox').innerHTML=META.subjects.map(s=>`<span class="chk${S.subjects.includes(s)?' on':''}" data-subj="${esc(s)}">${esc(s)}</span>`).join(' ');
+  $('intBox').innerHTML=META.interests.map(n=>{
+    const i=S.interests.indexOf(n);
+    return `<span class="chk${i>=0?' on':''}" data-int="${esc(n)}">${i>=0?(i+1)+'. ':''}${esc(n)}</span>`;
+  }).join(' ');
+  $('regBox').innerHTML=META.regions.map(r=>`<span class="chk${S.regions.has(r.key)?' on':''}" data-reg="${esc(r.key)}">${esc(r.label)}</span>`).join(' ');
+  $('prioRow').style.display=S.interests.length>1?'':'none';
+  $('prioBox').innerHTML=S.interests.map((n,i)=>`<span class="prio"><b>${i+1}</b>${esc(n)}`
+    +`<button data-up="${i}" ${i===0?'disabled':''}>↑</button>`
+    +`<button data-down="${i}" ${i===S.interests.length-1?'disabled':''}>↓</button>`
+    +`<button data-del="${i}">×</button></span>`).join(' ');
+  // 配额输入与参数输入
+  $('qChase').value=S.quota['冲']; $('qStable').value=S.quota['稳']; $('qSafe').value=S.quota['保'];
+  $('pFloor').value=S.chase_floor; $('pRatio').value=S.max_safe_ratio;
+  const sum=S.quota['冲']+S.quota['稳']+S.quota['保'];
+  $('quotaEcho').textContent= sum===80?'合计 80 ✓':`合计 ${sum}（需等于 80）`;
+  $('quotaEcho').style.color= sum===80?'':'#c62828';
+  renderRegionButtons();
+  renderRegionEcho();
+}
+function syncForm(){
+  $('rank').value=S.rank||'';
+  $('gender').value=S.gender||'';
+  renderChips();
+}
+
+/* ---------------- 地域：预设 + 全量省/市直选 ---------------- */
+// 城市 → 省份 反查（界面用，键为城市名，值为省份 key）
+let CITY_PROV={};
+function buildCityProv(){
+  CITY_PROV={};
+  (META.regions_full||[]).forEach(p=>(p.cities||[]).forEach(c=>{CITY_PROV[c.name]=p.key;}));
+}
+function presetProvinces(key){
+  const r=(META.regions||[]).find(x=>x.key===key);return r?r.provinces:[];
+}
+function presetCities(key){
+  const r=(META.regions||[]).find(x=>x.key===key);return r?r.cities:[];
+}
+function renderRegionButtons(){
+  $('btnProv').textContent='按省选择'+(S.provinces.size?'（'+S.provinces.size+'）':'');
+  $('btnCity').textContent='按市选择'+(S.cities.size?'（'+S.cities.size+'）':'');
+  $('btnProv').classList.toggle('on',S.provinces.size>0);
+  $('btnCity').classList.toggle('on',S.cities.size>0);
+}
+function renderRegionEcho(){
+  const ps=[...S.provinces], cs=[...S.cities];
+  // 若某城市属于已选省份 → 该省被收窄为这些城市
+  const narrow={};
+  cs.forEach(c=>{const p=CITY_PROV[c];if(p&&S.provinces.has(p))(narrow[p]=narrow[p]||[]).push(c);});
+  const parts=[];
+  ps.forEach(p=>{
+    const pr=(META.regions_full||[]).find(x=>x.key===p);
+    const label=pr?pr.label:p;
+    if(narrow[p])parts.push(label+'（仅 '+narrow[p].join('、')+'）');
+    else parts.push(label);
+  });
+  const extra=cs.filter(c=>{const p=CITY_PROV[c];return !(p&&S.provinces.has(p));});
+  if(extra.length)parts.push('额外城市 '+extra.join('、'));
+  $('regionEcho').textContent=parts.length?('可报范围：'+parts.join(' + ')):('可报范围：不限地域');
+}
+function renderProvList(){
+  const kw=($('provSearch').value||'').trim();
+  const rows=(META.regions_full||[]).filter(p=>!kw||p.label.includes(kw)||p.key.includes(kw));
+  $('provList').innerHTML=rows.map(p=>
+    `<div class="msrow" data-prov="${esc(p.key)}"><input type="checkbox" ${S.provinces.has(p.key)?'checked':''}>`+
+    `<span>${esc(p.label)}</span><span class="c">${p.schools} 校 / ${(p.cities||[]).length} 城</span></div>`).join('')
+    ||'<div class="mut" style="padding:6px">没有匹配的省份</div>';
+}
+function renderCityList(){
+  const kw=($('citySearch').value||'').trim();
+  const out=[];
+  (META.regions_full||[]).forEach(p=>{
+    const cs=(p.cities||[]).filter(c=>!kw||c.name.includes(kw));
+    if(!cs.length)return;
+    out.push(`<div class="msgrp">${esc(p.label)}</div>`);
+    cs.forEach(c=>out.push(
+      `<div class="msrow" data-city="${esc(c.name)}"><input type="checkbox" ${S.cities.has(c.name)?'checked':''}>`+
+      `<span>${esc(c.name)}</span><span class="c">${c.schools} 校</span></div>`));
+  });
+  $('cityList').innerHTML=out.join('')||'<div class="mut" style="padding:6px">没有匹配的城市</div>';
+}
+
+/* ---------------- 事件 ---------------- */
+$('subjBox').addEventListener('click',e=>{const t=e.target.closest('[data-subj]');if(!t)return;
+  const s=t.dataset.subj;const i=S.subjects.indexOf(s);
+  if(i>=0)S.subjects.splice(i,1);else if(S.subjects.length<3)S.subjects.push(s);
+  renderChips();});
+$('intBox').addEventListener('click',e=>{const t=e.target.closest('[data-int]');if(!t)return;
+  const n=t.dataset.int;const i=S.interests.indexOf(n);
+  if(i>=0)S.interests.splice(i,1);else S.interests.push(n);
+  renderChips();});
+$('prioBox').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
+  if(b.dataset.up!==undefined){const i=+b.dataset.up;if(i>0){const t=S.interests;[S.interests[i-1],S.interests[i]]=[S.interests[i],S.interests[i-1]];}}
+  else if(b.dataset.down!==undefined){const i=+b.dataset.down;if(i<S.interests.length-1){const t=S.interests;[S.interests[i+1],S.interests[i]]=[S.interests[i],S.interests[i+1]];}}
+  else if(b.dataset.del!==undefined){S.interests.splice(+b.dataset.del,1);}
+  renderChips();});
+$('regBox').addEventListener('click',e=>{const t=e.target.closest('[data-reg]');if(!t)return;
+  const k=t.dataset.reg;
+  if(S.regions.has(k)){
+    S.regions.delete(k);
+    presetProvinces(k).forEach(p=>{if([...S.provinces].some(x=>presetProvinces(k).includes(x))){} });
+    presetProvinces(k).forEach(p=>S.provinces.delete(p));
+    presetCities(k).forEach(c=>S.cities.delete(c));
+  }else{
+    S.regions.add(k);
+    presetProvinces(k).forEach(p=>S.provinces.add(p));
+    presetCities(k).forEach(c=>S.cities.add(c));
+  }
+  renderChips();renderProvList();renderCityList();});
+$('rank').addEventListener('change',e=>{S.rank=parseInt(e.target.value,10)||null;});
+$('gender').addEventListener('change',e=>{S.gender=e.target.value;});
+
+// 多选下拉开合
+$('btnProv').addEventListener('click',e=>{e.stopPropagation();$('msProv').classList.toggle('open');renderProvList();});
+$('btnCity').addEventListener('click',e=>{e.stopPropagation();$('msCity').classList.toggle('open');renderCityList();});
+document.addEventListener('click',e=>{
+  if(!e.target.closest('#msProv'))$('msProv').classList.remove('open');
+  if(!e.target.closest('#msCity'))$('msCity').classList.remove('open');
+});
+$('provList').addEventListener('click',e=>{const t=e.target.closest('[data-prov]');if(!t)return;
+  const p=t.dataset.prov;
+  if(S.provinces.has(p))S.provinces.delete(p);else S.provinces.add(p);
+  renderChips();renderProvList();});
+$('cityList').addEventListener('click',e=>{const t=e.target.closest('[data-city]');if(!t)return;
+  const c=t.dataset.city;
+  if(S.cities.has(c))S.cities.delete(c);else S.cities.add(c);
+  renderChips();renderCityList();});
+$('provSearch').addEventListener('input',renderProvList);
+$('citySearch').addEventListener('input',renderCityList);
+$('provClear').addEventListener('click',e=>{e.stopPropagation();S.provinces.clear();S.regions.clear();renderChips();renderProvList();});
+$('cityClear').addEventListener('click',e=>{e.stopPropagation();S.cities.clear();renderChips();renderCityList();});
+$('btnRegionReset').addEventListener('click',()=>{S.provinces.clear();S.cities.clear();S.regions.clear();renderChips();renderProvList();renderCityList();});
+
+// 配额 / 系数
+function readQuota(){
+  const c=parseInt($('qChase').value,10), w=parseInt($('qStable').value,10), s=parseInt($('qSafe').value,10);
+  if(Number.isNaN(c)||Number.isNaN(w)||Number.isNaN(s))return;
+  S.quota={冲:Math.max(0,Math.min(80,c)),稳:Math.max(0,Math.min(80,w)),保:Math.max(0,Math.min(80,s))};
+  const sum=S.quota['冲']+S.quota['稳']+S.quota['保'];
+  $('quotaEcho').textContent= sum===80?'合计 80 ✓':`合计 ${sum}（需等于 80）`;
+  $('quotaEcho').style.color= sum===80?'':'#c62828';
+}
+['qChase','qStable','qSafe'].forEach(id=>$(id).addEventListener('input',readQuota));
+$('btnQuotaReset').addEventListener('click',()=>{
+  const d=(META&&META.default_quota)||{冲:8,稳:34,保:38};
+  S.quota={冲:d['冲'],稳:d['稳'],保:d['保']};renderChips();});
+$('pFloor').addEventListener('input',e=>{const v=parseFloat(e.target.value);if(!Number.isNaN(v))S.chase_floor=v;});
+$('pRatio').addEventListener('input',e=>{const v=parseFloat(e.target.value);if(!Number.isNaN(v))S.max_safe_ratio=v;});
+$('btnParaReset').addEventListener('click',()=>{
+  S.chase_floor=(META&&META.chase_floor)||12;
+  S.max_safe_ratio=(META&&META.max_safe_ratio)||3.5;renderChips();});
+
+/* ---------------- 请求 ---------------- */
+function payload(){
+  return {rank:S.rank, gender:S.gender||null, subjects:S.subjects.slice(),
+          interests:S.interests.slice(),
+          provinces:[...S.provinces], cities:[...S.cities],
+          quota:{冲:S.quota['冲'],稳:S.quota['稳'],保:S.quota['保']},
+          chase_floor:S.chase_floor, max_safe_ratio:S.max_safe_ratio};
+}
+async function parseText(){
+  const text=$('desc').value.trim();
+  if(!text){$('parseMsg').textContent='请先写一句需求描述';return;}
+  $('parseMsg').textContent='解析中…';
+  try{
+    const r=await fetch(API+'/parse',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({text})});
+    if(!r.ok){$('parseMsg').textContent='解析失败';return;}
+    const d=await r.json();
+    S.rank=d.rank||null; S.gender=d.gender||''; S.subjects=(d.subjects||[]).slice();
+    S.interests=(d.interests||[]).slice();
+    // 地域：解析器给的是 provinces/cities，直接落到省/市选择器
+    const dp=(d.provinces||[]).map(p=>(META.regions_full||[]).find(x=>x.key===p||x.label===p)).filter(Boolean).map(x=>x.key);
+    S.provinces=new Set(dp);
+    S.cities=new Set((d.cities||[]).filter(c=>CITY_PROV[c]));
+    // 预设按钮：能整段匹配上就点亮
+    const reg=new Set();
+    (META.regions||[]).forEach(g=>{
+      if(g.provinces.length&&g.provinces.every(p=>S.provinces.has(p)))reg.add(g.key);
+      else if(g.cities.length&&g.cities.every(c=>S.cities.has(c)))reg.add(g.key);
+    });
+    S.regions=reg;
+    syncForm();renderProvList();renderCityList();
+    const miss=[]; if(!d.rank)miss.push('位次'); if(!(d.subjects||[]).length)miss.push('选考');
+    if(!(d.interests||[]).length)miss.push('兴趣专业');
+    $('parseMsg').textContent=miss.length?('已解析，但没识别到：'+miss.join('、')+'（请手动补充）'):'已解析并回填，可修改后生成';
+  }catch(err){$('parseMsg').textContent='无法连接服务端：请通过 uvicorn webapp.main:app 启动后访问 /recommend';}
+}
+async function generate(){
+  const p=payload();
+  if(!p.rank){$('stats').textContent='请填写全省位次。';return;}
+  if(p.subjects.length<3){$('stats').textContent='请选择 3 门选考科目。';return;}
+  if(!p.interests.length){$('stats').textContent='请至少勾选一个兴趣专业。';return;}
+  if(p.quota['冲']+p.quota['稳']+p.quota['保']!==80){$('stats').textContent='档位配额合计必须等于 80。';return;}
+  $('stats').textContent='正在生成（首次约 3 秒，之后走缓存）…';
+  $('btnGen').disabled=true;
+  try{
+    const r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
+    const d=await r.json();
+    if(!r.ok){$('stats').innerHTML='<span class="err">'+esc(d.detail||'生成失败')+'</span>';$('shortBox').style.display='none';return;}
+    LAST=d; render(d);
+  }catch(err){$('stats').innerHTML='<span class="err">无法连接服务端：请通过 uvicorn webapp.main:app 启动后访问 /recommend</span>';}
+  finally{$('btnGen').disabled=false;}
+}
+
+/* ---------------- 渲染 ---------------- */
+function fmtRank(v){return v==null?'<span class="na">—</span>':v;}
+function render(d){
+  const s=d.summary||{};
+  const fam=Object.entries(s.by_family||{}).map(([k,v])=>esc(k)+' '+v).join(' / ');
+  const ct=Object.entries(s.by_city||{}).map(([k,v])=>esc(k)+' '+v).join(' / ');
+  $('stats').innerHTML=
+    `<span>位次 <b>${esc(d.rank)}</b></span><span>选考 ${esc((d.subjects||[]).join('+'))}</span>`+
+    `<span>冲 <b>${s.by_tier['冲']||0}</b> / 稳 <b>${s.by_tier['稳']||0}</b> / 保 <b>${s.by_tier['保']||0}</b></span>`+
+    `<span>共 <b>${esc(d.total)}</b> 个 · ${esc(s.school_count)} 校</span>`+
+    `<span>兴趣：${fam}</span><span>层次：985 ${s.by_school_tier['985']||0} / 双一流 ${s.by_school_tier['双一流']||0} / 普通公办 ${s.by_school_tier['普通公办']||0}</span>`+
+    `<span>城市：${ct}</span>`;
+  // 候选不足要如实提示，不能让用户以为「只有这几个学校能报」
+  const box=$('shortBox');
+  if((d.total||0)<80){
+    const ex=d.excluded||{};
+    const bits=[];
+    if((s.candidate_count||0)<80)bits.push(`地域与兴趣过滤后只剩 ${s.candidate_count} 个候选单元`);
+    if(ex.region)bits.push(`因地域被排除 ${ex.region} 个`);
+    if(ex.major)bits.push(`非所选兴趣族被排除 ${ex.major} 个`);
+    if(ex.no_forecast)bits.push(`无往年数据、无法预测 ${ex.no_forecast} 个`);
+    box.innerHTML='<b>本次只生成了 '+d.total+' 个志愿（目标 80）</b>：'+(bits.join('；')||'候选不足')+
+      '。'+'<br>建议：放宽地域限制、增选兴趣专业，或把位次/选考条件调得更贴近实际。可在「按省选择 / 按市选择」里扩大范围后重试。';
+    box.style.display='';
+  }else{box.style.display='none';}
+  const rows=d.rows||[];
+  const sep={冲:'冲 · '+s.by_tier['冲']+' 个（预测位次高于你，够得着才填）',稳:'稳 · '+s.by_tier['稳']+' 个（预测带宽覆盖你的位次）',保:'保 · '+s.by_tier['保']+' 个（末尾 '+META.tail_safe+' 个为最稳安全垫）'};
+  let html='',cur='';
+  for(const x of rows){
+    if(x.tier!==cur){cur=x.tier;html+=`<tr class="sep"><td colspan="16">${esc(sep[cur]||cur)}</td></tr>`;}
+    const tc=x.tier==='冲'?'tier-c':(x.tier==='稳'?'tier-w':'tier-s');
+    const st=x.school_tier==='985'?'tag b':(x.school_tier==='双一流'?'tag g':'tag');
+    const basis=(x.disc_grade?('学科 '+x.disc_grade):'')+(x.first_class?(' · '+x.first_class+'一流专业'):'')+(x.long_track?' · 长学制':'');
+    const ptitle=`兴趣 ${x.score_interest} + 学校档次 ${x.score_school} + 专业前景 ${x.score_prospect}${x.proxy?'（该单元无历史血缘，预测口径：'+x.forecast_src+'）':''}`;
+    html+=`<tr>
+      <td>${x.no}</td><td class="${tc}">${esc(x.tier)}</td><td>${esc(x.school)}</td><td><span class="${st}">${esc(x.school_tier)}</span></td>
+      <td>${esc(x.major)}</td><td>${esc(x.city)}</td>
+      <td class="r25">${fmtRank(x.rank25)}</td><td>${fmtRank(x.rank24)}</td><td>${fmtRank(x.rank23)}</td>
+      <td title="预测带宽 ${x.band_lo}–${x.band_hi}">${x.pred}</td><td>${x.prob_pct}%</td>
+      <td>${x.plan==null?'<span class="na">—</span>':x.plan}</td><td>${x.tuition==null?'<span class="na">—</span>':Math.round(x.tuition)}</td>
+      <td>${esc(x.family)}</td>
+      <td class="score" title="${esc(ptitle)}">${x.score_total}<span class="brk"> (${x.score_interest}+${x.score_school}+${x.score_prospect})</span></td>
+      <td title="${esc(x.prospect_basis)}">${esc(basis||'—')}</td></tr>`;
+  }
+  $('tbody').innerHTML=html;
+  $('tblBox').style.display=rows.length?'':'none';
+  $('btnCsv').disabled=!rows.length;
+  $('btnCsv').textContent='导出推荐表 CSV ('+rows.length+')';
+  const fq=Object.entries(d.family_quota||{}).map(([k,v])=>esc((META.family_labels&&META.family_labels[k])||k)+' '+v).join(' / ');
+  $('method').style.display='';
+  $('method').innerHTML=
+    `<b>这次排序怎么来的</b><br>`+
+    `1. 候选范围：2026 年浙江一段、本科、公办（排除民办/中外合作办学），选考与性别体检章程五道闸门全过；地域 = ${esc((d.provinces||[]).join('/')||'不限')}${(d.cities||[]).length?' + '+(d.cities||[]).join('/'):''}；兴趣族 = ${esc((d.interests||[]).join(' > '))}。<br>`+
+    `2. 档位：沿用引擎预测带宽（冲 = 预测位次高于你；稳 = 你的位次落在带宽内；保 = 你的位次高于带宽上沿），并排除「冲得过高」与「保得浪费」的单元（chase_floor=${esc(S.chase_floor)}、max_safe_ratio=${esc(S.max_safe_ratio)}）。<br>`+
+    `3. 兴趣族名额（按兴趣权重分配，合计 80）：${esc(fq)}。<br>`+
+    `4. 综合分 = 兴趣优先级（60/52/45/36/28）+ 学校档次（985=25、双一流=17、普通公办=8）+ 专业前景（第四轮学科评估 最高 10 + 一流本科专业 国家级 3 / 省级 1.5 + 临床长学制 2）。<br>`+
+    `5. 排序：冲/稳档内按综合分降序；保档前段按综合分、最后 ${esc(META.tail_safe)} 个固定为 min(预测位次, 2025 实际位次) 最大的单元（安全垫，且无硬风险）。<br>`+
+    `<span class="mut">说明：一流本科专业建设点仅 142 校已入库，未收录记 0 分不代表没有；「2025/2024/2023 位次」三列是该血缘在 2025/2024/2023 年的真实投档位次，缺失显示「—」，不拿 2026 年的结果去填；「2026 预测」只用 2025 年及以前的信息（与其不同是正常的）。无 2024/2023 血缘的新单元用同校同类 peer 的代理预测；若该单元 2025 年也没有历史，则如实标注「代理预测（无往年历史）」，不改写其位次。软科等第三方排名不参与排序。</span>`;
+}
+function csvCell(v){const s=String(v==null?'':v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}
+function exportCsv(){
+  if(!LAST||!LAST.rows)return;
+  const head=['序号','档位','院校','层次','专业','城市','2025位次','2024位次','2023位次','2026预测位次','预测下限','预测上限','相对把握度%','计划数','学费','兴趣','兴趣优先级','综合分','兴趣分','学校档次分','专业前景分','学科评估','一流本科专业','长学制','前景依据','预测口径'];
+  const lines=[head.join(',')];
+  for(const x of LAST.rows){
+    lines.push([x.no,x.tier,x.school,x.school_tier,x.major,x.city,x.rank25,x.rank24,x.rank23,x.pred,x.band_lo,x.band_hi,x.prob_pct,x.plan,x.tuition,x.family,x.interest_rank,x.score_total,x.score_interest,x.score_school,x.score_prospect,x.disc_grade||'',x.first_class||'',x.long_track?'是':'',x.prospect_basis,x.forecast_src].map(csvCell).join(','));
+  }
+  const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='AI推荐80志愿.csv';document.body.appendChild(a);a.click();
+  setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
+}
+$('btnParse').onclick=parseText;
+$('btnGen').onclick=generate;
+$('btnCsv').onclick=exportCsv;
+(async function init(){
+  try{
+    const r=await fetch(API+'/meta'); META=await r.json();
+    buildCityProv();
+    const d=META.default_quota||{冲:8,稳:34,保:38};
+    S.quota={冲:d['冲'],稳:d['稳'],保:d['保']};
+    S.chase_floor=META.chase_floor; S.max_safe_ratio=META.max_safe_ratio;
+    $('desc').value=META.example||'';
+    renderChips();renderProvList();renderCityList();
+  }catch(err){
+    $('stats').innerHTML='<span class="err">无法连接服务端：请通过 uvicorn webapp.main:app 启动后访问 /recommend</span>';
+  }
+})();
+</script>
+</body></html>

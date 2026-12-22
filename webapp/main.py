@@ -52,6 +52,8 @@ import line_units  # noqa: E402
 import info_center as info_center_mod  # noqa: E402
 import info_ai as info_ai_mod  # noqa: E402
 import info_channels as info_channels_mod  # noqa: E402
+import admit_query  # noqa: E402
+import volunteer_recommend as recommend_mod  # noqa: E402
 # ★ 必须用别名：本模块的路由函数就叫 plan_export，同名会把模块顶掉，
 #   运行期表现为 AttributeError: 'function' object has no attribute 'fetch'。
 #   旧代码把它 import 在函数体内（局部作用域）才侥幸没撞上。
@@ -130,6 +132,11 @@ class PhysicalOption(BaseModel):
 class InfoAskRequest(BaseModel):
     question: str = Field(..., min_length=2, max_length=200, description="家长/考生提问")
     limit: int = Field(5, ge=1, le=20, description="最多返回多少条结构化证据")
+
+
+class AdmitExportRequest(BaseModel):
+    """导出「我的志愿清单」：只接受已选定志愿的 program_id 白名单（≤80 个）。"""
+    program_ids: list[str] = Field(..., min_length=1, max_length=admit_query.EXPORT_MAX)
 
 
 # --------------------------------------------------------------------------
@@ -219,6 +226,234 @@ def info_channels_entries(channel: str = "all", topic: str = "all",
                                          channels=channels)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+# --------------------------------------------------------------------------
+# 2025 一段本科查询工作台（服务端筛选；不向前端下发全量数据）
+# --------------------------------------------------------------------------
+@app.get("/admit2025", response_class=HTMLResponse)
+def admit2025_page() -> HTMLResponse:
+    """查询工作台页面：纯壳子，数据走 /api/admit2025/*，HTML 里不内嵌全量表。"""
+    page = STATIC / "admit2025.html"
+    if not page.exists():
+        return HTMLResponse("<h1>查询工作台未生成：webapp/static/admit2025.html</h1>",
+                            status_code=500)
+    return HTMLResponse(
+        page.read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store, must-revalidate"},
+    )
+
+
+@app.get("/api/admit2025/meta")
+def admit2025_meta() -> dict[str, Any]:
+    """只返回规模数字与口径，不返回任何名称清单。"""
+    return admit_query.meta()
+
+
+@app.get("/api/admit2025/suggest")
+def admit2025_suggest(field: str = "school", q: str = "",
+                      limit: int = Query(admit_query.SUGGEST_DEFAULT, ge=1,
+                                         le=admit_query.SUGGEST_MAX)) -> dict[str, Any]:
+    """输入联想：空输入不返回列表，最多 20 个候选。"""
+    try:
+        return admit_query.suggest(field, q, limit=limit)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/admit2025/rows")
+def admit2025_rows(school: str | None = None, major: str | None = None,
+                   city: str | None = None, req: str = "all",
+                   rank_lo: int | None = Query(None, ge=1),
+                   rank_hi: int | None = Query(None, ge=1),
+                   score_lo: int | None = Query(None, ge=0, le=750),
+                   score_hi: int | None = Query(None, ge=0, le=750),
+                   plan_min: int | None = Query(None, ge=0, le=1000),
+                   tier: str | None = None,
+                   my_rank: int = Query(admit_query.DEFAULT_MY_RANK, ge=1, le=500000),
+                   sort: str = "r25", dir: str = "asc",
+                   limit: int = Query(admit_query.PAGE_DEFAULT, ge=1,
+                                      le=admit_query.PAGE_MAX),
+                   offset: int = Query(0, ge=0)) -> dict[str, Any]:
+    """按条件取一页明细（单页 ≤50 条）+ 命中集合统计。"""
+    try:
+        return admit_query.rows(
+            school=school, major=major, city=city, req=req,
+            rank_lo=rank_lo, rank_hi=rank_hi, score_lo=score_lo, score_hi=score_hi,
+            plan_min=plan_min, tier=tier, my_rank=my_rank,
+            sort=sort, direction=dir, limit=limit, offset=offset)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/admit2025/group")
+def admit2025_group(by: str = "school", school: str | None = None,
+                    major: str | None = None, city: str | None = None,
+                    req: str = "all",
+                    rank_lo: int | None = Query(None, ge=1),
+                    rank_hi: int | None = Query(None, ge=1),
+                    score_lo: int | None = Query(None, ge=0, le=750),
+                    score_hi: int | None = Query(None, ge=0, le=750),
+                    plan_min: int | None = Query(None, ge=0, le=1000),
+                    tier: str | None = None,
+                    my_rank: int = Query(admit_query.DEFAULT_MY_RANK, ge=1, le=500000),
+                    limit: int = Query(admit_query.GROUP_DEFAULT, ge=1,
+                                       le=admit_query.GROUP_MAX),
+                    offset: int = Query(0, ge=0)) -> dict[str, Any]:
+    """按院校 / 专业汇总（只返回聚合值，最多 100 组）。"""
+    try:
+        return admit_query.group(
+            by=by, school=school, major=major, city=city, req=req,
+            rank_lo=rank_lo, rank_hi=rank_hi, score_lo=score_lo, score_hi=score_hi,
+            plan_min=plan_min, tier=tier, my_rank=my_rank,
+            limit=limit, offset=offset)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.post("/api/admit2025/export")
+def admit2025_export(req: AdmitExportRequest) -> Response:
+    """只导出「我的志愿清单」里已选定的志愿（≤80 个）；不存在导出全表的接口。"""
+    try:
+        items = admit_query.export(req.program_ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    headers = _attachment("我的志愿清单", "csv")
+    headers["Cache-Control"] = "no-store"
+    return Response(
+        content=admit_query.to_csv(items).encode("utf-8"),
+        media_type="text/csv; charset=utf-8",
+        headers=headers,
+    )
+
+
+# --------------------------------------------------------------------------
+# AI 辅助推荐：需求描述 → 80 志愿推荐表（按 兴趣优先级 / 学校档次 / 专业前景 排序）
+# --------------------------------------------------------------------------
+class RecommendRequest(BaseModel):
+    """自然语言描述（text）与结构化字段二选一或叠加；显式字段优先于解析结果。"""
+    text: str | None = Field(None, max_length=500)
+    rank: int | None = Field(None, ge=1, le=500000)
+    subjects: list[str] | None = Field(None, max_length=7)
+    gender: str | None = Field(None, max_length=4)
+    interests: list[str] | None = Field(None, max_length=5)
+    provinces: list[str] | None = Field(None, max_length=34)
+    cities: list[str] | None = Field(None, max_length=40)
+    # 档位配额（冲/稳/保）——用户可在界面直接调整，合计建议 80
+    quota: dict[str, int] | None = None
+    # 档位判定系数（高级项，不填则用引擎默认）
+    max_safe_ratio: float | None = Field(None, ge=1.0, le=20.0)
+    chase_floor: float | None = Field(None, ge=1.0, le=100.0)
+
+
+def _recommend_conditions(req: RecommendRequest) -> tuple[dict[str, Any], dict[str, Any]]:
+    """把 text + 显式字段合并成 recommend() 的条件；缺项给出可读报错。"""
+    parsed = recommend_mod.parse_description(req.text or "")
+    cond: dict[str, Any] = {
+        "rank": req.rank if req.rank is not None else parsed.get("rank"),
+        "subjects": list(req.subjects) if req.subjects else list(parsed.get("subjects") or []),
+        "gender": req.gender if req.gender is not None else parsed.get("gender"),
+        "interests": list(req.interests) if req.interests else list(parsed.get("interests") or []),
+        "provinces": list(req.provinces) if req.provinces is not None else list(parsed.get("provinces") or []),
+        "cities": list(req.cities) if req.cities is not None else list(parsed.get("cities") or []),
+    }
+    if not cond["rank"]:
+        raise ValueError("没有识别到位次：请填写全省位次（例如 5800）")
+    if not cond["subjects"]:
+        raise ValueError("没有识别到选考科目：请选择 3 门选考科目")
+    if not cond["interests"]:
+        raise ValueError("没有识别到兴趣专业：请至少选择一个兴趣方向")
+    return cond, parsed
+
+
+def _recommend_quota(req: RecommendRequest) -> dict[str, int] | None:
+    """界面可调的档位配额：只认冲/稳/保三个键，合计必须为 80。"""
+    if not req.quota:
+        return None
+    q = {t: int(req.quota.get(t, 0)) for t in ("冲", "稳", "保")}
+    if any(v < 0 for v in q.values()):
+        raise ValueError("档位配额不能为负数")
+    if sum(q.values()) != 80:
+        raise ValueError(f"档位配额合计应为 80（当前 {sum(q.values())}）：冲+稳+保=80")
+    return q
+
+
+@app.get("/recommend", response_class=HTMLResponse)
+def recommend_page() -> HTMLResponse:
+    """AI 辅助推荐页面：输入一句需求描述 → 生成并排序 80 志愿推荐表。"""
+    page = STATIC / "recommend.html"
+    if not page.exists():
+        return HTMLResponse("<h1>推荐页未生成：webapp/static/recommend.html</h1>",
+                            status_code=500)
+    return HTMLResponse(
+        page.read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store, must-revalidate"},
+    )
+
+
+@app.get("/api/recommend/meta")
+def recommend_meta() -> dict[str, Any]:
+    """页面可选项与排序口径（权重、兴趣族名额、地域预设、全量省市、档位配额）。"""
+    con = service.connect()
+    try:
+        regions_full = recommend_mod.region_index(con)
+    finally:
+        con.close()
+    return {
+        "interests": [f.label for f in recommend_mod.FAMILIES],
+        "family_labels": {f.key: f.label for f in recommend_mod.FAMILIES},
+        "subjects": ["物理", "化学", "生物", "思想政治", "历史", "地理", "技术"],
+        "regions": [
+            {"key": k, "label": recommend_mod.REGION_LABELS[k],
+             "provinces": list(v["provinces"]), "cities": list(v["cities"])}
+            for k, v in recommend_mod.REGION_PRESETS.items()
+        ],
+        # 全量省 → 城市（含学校数），供界面「按省/按市直接选」
+        "regions_full": regions_full,
+        "weights": recommend_mod.WEIGHTS,
+        "family_quota": recommend_mod.FAMILY_QUOTA,
+        "family_weight": recommend_mod.FAMILY_WEIGHT,
+        "safe_per_family": recommend_mod.SAFE_PER_FAMILY,
+        "tail_safe": recommend_mod.TAIL_SAFE,
+        "proxy_band": recommend_mod.PROXY_BAND,
+        "default_quota": recommend_mod.DEFAULT_QUOTA,
+        "max_per_school": recommend_mod.MAX_PER_SCHOOL,
+        "max_safe_ratio": recommend_mod.MAX_SAFE_RATIO,
+        "chase_floor": recommend_mod.CHASE_FLOOR,
+        "example": ("2026年考生，物理化学技术，全省位次5800左右，女生，"
+                    "对计算机、大数据、人工智能、互联网金融、临床医学感兴趣（已按兴趣排序），"
+                    "不想离家太远，北京西安成都广州可以考虑。"),
+    }
+
+
+@app.post("/api/recommend/parse")
+def recommend_parse(req: RecommendRequest) -> dict[str, Any]:
+    """只解析描述、不生成方案：返回抽到的条件，供页面回填表单。"""
+    return recommend_mod.parse_description(req.text or "")
+
+
+@app.post("/api/recommend")
+def recommend_generate(req: RecommendRequest) -> dict[str, Any]:
+    """生成 80 志愿推荐表（档内按综合分排序，整体保持冲→稳→保梯度）。"""
+    try:
+        cond, parsed = _recommend_conditions(req)
+        quota = _recommend_quota(req)
+        con = service.connect()
+        try:
+            out = recommend_mod.recommend(
+                con, rank=cond["rank"], subjects=cond["subjects"],
+                gender=cond["gender"], interests=cond["interests"],
+                provinces=cond["provinces"], cities=cond["cities"],
+                quota=quota,
+                max_safe_ratio=req.max_safe_ratio,
+                chase_floor=req.chase_floor)
+        finally:
+            con.close()
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    out["parsed"] = parsed
+    out["conditions"] = cond
+    return out
 
 
 # --------------------------------------------------------------------------

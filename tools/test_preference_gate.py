@@ -96,7 +96,7 @@ ok([s.program_id for s in plan0.slots] == [s.program_id for s in plan0b.slots],
 plan1 = build_plan(con, Profile(**base, prefer_majors=("临床医学",)))
 tiers0 = {t: sum(1 for s in plan0.slots if s.tier == t) for t in ("冲", "稳", "保")}
 tiers1 = {t: sum(1 for s in plan1.slots if s.tier == t) for t in ("冲", "稳", "保")}
-ok(tiers0 == tiers1 == {"冲": 16, "稳": 32, "保": 32},
+ok(tiers0 == tiers1 == {"冲": 8, "稳": 34, "保": 38},
    f"档位配额不因偏好改变（{tiers1}）")
 ok(len(plan1.slots) == len(plan0.slots) == 80, "槽位总数不变（无缺口/无超员）")
 
