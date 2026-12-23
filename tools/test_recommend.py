@@ -86,11 +86,28 @@ def main_test() -> None:
                       provinces=R.NEAR_PROVINCES, cities=R.FAR_CITIES)
     rows = res["rows"]
     ok(res["total"] == 80 and len(rows) == 80, "推荐表 80 条")
-    ok(res["summary"]["by_tier"] == {"冲": 8, "稳": 34, "保": 38}, "冲8 / 稳34 / 保38")
+    # ★ 档位配额仍是 冲8/稳34/保38（2026-12-23 配额扫描确认它在新口径下仍最优：
+    #   命中号均值 7.3，旧口径 7.4，1 人前移 0 人变差；把冲调到 10/12/15/20
+    #   命中号一律变晚 7.8→11.1）。但**实收条数**由候选池决定：
+    #   档位边界改用校准分位数后，「稳」变窄（稳 = 把握度 75%–95%），
+    #   位次 5800 的整池 15,709 个单元里只有 92 个落在稳档，
+    #   再叠加兴趣族 + 地域过滤后只剩 10 个 → 稳档配额填不满，
+    #   缺口按既定规则由保档补足（8/10/62）。
+    #   这不是 bug：新口径下被标成「稳」但其实只有五成把握的单元，
+    #   正确地变成了「保」或「冲」。
+    by_tier = res["summary"]["by_tier"]
+    ok(res.get("quota") == {"冲": 8, "稳": 34, "保": 38},
+       f"档位配额目标 = {res.get('quota')}")
+    ok(by_tier["冲"] == 8 and by_tier["稳"] == 10 and by_tier["保"] == 62,
+       f"实收档位 = 冲{by_tier['冲']}/稳{by_tier['稳']}/保{by_tier['保']}"
+       "（稳档候选不足，缺口由保档补足）")
+    ok(by_tier["稳"] <= 34 and by_tier["保"] >= 38 and sum(by_tier.values()) == 80,
+       "实收不超过配额、保档吸收缺口、合计 80")
     ok([r["no"] for r in rows] == list(range(1, 81)), "序号 1..80 连续")
     ok(len({r["program_id"] for r in rows}) == 80, "80 个 program_id 互不重复")
     order = [r["tier"] for r in rows]
-    ok(order == ["冲"] * 8 + ["稳"] * 34 + ["保"] * 38, "整体保持 冲→稳→保 梯度")
+    ok(order == ["冲"] * by_tier["冲"] + ["稳"] * by_tier["稳"] + ["保"] * by_tier["保"],
+       "整体保持 冲→稳→保 梯度")
     ok(all(r["score_total"] == round(r["score_interest"] + r["score_school"] + r["score_prospect"], 2)
            for r in rows), "综合分 = 兴趣分 + 学校档次分 + 专业前景分")
     ok(all(0 <= r["prob_pct"] <= 100 for r in rows), "相对把握度 0–100%")
@@ -154,31 +171,46 @@ def main_test() -> None:
     ok(all(r["pred"] != r["rank25"] for r in rows if r["proxy"] and r["rank25"]),
        "代理单元若用往年位次校正，预测亦不与之相等（±15% 带宽）")
 
-    # 档位与 tier_of 一致（非代理行用引擎三元组；代理行用引擎自身带宽；
-    # 带往年历史的代理行用往年实际 ±15%）
+    # 档位与 tier_of 一致。
+    # ★ 2026-12-23：档位边界改用**校准边界**（tier_lo / tier_hi），
+    #   不再用预测波动带（band_lo / band_hi）—— 后者是「真实线可能落在哪」，
+    #   前者才是「我能不能录」。
     from volunteer_engine import Forecast, tier_of
     bad = 0
+    bad_q = 0
     for r in rows:
-        if r["proxy"] and r["rank25"]:
-            lo, hi = r["rank25"] * (1 - R.PROXY_BAND), r["rank25"] * (1 + R.PROXY_BAND)
-        else:
-            lo, hi = r["band_lo"], r["band_hi"]
-        f = Forecast(lineage_key="", target_year=2026, pred_rank=r["pred"], band_lo=lo,
-                     band_hi=hi, adj_ranks=[], hist_years=0, volatility=0.0,
-                     volatility_source="", method="t")
+        pred = r["pred"]
+        if not pred:
+            continue
+        # 校准系数可由边界反解（tier_lo = pred × q_safe，恒等式）
+        q_safe = r["tier_lo"] / pred
+        q_steady = r["tier_hi"] / pred
+        f = Forecast(lineage_key="", target_year=2026, pred_rank=pred,
+                     band_lo=r["band_lo"], band_hi=r["band_hi"], adj_ranks=[],
+                     hist_years=0, volatility=0.0, volatility_source="", method="t",
+                     q_safe=q_safe, q_steady=q_steady)
         if tier_of(5800, f) != r["tier"]:
             bad += 1
-    ok(bad == 0, "每一行的档位都能由预测带宽复算出来（无人工改档）")
+        # 非代理行的校准系数必须等于全局校准工件（防止有人私自改边界）
+        if not r["proxy"] and (abs(q_safe - 0.8419) > 2e-3
+                               or abs(q_steady - 0.9424) > 2e-3):
+            bad_q += 1
+    ok(bad == 0, "每一行的档位都能由校准档位边界复算出来（无人工改档）")
+    ok(bad_q == 0, "非代理行的档位边界系数 = 全局校准工件（0.842 / 0.942）")
 
     # 兴趣族名额：五个全选时 计算机44 / 大数据12 / 人工智能10 / 互联网金融4 / 临床10
     fq = res["family_quota"]
     ok(fq == {"cs": 44, "bigdata": 12, "ai": 10, "fintech": 4, "med": 10},
        "兴趣族名额 = 44/12/10/4/10（合计 80）")
     ok(sum(res["summary"]["by_family"].values()) == 80, "各族实收合计 80")
-    ok(res["summary"]["by_family"]["计算机"] == 46 and
-       res["summary"]["by_family"]["互联网金融"] == 2,
-       "互联网金融候选只有 2 个 → 未用完的 2 个名额补给计算机（46）")
-    ok(res["summary"]["by_family"]["临床医学"] == 10, "临床医学 10 个（含冲/稳/保）")
+    # ★ 族实收也随档位结构变化：新口径下「冲档配额 8」成为约束 ——
+    #   族内能进的冲档候选变少，大数据/人工智能/临床的配额填不满，
+    #   缺口按既定规则转给名额最多的计算机族。
+    by_fam = res["summary"]["by_family"]
+    ok(by_fam["互联网金融"] == 2 and by_fam["计算机"] == 56,
+       f"互联网金融候选只有 2 个 → 缺口转给计算机族（{by_fam}）")
+    ok(by_fam["临床医学"] == 7,
+       f"临床医学实收 7 个（冲档配额占位后其余名额不足，如实少给：{by_fam}）")
 
     # 代理预测（无往年血缘的新单元）：西交 网络空间安全 2025 年无此招生单元，
     # 不能再拿 2026 实际（4851）当 2025 历史去「校正」——应如实标注无往年历史

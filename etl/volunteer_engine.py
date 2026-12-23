@@ -184,6 +184,15 @@ class Forecast:
 
     pred_rank 是点估计；band_lo / band_hi 是「该专业今年可能的录取位次区间」。
     区间不是拍脑袋来的：用该专业历史年际位次波动的实测分位数构造。
+
+    ★ q_safe / q_steady 是**档位边界系数**（2026-12-23 起）
+      band_lo/band_hi 是「预测区间」（真实线可能落在哪），
+      q_safe/q_steady 定义的才是「录取信心区间」（我能不能录）：
+          保：rank_c <  pred × q_safe
+          稳：pred × q_safe ≤ rank_c < pred × q_steady
+          冲：rank_c ≥ pred × q_steady
+      两者不是一回事（详见 etl/tier_calibration.py 的模块说明）。
+      q_safe=0 表示该 Forecast 没有校准信息 → tier_of 退回 band 口径。
     """
     lineage_key: str
     target_year: int
@@ -195,10 +204,22 @@ class Forecast:
     volatility: float = 0.0          # 该专业历史年际位次相对波动中位数
     volatility_source: str = "global"   # self | global
     method: str = ""
+    q_safe: float = 0.0              # 档位边界系数：保/稳分界（0 = 未校准）
+    q_steady: float = 0.0            # 档位边界系数：稳/冲分界（0 = 未校准）
 
     @property
     def spread(self) -> float:
         return self.band_hi - self.band_lo
+
+    @property
+    def tier_lo(self) -> float:
+        """保/稳分界的绝对位次。"""
+        return self.pred_rank * self.q_safe if self.q_safe > 0 else self.band_lo
+
+    @property
+    def tier_hi(self) -> float:
+        """稳/冲分界的绝对位次。"""
+        return self.pred_rank * self.q_steady if self.q_steady > 0 else self.band_hi
 
 
 def _weighted_percentile(pairs: Sequence[tuple[float, float]], q: float) -> float:
@@ -451,16 +472,25 @@ def admit_prob(
 def tier_of(rank_c: float, f: Forecast) -> str:
     """冲 / 稳 / 保 三档。
 
-    区间取自该专业实测年际波动，所以「稳」是有数据支撑的窄区间，
-    不是拍一个固定百分比。
+    ★ 口径（2026-12-23 修正）
+    --------------------------
+    档位边界**不再**取波动带（band_lo/band_hi），改取**校准边界**
+    （q_safe / q_steady，见 etl/tier_calibration.py）：
 
-      r < band_lo -> 考生比「该专业今年最挑剔的可能口径」还靠前 -> 保
-      band_lo <= r <= band_hi -> 落在可能区间内 -> 稳
-      r > band_hi -> 考生比「该专业今年最宽松的可能口径」还靠后 -> 冲
+        r <  pred × q_safe   -> 保   （历史误差分布里比这更严的只有 5%）
+        … ≤ r < pred × q_steady -> 稳 （比这更严的有 25%）
+        r ≥ pred × q_steady  -> 冲
+
+    为什么不能直接用波动带：波动带回答的是「真实投档线可能落在哪」，
+    考生需要的是「我能不能录」。两者混用的后果实测是稳档兑现率只有
+    51.4%（说「稳」却只有一半录得上）；换成校准边界后升到 91.4%。
+
+    未校准（q_safe=0）的 Forecast 退回旧的 band 口径，保证老数据可用。
     """
-    if rank_c < f.band_lo:
+    lo, hi = f.tier_lo, f.tier_hi
+    if rank_c < lo:
         return "保"
-    if rank_c <= f.band_hi:
+    if rank_c < hi:
         return "稳"
     return "冲"
 

@@ -2142,7 +2142,34 @@ CREATE TABLE IF NOT EXISTS vol_plan_slot (
     hist_years     INTEGER,
     risk_flags     TEXT NOT NULL DEFAULT '',
     note           TEXT,
+    -- ★ 档位边界（2026-12-23）：保/稳分界、稳/冲分界。
+    --   与 band_lo/band_hi（**预测波动带** = 真实投档线可能落在哪）
+    --   不是一回事：档位边界是**录取信心区间**（我能不能录），
+    --   按历史预测误差分布校准得到，见 etl/tier_calibration.py。
+    --   NULL = 该槽位生成时尚未引入校准口径（旧快照）。
+    tier_lo        REAL,
+    tier_hi        REAL,
     PRIMARY KEY (plan_id, slot_no)
+);
+
+-- ★ 档位校准工件（2026-12-23）
+--   把「预测误差分布」这份**唯一的真相来源**落库，供生产运行时零成本读取。
+--   一行 = 一个 (目标年, 批次)：
+--     q_safe / q_steady   两条档位边界系数（保/稳分界、稳/冲分界）
+--     n_errors            误差样本数（目标年之前的历史年份滚动回测）
+--     error_grid          误差分布分位数网格 JSON [[q, value], ...]
+--   档位与「相对把握度」都从这一行推导，二者因此自洽：
+--     保 → 把握度 ≥ 95%   稳 → 75%–95%   冲 → < 75%
+--   ★ 无泄漏：算给目标年 Y 用时，样本只取 Y **之前**年份的预测误差。
+CREATE TABLE IF NOT EXISTS vol_tier_calibration (
+    target_year  INTEGER NOT NULL,
+    batch        TEXT    NOT NULL,
+    q_safe       REAL    NOT NULL,
+    q_steady     REAL    NOT NULL,
+    n_errors     INTEGER NOT NULL,
+    error_grid   TEXT    NOT NULL,
+    computed_at  TEXT    NOT NULL,
+    PRIMARY KEY (target_year, batch)
 );
 
 CREATE INDEX IF NOT EXISTS idx_vol_slot_plan   ON vol_plan_slot(plan_id, slot_no);
@@ -2288,6 +2315,8 @@ SELECT s.plan_id,
        s.predicted_rank,
        s.band_lo,
        s.band_hi,
+       s.tier_lo,
+       s.tier_hi,
        s.admit_prob,
        s.rank_gap,
        s.risk_flags,

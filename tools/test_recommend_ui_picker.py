@@ -95,10 +95,14 @@ def main() -> int:
                       interests=["计算机", "大数据", "人工智能"],
                       provinces=("浙江", "上海", "江苏"), cities=("北京", "西安", "成都", "广州"),
                       quota={"冲": 16, "稳": 32, "保": 32})
-    # 冲档候选不足时缺口按设计由保→稳→冲补位（宁缺勿滥，不拿不符合条件的凑数），
-    # 所以断言是「稳档配额精确生效 + 总量补满 80 + 冲档不超过配额」。
-    ok(r_q["summary"]["by_tier"]["稳"] == 32, "自定义配额稳=32 生效",
-       str(r_q["summary"]["by_tier"]))
+    # ★ 2026-12-23：档位边界改用校准分位数后「稳」变窄（稳 = 把握度 75%–95%），
+    #   稳档候选池常常填不满配额 —— 缺口按设计由保→稳→冲补位，
+    #   宁缺勿滥、不拿不符合条件的凑数。所以断言改成
+    #   「实收稳档 = min(配额, 稳档候选池规模)」。
+    tier_pool = r_q["summary"]["shortfall"]["tier_pool"]
+    ok(r_q["summary"]["by_tier"]["稳"] == min(32, tier_pool["稳"]),
+       "自定义配额稳=32 生效（稳档候选不足时如实少给）",
+       f"{r_q['summary']['by_tier']} 池={tier_pool}")
     ok(r_q["summary"]["by_tier"]["冲"] <= 16, "冲档不超过配额 16",
        str(r_q["summary"]["by_tier"]))
     ok(len(r_q["rows"]) == 80, "自定义配额仍出 80 条")
@@ -110,6 +114,9 @@ def main() -> int:
                        quota={"冲": 0, "稳": 40, "保": 40})
     ok(r_q2["summary"]["by_tier"]["冲"] == 0, "配额冲=0 → 无冲档",
        str(r_q2["summary"]["by_tier"]))
+    ok(r_q["summary"]["by_tier"]["冲"] != r_q2["summary"]["by_tier"]["冲"],
+       "配额输入真的生效（改配额 → 档位分布随之改变）",
+       f"{r_q['summary']['by_tier']} vs {r_q2['summary']['by_tier']}")
     ok(len(r_q2["rows"]) == 80, "配额 0/40/40 仍出 80 条")
     ok(sum(r_q2["family_quota"].values()) == 80, "兴趣族名额按目标条数分摊")
 

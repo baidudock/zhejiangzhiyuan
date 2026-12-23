@@ -676,6 +676,7 @@ def _load_plan_side(con: sqlite3.Connection, plan_id: str) -> dict[str, Any] | N
         """SELECT s.slot_no, s.tier, s.program_id, s.school_id, s.school_name,
                   s.enroll_name, s.enroll_level, s.plan_count, s.tuition,
                   s.predicted_rank, s.band_lo, s.band_hi, s.admit_prob,
+                  s.tier_lo, s.tier_hi,
                   s.rank_gap, s.risk_flags, s.note AS slot_note,
                   pg.decision AS physical_decision,
                   pg.condition_cn AS physical_condition,

@@ -20,7 +20,8 @@ sys.path.insert(0, os.path.join(_ROOT, "etl"))
 import volunteer_recommend as R  # noqa: E402
 
 HEAD = ["序号", "档位", "院校", "层次", "专业", "城市", "2025位次", "2024位次", "2023位次",
-        "2026预测位次", "预测下限", "预测上限", "相对把握度%", "计划数", "学费", "兴趣",
+        "2026预测位次", "预测波动带下限", "预测波动带上限",
+        "档位边界下限", "档位边界上限", "相对把握度%", "计划数", "学费", "兴趣",
         "兴趣优先级", "综合分", "兴趣分", "学校档次分", "专业前景分", "学科评估",
         "一流本科专业", "长学制", "前景依据", "预测口径"]
 
@@ -45,7 +46,8 @@ def main() -> int:
             w.writerow([
                 x["no"], x["tier"], x["school"], x["school_tier"], x["major"], x["city"],
                 x["rank25"] or "", x["rank24"] or "", x["rank23"] or "",
-                x["pred"], x["band_lo"], x["band_hi"], x["prob_pct"],
+                x["pred"], x["band_lo"], x["band_hi"],
+                x.get("tier_lo"), x.get("tier_hi"), x["prob_pct"],
                 x["plan"] if x["plan"] is not None else "",
                 round(x["tuition"]) if x["tuition"] is not None else "",
                 x["family"], x["interest_rank"], x["score_total"],

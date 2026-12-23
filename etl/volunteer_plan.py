@@ -94,17 +94,18 @@ def _pref_score(profile: Profile, c: Candidate) -> int:
     return s
 
 
-def _prob_of_cand(profile: Profile, c: Candidate) -> float | None:
+def _prob_of_cand(profile: Profile, c: Candidate, cal=None) -> float | None:
     f = _to_forecast(c)
     if f is None or not profile.rank_c:
         return None
-    return _prob_of(profile.rank_c, f)
+    return _prob_of(profile.rank_c, f, cal)
 
 
 def _apply_preference(chosen: dict[str, list[Candidate]],
                       groups: dict[str, list[Candidate]],
                       profile: Profile,
-                      quota: dict[str, int]) -> dict[str, int]:
+                      quota: dict[str, int],
+                      cal=None) -> dict[str, int]:
     """把同档内未选中的「偏好单元」换进已选槽位，代价上限 PREF_PROB_DELTA。
 
     规则（每一条都是为了不让偏好偷偷削弱保底）：
@@ -142,14 +143,14 @@ def _apply_preference(chosen: dict[str, list[Candidate]],
         spare = [c for c in groups.get(t, [])
                  if c.program_id not in picked_ids
                  and _pref_score(profile, c) > 0
-                 and (p := _prob_of_cand(profile, c)) is not None]
+                 and (p := _prob_of_cand(profile, c, cal)) is not None]
         spare.sort(key=lambda c: (-_pref_score(profile, c),
-                                  -(_prob_of_cand(profile, c) or 0.0),
+                                  -(_prob_of_cand(profile, c, cal) or 0.0),
                                   _rank_key(c)))
 
         # 被替换对象：本档中**未命中偏好**的槽位，从把握度最低的换起
         victims = [c for c in slots_t if _pref_score(profile, c) == 0]
-        victims.sort(key=lambda c: ((_prob_of_cand(profile, c) or 0.0), _rank_key(c)))
+        victims.sort(key=lambda c: ((_prob_of_cand(profile, c, cal) or 0.0), _rank_key(c)))
 
         if os.environ.get("PREF_DEBUG"):
             print(f"    [pref] t={t} cap={cap} q={q} spare={len(spare)} "
@@ -161,8 +162,8 @@ def _apply_preference(chosen: dict[str, list[Candidate]],
         for new in spare:
             if vi >= len(victims):
                 break
-            p_new = _prob_of_cand(profile, new) or 0.0
-            p_old = _prob_of_cand(profile, victims[vi]) or 0.0
+            p_new = _prob_of_cand(profile, new, cal) or 0.0
+            p_old = _prob_of_cand(profile, victims[vi], cal) or 0.0
             # victims 按把握度**升序**（最不稳的在前），spare 按把握度**降序**。
             # 一旦最不稳的那个都换不动，后面的槽位只会更稳，更不可能换 —— 收工。
             if p_new + 1e-9 < p_old - PREF_PROB_DELTA:
@@ -208,6 +209,10 @@ class Slot:
     hist_years: int
     risk_flags: str
     note: str = ""
+    # ★ 档位边界（2026-12-23）：保/稳分界、稳/冲分界。
+    #   与 band_lo/band_hi（预测波动带）不是一回事，见 etl/tier_calibration.py。
+    tier_lo: float = 0.0
+    tier_hi: float = 0.0
 
 
 @dataclass
@@ -241,56 +246,64 @@ class Plan:
 # 内部工具
 # --------------------------------------------------------------------------
 def _to_forecast(c: Candidate) -> Forecast | None:
-    """从 Candidate.notes 里取回预测三元组。
+    """从 Candidate.notes 里取回预测信息。
+
+    note 格式：`PRED:{pred}|{band_lo}|{band_hi}[|{q_safe}|{q_steady}]`
+    后两段是**档位边界系数**（2026-12-23 起），缺失时退回旧的 band 口径。
 
     注意 adj_ranks 留空：`admit_prob` 依赖它，但候选池的 note 里只有
     最终三元组，没有逐年明细。所以编排侧改用 `_prob_of` 直接对
-    band/pred 做判定，不调 admit_prob —— 见下方说明。
+    校准后的档位边界做判定，不调 admit_prob —— 见下方说明。
     """
     for n in c.notes:
         if n.startswith("PRED:"):
-            p, lo, hi = (float(x) for x in n[5:].split("|"))
+            parts = n[5:].split("|")
+            if len(parts) < 3:
+                continue
+            p, lo, hi = (float(x) for x in parts[:3])
+            q_safe = float(parts[3]) if len(parts) >= 5 and parts[3] else 0.0
+            q_steady = float(parts[4]) if len(parts) >= 5 and parts[4] else 0.0
             return Forecast(lineage_key=c.lineage_key or "", target_year=c.year,
                             pred_rank=p, band_lo=lo, band_hi=hi, adj_ranks=[],
                             hist_years=0, volatility=0.0,
-                            volatility_source="", method="from_pool")
+                            volatility_source="", method="from_pool",
+                            q_safe=q_safe, q_steady=q_steady)
     return None
 
 
-def _prob_of(rank_c: float, f: Forecast) -> float:
-    """考生相对把握度：用预测点与带宽做分段判定。
+def _prob_of(rank_c: float, f: Forecast, cal=None) -> float:
+    """考生相对把握度。
 
-    这里返回的数会落进 vol_plan_slot.admit_prob，导出表与网页都直接显示它。
+    ★ 口径（2026-12-23 修正）
+    -------------------------
+    把握度不再用「相对波动带的 sigmoid」，改用**校准误差分布的生存函数**：
+
+        R = 真实投档位次 / 预测位次
+        被录取 ⟺ 真实投档位次 ≥ 考生位次 ⟺ R ≥ rank_c / pred
+        把握度 = P(R ≥ rank_c / pred) = 1 − F(rank_c / pred)
+
+    F 来自历史年份的滚动回测误差（目标年之前，不泄漏），由
+    `etl/tier_calibration.TierCalibration` 提供。传 cal 就走这条；
+    没有 cal（老调用方 / 单测）时退回旧的波动带 sigmoid。
+
+    好处是**档位与把握度来自同一个分布**，读数自洽：
+        保档 → 把握度 ≥ 95%
+        稳档 → 把握度 75%–95%
+        冲档 → 把握度 < 75%
+    而旧口径下保档只显示 78%（真实兑现 99.1%）、稳档 65%（真实 58.7%），
+    两档读数几乎重合，方案读起来像「32 个稳 = 32 个保」。
+
     **它不是录取概率**（踩坑 #81）：录取是 1:1 投档的阈值判定，位次够就录，
-    不是随机抽签；sigmoid 的展宽只是「线会漂多少」的不确定度表达。
-    实测（11 个 2026 方案 / 871 个可比槽位）：冲 24.3%→真实 18.5%，
-    稳 54.8%→58.7%，保 81.1%→99.1%。所以对外一律叫「相对把握度」。
-
-    为什么不用 `admit_prob`：它依赖逐年 adj_ranks 做 sigmoid 加权平均，
-    而候选池只带最终三元组。这里改用等价的「位置法」——
-      * rank_c 远在 band_lo 之内（更靠前）→ 概率接近 1
-      * rank_c 落在带内 → 线性过渡 0.5 附近
-      * rank_c 远在 band_hi 之外（更靠后）→ 概率接近 0
-
-    尺度必须用**带宽**而不是 pred 的固定百分比。早先写死
-    `scale = max(pred*0.08, 1)`，对位次 20000 的考生意味着：
-    稳档候选 pred=10662 → z=(20000-10662)/853=10.9 → sigmoid 出 0.00002，
-    显示成 0.0%；冲 16 个 + 稳 32 个全部显示 0%，方案看起来「48 个白填」。
-    实测带宽本身就有 pred 的 12–20%，用带宽做尺度才能反映真实波动：
-    带内（rank_c 落在 band_lo..band_hi）就应该给出 0.15–0.85 的连续值。
-
-    零点必须落在**带宽中点**，而不是 pred_rank。这是同一处错误的两副面孔：
-    pred_rank 是「最可能的投档线」，但考生落在带内时 rank_c 通常**大于**
-    pred_rank（因为 band 上沿被 DELTA_CAP 拉得很长），以 pred 为零点会让
-    所有稳档概率系统性偏高。实测位次 2 万：稳档 prob 65–68%，保档 69–93%，
-    两档概率区间几乎重合，方案读起来像「32 个稳 = 32 个保」。
-    改用 (band_lo+band_hi)/2 为零点后：
-      · rank_c 恰好落在 band_lo → z ≈ -1 → 0.73（更靠前，机会大，合理）
-      · rank_c 恰好在带中点      → 0.50
-      · rank_c 恰好落在 band_hi → z ≈ +1 → 0.27（更靠后，机会小，合理）
+    不是随机抽签；这里估的是「目标年的投档线会落在哪里」这个不确定性。
+    对外一律叫「相对把握度」。
     """
     if f.pred_rank <= 0:
         return 0.0
+
+    if cal is not None and getattr(cal, "grid", None):
+        return float(cal.admit_estimate(rank_c, f.pred_rank))
+
+    # 旧口径：相对波动带中点的 sigmoid（保留给未校准的老数据 / 单测）
     half = (f.band_hi - f.band_lo) / 2.0
     mid = (f.band_hi + f.band_lo) / 2.0
     if half <= 0:                       # 退化带（无历史波动）→ 退回 pred 局部尺度
@@ -429,12 +442,16 @@ def build_plan(con: sqlite3.Connection, profile: Profile,
       5. 拼接顺序：冲 → 稳 → 保，并做末位安全网清洗
     """
     target_year = target_year or profile.year
-    quota = dict(quota or DEFAULT_QUOTA)
+    # base_quota = 调用方指定的档位配额（不给就用引擎默认）。
+    # 下面分配名额时全程用它，不允许中途被 DEFAULT_QUOTA 覆盖。
+    base_quota = dict(quota or DEFAULT_QUOTA)
     max_per_school = dict(max_per_school or MAX_PER_SCHOOL)
     batch = batch or profile.segment
 
     pool: PoolResult = build_pool(con, profile, batch=batch)
     attach_forecasts(con, pool, target_year, batch)
+    # 档位校准工件（attach_forecasts 挂上来的）：把握度按误差分布生存函数算。
+    cal = getattr(pool, "calibration", None)
 
     # 按档分组；无预测的单元不参与编排（无法判定冲稳保）
     groups: dict[str, list[Candidate]] = {"冲": [], "稳": [], "保": []}
@@ -475,13 +492,17 @@ def build_plan(con: sqlite3.Connection, profile: Profile,
 
     avail = {t: len(groups[t]) for t in groups}
 
-    # 配额分配：以固定 16/32/32 为基准，某一档候选不足时它的缺口按比例转给其他档。
+    # 配额分配：以调用方给的配额为基准，某一档候选不足时它的缺口按比例转给其他档。
     # 不走「先给下限、余额按缺口比例分」——实测那样会让稳档被压到 16、保档涨到 46
     # （双一流 20000 位次），彻底偏离「冲 2 : 稳 4 : 保 4」的填报常识。
     # 也不走「缺口全给最充裕的一档」——实测位次 500 会把 40 个名额全塞进保档，
     # 而冲档的 18 个、稳档的 20 个本来都填得进去。
     # 正确的做法：谁装不下，把它装不下的部分**按各档期望比例**分给别人。
-    quota = {t: min(DEFAULT_QUOTA[t], avail[t]) for t in groups}
+    #
+    # ★ 这里必须用 base_quota（调用方传入的配额），不能写死 DEFAULT_QUOTA。
+    #   早先写成 `min(DEFAULT_QUOTA[t], avail[t])`，把传进来的 quota 参数整个
+    #   覆盖掉了 —— 界面/接口传的配额是**死参数**，用户改了不起任何作用。
+    quota = {t: min(base_quota[t], avail[t]) for t in groups}
     for _ in range(3):                                   # 三轮足够收敛
         short_q = slots - sum(quota.values())
         if short_q <= 0:
@@ -489,12 +510,12 @@ def build_plan(con: sqlite3.Connection, profile: Profile,
         room = {t: avail[t] - quota[t] for t in groups}
         if sum(room.values()) <= 0:
             break
-        soft = sum(DEFAULT_QUOTA[t] for t in groups if room[t] > 0) or 1
+        soft = sum(base_quota[t] for t in groups if room[t] > 0) or 1
         moved = 0
         for t in ("稳", "保", "冲"):                      # 稳保优先，冲最后
             if short_q <= moved or room[t] <= 0:
                 continue
-            add = min(room[t], int(round(short_q * DEFAULT_QUOTA[t] / soft)))
+            add = min(room[t], int(round(short_q * base_quota[t] / soft)))
             if add <= 0:
                 continue
             quota[t] += add
@@ -562,7 +583,7 @@ def build_plan(con: sqlite3.Connection, profile: Profile,
     #   理由见 PREF_PROB_DELTA 的注释：在挑之前动顺序会被 _spread_by_rank
     #   的等距抽样放大，代价失控。这里只在**已选中的槽位**和**同档未选中的
     #   偏好单元**之间做一对一替换，槽位数、档位归属、配额全都不变。
-    pref_stat = _apply_preference(chosen, groups, profile, quota)
+    pref_stat = _apply_preference(chosen, groups, profile, quota, cal)
 
     # 拼接 + 生成 Slot
     # 关键：整表必须按**预测位次升序**排列（越难越靠前），不能按档位顺序拼。
@@ -587,9 +608,10 @@ def build_plan(con: sqlite3.Connection, profile: Profile,
             plan_count=c.plan_count, tuition=_to_float(c.tuition),
             predicted_rank=f.pred_rank,
             band_lo=f.band_lo, band_hi=f.band_hi,
-            prob=_prob_of(profile.rank_c, f) if profile.rank_c else 0.0,
+            prob=_prob_of(profile.rank_c, f, cal) if profile.rank_c else 0.0,
             rank_gap=gap, hist_years=0,
             risk_flags=";".join(c.risk_flags),
+            tier_lo=f.tier_lo, tier_hi=f.tier_hi,
         ))
 
     # 末位安全网：最后 5 个不得带硬风险。
@@ -634,9 +656,10 @@ def build_plan(con: sqlite3.Connection, profile: Profile,
                 enroll_name=c.enroll_name, enroll_level=c.enroll_level,
                 plan_count=c.plan_count, tuition=_to_float(c.tuition),
                 predicted_rank=f.pred_rank, band_lo=f.band_lo, band_hi=f.band_hi,
-                prob=_prob_of(profile.rank_c, f) if profile.rank_c else 0.0,
+                prob=_prob_of(profile.rank_c, f, cal) if profile.rank_c else 0.0,
                 rank_gap=(profile.rank_c - f.pred_rank) if profile.rank_c else 0.0,
                 hist_years=0, risk_flags=";".join(c.risk_flags),
+                tier_lo=f.tier_lo, tier_hi=f.tier_hi,
             ))
         plan.slots.sort(key=lambda s: s.predicted_rank)
         for k, s in enumerate(plan.slots, 1):
@@ -809,9 +832,10 @@ def _harden_tail(plan: Plan, pool=None, groups=None, profile=None, tail: int = 5
                 enroll_name=cand.enroll_name, enroll_level=cand.enroll_level,
                 plan_count=cand.plan_count, tuition=_to_float(cand.tuition),
                 predicted_rank=f.pred_rank, band_lo=f.band_lo, band_hi=f.band_hi,
-                prob=_prob_of(profile.rank_c, f) if profile.rank_c else 0.0,
+                prob=_prob_of(profile.rank_c, f, cal) if profile.rank_c else 0.0,
                 rank_gap=(profile.rank_c - f.pred_rank) if profile.rank_c else 0.0,
                 hist_years=0, risk_flags=";".join(cand.risk_flags),
+                tier_lo=f.tier_lo, tier_hi=f.tier_hi,
             ))
 
     # 4) 最终按 rank 升序重排并重新编号。
@@ -869,12 +893,14 @@ def save_plan(con: sqlite3.Connection, plan: Plan, plan_id: str | None = None) -
         """INSERT INTO vol_plan_slot (plan_id, slot_no, tier, program_id, school_id,
              school_name, enroll_name, enroll_level, plan_count, tuition,
              predicted_rank, band_lo, band_hi,
-             admit_prob, rank_gap, hist_years, risk_flags, note)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+             admit_prob, rank_gap, hist_years, risk_flags, note,
+             tier_lo, tier_hi)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         [(plan_id, s.slot_no, s.tier, s.program_id, s.school_id, s.school_name,
           s.enroll_name, s.enroll_level, s.plan_count, s.tuition,
           s.predicted_rank, s.band_lo, s.band_hi,
-          s.prob, s.rank_gap, s.hist_years, s.risk_flags, s.note) for s in plan.slots])
+          s.prob, s.rank_gap, s.hist_years, s.risk_flags, s.note,
+          s.tier_lo, s.tier_hi) for s in plan.slots])
     con.commit()
     return plan_id
 

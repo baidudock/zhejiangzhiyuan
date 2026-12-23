@@ -546,8 +546,8 @@
     <div class="card">
       <h2>口径说明</h2>
       <div style="font-size:13px; color:var(--fg2); line-height:1.9">
-        <p style="margin-bottom:12px"><b>分档</b>：考生位次落在单元的预测波动带内为「稳」，低于下沿为「保」，超过上沿为「冲」。波动带按历年投档位次的实际波动计算，并被当年实际考生规模夹紧。</p>
-        <p style="margin-bottom:12px"><b>相对把握度</b>：以波动带中点为 50% 的锚点（下沿 73%、上沿 27%），按考生位次到中点的距离换算，用于横向排序。<b>它不是录取概率</b> —— 录取是 1:1 投档的阈值判定，位次够就录，不是抽签。真实录取率的实测锚点（2026 年 11 个方案、871 个可与当年投档线比对的槽位）：冲档 <b>18.5%</b>、稳档 <b>58.7%</b>、保档 <b>99.1%</b>。也就是说：保档的实际含义是「几乎必录」，冲档才是真的要赌。</p>
+        <p style="margin-bottom:12px"><b>分档</b>：边界按历史预测误差分布校准 —— 考生位次比「预测位次 × 0.842」更靠前判「保」，比「预测位次 × 0.942」更靠后判「冲」，之间为「稳」（一段口径）。这不是拍脑袋的比例：它取自目标年之前年份的滚动回测误差分布，比这更严的情况只占 5% / 25%。</p>
+        <p style="margin-bottom:12px"><b>相对把握度</b>：表示「目标年的投档线会不会落在我后面」的把握程度，按历史预测误差分布校准，用于横向排序。<b>它不是录取概率</b> —— 录取是 1:1 投档的阈值判定，位次够就录，不是抽签。<b>分档与把握度是同一套口径</b>：保档 = 把握度 ≥ 95%，稳档 = 75%–95%，冲档 = &lt; 75%。真实录取率的实测锚点（2026 年 12 个方案、957 个可与当年投档线比对的槽位）：冲档 <b>72.9%</b>、稳档 <b>82.0%</b>、保档 <b>94.5%</b>。也就是说：保档的实际含义是「几乎必录」，冲档才是真的要赌。</p>
         <p style="margin-bottom:12px"><b>顺序</b>：整表按预测位次从难到易排。1:1 投档按填报顺序检索，第 1 个够线的即投档并录取，后面全部作废 —— 所以顺序就是偏好优先级。</p>
         <p style="margin-bottom:12px"><b>末位安全网</b>：最后 5 个志愿不得带体检不达标 / 单科不达标 / 无章程这类会真退档的标记。</p>
         <p style="margin-bottom:12px"><b>体检</b>：只降级不排除。教学〔2003〕3号第三部分原文明确「学校不得以此为依据拒绝录取」，因此第三部分只做提示。方案里标出的体检受限是**专业级**匹配的结果，不是关键词粗判。</p>
@@ -790,7 +790,7 @@ async function renderPlan(planId) {
       <td class="num">${feeText}</td>
       <td class="num mono">${fmt(s.predicted_rank)}</td>
       <td class="num">${Math.round((s.admit_prob||0)*100)}%</td>
-      <td class="num mono muted">${fmt(s.band_lo)}–${fmt(s.band_hi)}</td>
+      <td class="num mono muted">${fmt(s.tier_lo ?? s.band_lo)}–${fmt(s.tier_hi ?? s.band_hi)}</td>
       <td>${flags}</td>
     </tr>`;
   }).join('');
@@ -815,7 +815,7 @@ async function renderPlan(planId) {
         <thead><tr>
           <th>#</th><th>档</th><th>院校</th><th>专业</th><th>地点</th>
           <th class="num">计划</th><th class="num">学费</th><th class="num">预测位次</th><th class="num">把握度</th>
-          <th class="num">波动带</th><th>提示</th>
+          <th class="num">档位边界</th><th>提示</th>
         </tr></thead>
         <tbody id="planBody">${rows}</tbody>
       </table></div>
@@ -1975,14 +1975,14 @@ async function loadReport() {
       </div>
       <div class="report-block">
         <h3>冲 / 稳 / 保 怎么理解</h3>
-        <div class="hint" style="margin-bottom:8px">档位按「你的位次相对该条预测波动带的位置」判定，<b>不是按槽位顺序连续排列</b>：同一段位次里，波动带宽窄不同就会判出不同档，所以中间出现交替属正常。</div>
+        <div class="hint" style="margin-bottom:8px">档位按「你的位次相对该条<b>校准档位边界</b>的位置」判定（边界取自历史预测误差分布：保/稳分界 = 预测位次 × 0.842，稳/冲分界 = 预测位次 × 0.942），<b>不是按槽位顺序连续排列</b>：同一段位次里，各专业预测位次不同，判出的档自然不同，所以中间出现交替属正常。</div>
         <div class="wrap"><table><thead><tr><th>档</th><th>条数</th><th>预测位次范围</th><th>含义</th></tr></thead>
           <tbody>${tiers}</tbody></table></div>
       </div>
       <div class="report-block">
         <h3>末位安全网（第 ${(sn.slots||[]).join(' / ')} 位）</h3>
         <p>${esc(sn.detail || '')}</p>
-        <div class="wrap"><table><thead><tr><th>槽位</th><th>院校</th><th>专业</th><th>档</th><th>预测位次</th><th>波动带</th></tr></thead>
+        <div class="wrap"><table><thead><tr><th>槽位</th><th>院校</th><th>专业</th><th>档</th><th>预测位次</th><th>档位边界</th></tr></thead>
           <tbody>${snItems}</tbody></table></div>
       </div>
       ${meBlock}

@@ -596,6 +596,8 @@ def recommend(con: sqlite3.Connection, *, rank: int,
     profile = Profile(year=year, segment=batch, rank_c=rank, subjects=tuple(subs),
                       gender=gender or None, physical={})
     pool = _get_pool(con, profile, year, batch)
+    # 档位校准工件（attach_forecasts 挂在 pool 上）：把握度按误差分布生存函数算
+    cal = getattr(pool, "calibration", None)
 
     rows: list[dict] = []
     excluded = {"not_public": 0, "coop": 0, "region": 0, "major": 0, "no_forecast": 0}
@@ -640,12 +642,20 @@ def recommend(con: sqlite3.Connection, *, rank: int,
         forecast_src = "引擎预测"
         if proxy and latest_prev:
             p = float(latest_prev)
+            # ★ 档位边界跟着换掉（2026-12-23）
+            #   代理预测的档位边界不能沿用「往年实际位次 ± PROXY_BAND」——
+            #   那是预测波动带，不是录取信心边界。这里从**原预测**反解出
+            #   校准系数（q_safe = tier_lo / pred，恒等式），再用同一系数
+            #   换算到新的点估计上，保证代理单元与正常单元口径一致。
+            q_safe = (f.tier_lo / f.pred_rank) if (f.pred_rank > 0 and f.tier_lo > 0) else 0.0
+            q_steady = (f.tier_hi / f.pred_rank) if (f.pred_rank > 0 and f.tier_hi > 0) else 0.0
             f = Forecast(lineage_key=c.lineage_key or "", target_year=year,
                          pred_rank=p, band_lo=p * (1 - PROXY_BAND),
                          band_hi=p * (1 + PROXY_BAND), adj_ranks=[],
                          hist_years=0, volatility=PROXY_BAND * 2,
                          volatility_source=f"rank{str(PREV_YEARS[0])[-2:]}",
-                         method="proxy_fixed")
+                         method="proxy_fixed",
+                         q_safe=q_safe, q_steady=q_steady)
             forecast_src = f"往年实际位次±{int(PROXY_BAND * 100)}%（代理预测已校正）"
         elif proxy:
             forecast_src = "代理预测（同校同类 peer，本单元无往年历史）"
@@ -659,7 +669,7 @@ def recommend(con: sqlite3.Connection, *, rank: int,
             continue
         if tier == "保" and f.pred_rank > rank * _safe:
             continue
-        prob = _prob_of(rank, f)
+        prob = _prob_of(rank, f, cal)
         st = _school_tier(cs["is_985"], cs["is_211"], cs["is_dfc"])
         ir = fam_rank[fam.key]
         s_int = INTEREST_POINTS.get(ir, 0.0)
@@ -686,6 +696,9 @@ def recommend(con: sqlite3.Connection, *, rank: int,
             "pred": round(f.pred_rank),
             "band_lo": round(f.band_lo),
             "band_hi": round(f.band_hi),
+            # ★ 档位边界（保/稳分界、稳/冲分界），与 band 口径不同
+            "tier_lo": round(f.tier_lo),
+            "tier_hi": round(f.tier_hi),
             "prob": round(prob, 3),
             "plan": c.plan_count,
             "tuition": c.tuition,

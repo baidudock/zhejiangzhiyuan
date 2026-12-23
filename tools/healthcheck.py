@@ -1721,17 +1721,27 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
      "早期版本在末尾做「就地交换」把末位换成低风险单元，"
      "实测把序列改成 [...33221, 48151, 36890]，末两位直接逆序"),
 
-    ("BB16 方案档位与波动带不自洽",
+    # ★ 2026-12-23：档位边界改用**校准档位边界**（tier_lo / tier_hi），
+    #   不再用预测波动带（band_lo / band_hi）。后者是「真实线可能落在哪」，
+    #   前者才是「我能不能录」（见 etl/tier_calibration.py）。
+    #   旧快照的 tier_lo/tier_hi 为 NULL → 回落用 band 口径比对，
+    #   这样迁移前的历史方案也不会被误判为不自洽。
+    ("BB16 方案档位与档位边界不自洽",
      """SELECT COUNT(*) FROM vol_plan_slot s
         JOIN vol_candidate_profile p ON p.profile_id = s.plan_id
        WHERE p.rank_c IS NOT NULL
          AND s.tier <> CASE
-               WHEN p.rank_c < s.band_lo THEN '保'
-               WHEN p.rank_c <= s.band_hi THEN '稳'
+               WHEN s.tier_lo IS NULL THEN CASE
+                   WHEN p.rank_c < s.band_lo THEN '保'
+                   WHEN p.rank_c <= s.band_hi THEN '稳'
+                   ELSE '冲' END
+               WHEN p.rank_c < s.tier_lo THEN '保'
+               WHEN p.rank_c < s.tier_hi THEN '稳'
                ELSE '冲' END""",
-     "档位必须由 tier_of 的定义推出：rank_c < band_lo 判保，"
-     "落在带内判稳，超过 band_hi 判冲。档位与带不自洽说明编排时"
-     "用了另一套判定标准，方案读出来的「稳」实际是「保」"),
+     "档位必须由 tier_of 的定义推出：rank_c < tier_lo 判保，"
+     "落在 [tier_lo, tier_hi) 判稳，≥ tier_hi 判冲。"
+     "档位与边界不自洽说明编排时用了另一套判定标准，"
+     "方案读出来的「稳」实际是「保」"),
 
     ("BB17 方案末 5 位存在硬风险单元",
      """SELECT COUNT(*) FROM (

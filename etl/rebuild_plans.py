@@ -21,6 +21,7 @@ G-23a 给 `vol_rank_forecast` 加了 batch 维度后，二段方案 80 个槽位
 from __future__ import annotations
 
 import argparse
+import json
 import sqlite3
 import sys
 from pathlib import Path
@@ -47,10 +48,41 @@ def snapshot_stats(con: sqlite3.Connection, plan_id: str) -> dict:
     return out
 
 
+def _stored_quota(con: sqlite3.Connection, plan_id: str) -> dict | None:
+    """取回该方案**生成时用的**档位配额（供 --keep-quota 用）。
+
+    ★ 为什么要这个开关
+    ------------------
+    引擎的默认配额是会变的（DEFAULT_QUOTA 现在是 冲8/稳34/保38，
+    库里更早的一批方案生成时用的是 冲16/稳32/保32）。默认情况下本工具
+    跟着引擎走（与网页建方案的路径一致），但如果你要做**同口径对照**
+    ——「只改档位口径、不改配额」—— 就加 --keep-quota，照方案自己
+    rule_json 里记的当时的配额重跑。
+
+    两种用法都不是错的：
+        默认        全部方案统一到当前引擎口径（推荐）
+        --keep-quota  隔离变量：只让「口径」这一项发生变化
+    """
+    row = con.execute(
+        "SELECT rule_json FROM vol_plan WHERE plan_id=?", (plan_id,)).fetchone()
+    if not row or not row[0]:
+        return None
+    try:
+        meta = json.loads(row[0])
+    except (ValueError, TypeError):
+        return None
+    q = meta.get("quota")
+    if isinstance(q, dict) and all(t in q for t in ("冲", "稳", "保")):
+        return {t: int(q[t]) for t in ("冲", "稳", "保")}
+    return None
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="按落库画像重跑全部方案")
     ap.add_argument("--db", default=str(DB))
     ap.add_argument("--apply", action="store_true")
+    ap.add_argument("--keep-quota", action="store_true",
+                    help="沿用方案生成时的配额重跑（隔离变量：只让档位口径变化）")
     a = ap.parse_args(argv)
 
     db = Path(a.db)
@@ -74,7 +106,8 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"预演 {pid}: 现状 冲{before['冲'][0]}/稳{before['稳'][0]}/"
                       f"保{before['保'][0]}")
                 continue
-            plan = build_plan(con, prof)
+            plan = build_plan(con, prof,
+                                quota=(_stored_quota(con, pid) if a.keep_quota else None))
             save_plan(con, plan, plan_id=pid)
             after = snapshot_stats(con, pid)
             print(f"重跑 {pid}")

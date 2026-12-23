@@ -102,6 +102,10 @@ class PoolResult:
     candidates: list[Candidate] = field(default_factory=list)
     excluded: list[Excluded] = field(default_factory=list)
     stats: dict[str, int] = field(default_factory=dict)
+    # 档位校准工件（etl/tier_calibration.TierCalibration）。
+    # 由 attach_forecasts 填充；编排层用它把「相对把握度」算成
+    # 误差分布的生存函数，而不是拍脑袋的 sigmoid。
+    calibration: object = None
 
     def summary(self) -> str:
         keep = len(self.candidates)
@@ -833,10 +837,26 @@ def attach_forecasts(con: sqlite3.Connection, pool: PoolResult,
             (target_year, batch)):
         if lk in keys:
             fc[lk] = (pr, lo, hi, method or "")
+
+    # ★ 档位校准工件（2026-12-23）
+    #   档位边界不再取 band_lo/band_hi（那是「预测区间」），改取按历史
+    #   预测误差分布校准出来的边界（q_safe / q_steady）。
+    #   两者随 PRED 一起贴到候选上，编排层据此分档、算把握度。
+    cal = None
+    try:
+        from .tier_calibration import load_calibration
+    except ImportError:
+        from tier_calibration import load_calibration
+    cal = load_calibration(con, target_year, batch)
+    pool.calibration = cal
+    q_safe = getattr(cal, "q_safe", 0.0) or 0.0
+    q_steady = getattr(cal, "q_steady", 0.0) or 0.0
+
     for c in pool.candidates:
         hit = fc.get(c.lineage_key) if c.lineage_key else None
         if hit:
-            c.notes.append(f"PRED:{hit[0]:.0f}|{hit[1]:.0f}|{hit[2]:.0f}")
+            c.notes.append(f"PRED:{hit[0]:.0f}|{hit[1]:.0f}|{hit[2]:.0f}"
+                           f"|{q_safe:.6f}|{q_steady:.6f}")
             # G-23q：代理预测可以进方案，但绝不能伪装成「这个专业自己有历史」。
             # 标记不进 HARD_RISK，只是让家长/导出看得见口径；末位安全网照常可用。
             if str(hit[3]).startswith("proxy_") and W_PROXY_FORECAST not in c.risk_flags:
