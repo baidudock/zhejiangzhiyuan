@@ -322,8 +322,21 @@ def adjust_rank_to_target(
     if lh is None or lt is None:
         return hist.min_rank
 
-    # 历史年：精确位次 → 小数分数（保留分数档内的相对位置）
     hi_idx = idx.get(hist.year)
+
+    # 表顶截断区保护（2026-12-23 修）：一分一段表顶部只统计到「XX 分及以上
+    # 共 N 人」（如 2022 年 687 分累计 301 人），前 N 名的具体分数分布没有
+    # 单列，score_of_rank 会把它们全部压成同一个表顶分数 687，丢失顶端区分度。
+    # 当目标年段线**下降**（如 2022→2023 497→488，lt-lh=-9）时，
+    # 687-9=678 不超 2023 表顶 697，因而绕过下面的溢出保护，落进表内
+    # 678 分 = 2650 位 —— 全省前 300 名的 15 个专业全部塌缩成 2650，
+    # 与真实位次（1/2/13/69/…/306）相差数十至数千倍。
+    # 顶端位次的年际变化本身极小（实测 1→2、13→14、69→67、306→201），
+    # 直接用原位次远优于任何按分数外推，与下方溢出保护同理。
+    if hi_idx is not None and hist.min_rank <= hi_idx._cums[-1]:
+        return float(hist.min_rank)
+
+    # 历史年：精确位次 → 小数分数（保留分数档内的相对位置）
     base_score = (hi_idx.score_of_rank(hist.min_rank)
                    if hi_idx is not None else hist.min_score)
     adj_score = base_score + (lt - lh)

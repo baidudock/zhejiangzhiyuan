@@ -130,6 +130,45 @@ def main() -> int:
     check("干跑行数与代理行一致", n == len(rows), f"{n}/{len(rows)}")
     check("干跑不写库", before == after)
 
+    print("=== 8. 表顶截断区保护（2023 试验班类塌缩成 2650 修复） ===")
+    # 2022 一分一段表顶 687 分累计 301 人，前 301 名 score_of_rank 全压成 687；
+    # 2022→2023 一段线 -9，使 678 落进 2023 表内 2650 位，绕过溢出保护。
+    top_cum_2022 = idx[2022]._cums[-1]
+    check("2022 表顶累计为 301", top_cum_2022 == 301, f"{top_cum_2022}")
+    r_top = adjust_rank_to_target(HistPoint(2022, 703, 10), 2023, lines, idx)
+    check("源年表顶截断区位次直接返回原位次（不塌缩 2650）",
+          abs(r_top - 10) < 1e-6, f"pred={r_top}")
+    # 2023 目标年真实历史全量复算，不应再出现 2650 塌缩
+    hist = {}
+    for lk, y, ms, mr in con.execute(
+        """SELECT p.lineage_key, a.year, a.min_score, a.min_rank
+             FROM core_program p JOIN admit_record a ON a.program_id=p.program_id
+            WHERE a.batch='一段' AND a.min_rank IS NOT NULL AND a.min_score IS NOT NULL
+              AND a.min_rank>=1 AND a.record_id NOT IN (SELECT record_id FROM v_admit_one_placeholder)
+            ORDER BY a.year"""):
+        hist.setdefault(lk, {})[int(y)] = HistPoint(int(y), float(ms), float(mr))
+    collapse = 0
+    for by in hist.values():
+        if 2023 not in by:
+            continue
+        pts = [p for y, p in by.items() if y < 2023]
+        if pts and abs(adjust_rank_to_target(pts[-1], 2023, lines, idx) - 2650) < 1:
+            collapse += 1
+    check("2023 目标年 pred=2650 塌缩样本数为 0", collapse == 0, f"n={collapse}")
+    # 2026 生产预测不受影响（段线漂移 +4 本就触发原溢出保护）
+    diff26 = 0
+    for lk, pred_rank in con.execute(
+        "SELECT lineage_key, pred_rank FROM vol_rank_forecast WHERE target_year=2026 AND batch='一段'"):
+        by = hist.get(lk)
+        if not by:
+            continue
+        pts = [p for y, p in by.items() if y < 2026]
+        if not pts:
+            continue
+        if abs(adjust_rank_to_target(pts[-1], 2026, lines, idx) - pred_rank) > 1:
+            diff26 += 1
+    check("2026 生产预测零差异（无需重算预测表）", diff26 == 0, f"diff={diff26}")
+
     print(f"\nforecast_proxy_segment: PASS {PASS} FAIL {FAIL}")
     return 1 if FAIL else 0
 
