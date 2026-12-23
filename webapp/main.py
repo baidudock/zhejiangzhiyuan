@@ -397,6 +397,7 @@ def recommend_meta() -> dict[str, Any]:
     con = service.connect()
     try:
         regions_full = recommend_mod.region_index(con)
+        plan_gap = recommend_mod.plan_gap_schools(con)
     finally:
         con.close()
     return {
@@ -410,6 +411,8 @@ def recommend_meta() -> dict[str, Any]:
         ],
         # 全量省 → 城市（含学校数），供界面「按省/按市直接选」
         "regions_full": regions_full,
+        # 2025 有录取但 2026 官方计划未投放的院校，供候选不足时如实点名说明
+        "plan_gap": plan_gap,
         "weights": recommend_mod.WEIGHTS,
         "family_quota": recommend_mod.FAMILY_QUOTA,
         "family_weight": recommend_mod.FAMILY_WEIGHT,

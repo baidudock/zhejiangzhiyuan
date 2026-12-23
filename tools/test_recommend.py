@@ -291,7 +291,11 @@ def main_test() -> None:
        "已清除旧 band 口径文案")
     ok("校准档位边界" in html and "0.842" in html and "0.942" in html,
        "档位说明写明校准边界系数")
+    # 候选不足时如实点名「2025 有录取、2026 官方未投放计划」院校
+    ok("gapNote()" in html and "META.plan_gap" in html and "官方平行投档计划未投放" in html,
+       "提示条含 2026 官方未投放计划说明，可点名具体院校")
     paths = {getattr(rt, "path", "") for rt in main.app.routes}
+    ok("/api/recommend/meta" in paths, "meta 路由已注册（供界面查询 plan_gap）")
     ok("/recommend" in paths and "/api/recommend" in paths and "/api/recommend/meta" in paths,
        "路由已注册")
     ok(all(p not in paths for p in ("/api/recommend/all", "/api/recommend/export/all")),

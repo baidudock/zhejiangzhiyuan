@@ -249,6 +249,70 @@ def region_index(con: sqlite3.Connection) -> list[dict[str, Any]]:
     return out
 
 
+_PLAN_GAP_CACHE: dict[str, list[dict[str, Any]]] = {}
+
+
+def plan_gap_schools(con: sqlite3.Connection) -> list[dict[str, Any]]:
+    """2025 一段有真实录取、但 2026 官方计划（core_program）无任何单元的院校。
+
+    这些院校不是被「地域 / 兴趣 / 选考」筛掉的，而是 2026 年浙江省考试院官方
+    平行投档计划里**根本没有投放**（或当年停招 / 改由主校统一招生）。候选池
+    严格取自 2026 官方已投放计划，所以它们不可能出现在 2026 模拟推荐中——
+    这是官方招生计划的事实，不是筛选故障，也不补数。供界面如实查询、点名说明。
+
+    只读、结果按库路径 + core_school 行数缓存；数据量小（十余所）。
+    """
+    con.row_factory = sqlite3.Row
+    path = ""
+    try:
+        row = con.execute("PRAGMA database_list").fetchone()
+        path = (row[2] if row else "")
+    except sqlite3.Error:
+        pass
+    try:
+        n = int(con.execute("SELECT COUNT(*) FROM core_school").fetchone()[0])
+    except sqlite3.Error:
+        n = -1
+    key = f"{path}|{n}"
+    hit = _PLAN_GAP_CACHE.get(key)
+    if hit is not None:
+        return hit
+    rows = con.execute(
+        """SELECT DISTINCT p.school_id
+             FROM core_program p
+             JOIN admit_record a ON a.program_id = p.program_id
+            WHERE a.year = 2025 AND a.batch = '一段'
+              AND NOT EXISTS (
+                  SELECT 1 FROM core_program p2
+                   WHERE p2.school_id = p.school_id AND p2.year = 2026)
+            ORDER BY p.school_id"""
+    ).fetchall()
+    schools = _load_schools(con)
+    counts = dict(con.execute(
+        """SELECT p.school_id, COUNT(*) AS n
+             FROM core_program p
+             JOIN admit_record a ON a.program_id = p.program_id
+            WHERE a.year = 2025 AND a.batch = '一段'
+            GROUP BY p.school_id"""
+    ).fetchall())
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        sid = r["school_id"]
+        cs = schools.get(sid) or {}
+        out.append({
+            "school_id": sid,
+            "name": cs.get("name") or sid,
+            "province": _province_of(cs) or cs.get("province") or "",
+            "city": cs.get("city") or "",
+            "ownership": cs.get("ownership") or "",
+            "units_2025": int(counts.get(sid, 0) or 0),
+        })
+    out.sort(key=lambda x: (-x["units_2025"], x["school_id"]))
+    _PLAN_GAP_CACHE.clear()
+    _PLAN_GAP_CACHE[key] = out
+    return out
+
+
 # ---------------------------------------------------------------------------
 # 数据装载（每次调用现查，SQLite 本地查询 <50ms；候选池另做进程内缓存）
 # ---------------------------------------------------------------------------

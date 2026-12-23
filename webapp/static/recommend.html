@@ -359,6 +359,27 @@ async function generate(){
 /* ---------------- 渲染 ---------------- */
 function fmtRank(v){return v==null?'<span class="na">—</span>':v;}
 function fmtBand(lo,hi){return lo==null||hi==null?'<span class="na">—</span>':(lo+'–'+hi);}
+/* 候选不足时补充：2025 有真实录取、但 2026 官方计划未投放的院校（按所选地域点名）。
+   说明这些院校不是被筛选排除，而是官方招生计划本身未投放，不补数、不推测。 */
+function gapNote(){
+  const gap=(META&&META.plan_gap)||[];
+  if(!gap.length)return '';
+  const c2p={};
+  (META.regions_full||[]).forEach(p=>(p.cities||[]).forEach(c=>{c2p[c.name]=p.key;}));
+  const P=S.provinces,C=S.cities;
+  const scoped=gap.filter(g=>{
+    if(!P.size&&!C.size)return true;
+    const prov=g.province||c2p[g.city]||'';
+    if(C.size&&C.has(g.city))return true;
+    return P.has(prov);
+  });
+  if(!scoped.length)return '';
+  const show=scoped.slice(0,6).map(g=>esc(g.name)+'（2025一段 '+g.units_2025+' 个）').join('、');
+  const more=scoped.length>6?' 等 '+scoped.length+' 所':'';
+  return '<br><b>另：候选池只含 2026 官方已投放招生计划</b>。'+show+more+
+    ' 在 2025 年有真实录取，但 2026 年官方平行投档计划未投放（非本页筛选排除，不补数、不推测），'+
+    '故不会出现在 2026 推荐中；其历年真实位次可在 <a href="/admit2025" style="color:var(--acc)">2025 查询工作台</a> 按校名查询。';
+}
 function render(d){
   const s=d.summary||{};
   const fam=Object.entries(s.by_family||{}).map(([k,v])=>esc(k)+' '+v).join(' / ');
@@ -379,7 +400,8 @@ function render(d){
     if(ex.major)bits.push(`非所选兴趣族被排除 ${ex.major} 个`);
     if(ex.no_forecast)bits.push(`无往年数据、无法预测 ${ex.no_forecast} 个`);
     box.innerHTML='<b>本次只生成了 '+d.total+' 个志愿（目标 80）</b>：'+(bits.join('；')||'候选不足')+
-      '。'+'<br>建议：放宽地域限制、增选兴趣专业，或把位次/选考条件调得更贴近实际。可在「按省选择 / 按市选择」里扩大范围后重试。';
+      '。'+'<br>建议：放宽地域限制、增选兴趣专业，或把位次/选考条件调得更贴近实际。可在「按省选择 / 按市选择」里扩大范围后重试。'+
+      gapNote();
     box.style.display='';
   }else{box.style.display='none';}
   const rows=d.rows||[];
