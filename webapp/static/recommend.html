@@ -66,7 +66,7 @@ details.adv summary{cursor:pointer;color:var(--mut);font-size:12px}
 <div class="wrap">
 <h1>AI 辅助推荐 · 80 志愿（按 个人喜好 / 学校档次 / 专业前景 排序）</h1>
 <div class="sub">选考、位次、兴趣、地域、档位配额全部可直接勾选 → 生成 80 个志愿推荐表。每个志愿都带 2025/2024/2023 实际位次、2026 预测位次、相对把握度与综合分构成。<a href="/admit2025">← 回 2025 查询工作台</a></div>
-<div class="note">口径：<b>相对把握度</b>不是录取概率；位次缺失显示「—」，不补数；综合分 = 兴趣优先级（最高 60）+ 学校档次（最高 25）+ 专业前景（最高 15）；投档顺序保持 <b>冲 → 稳 → 保</b>，保档最后 8 个固定留给最稳的安全垫。地域与兴趣专业族是硬约束（不在范围内的志愿不会出现）。</div>
+<div class="note">口径：<b>相对把握度</b>不是录取概率（按历史预测误差分布校准，与档位边界同源自洽）；<b>预测波动带</b>表示真实投档位次可能落在哪，<b>档位边界</b>才是「我能不能录」的分档依据；位次缺失显示「—」，不补数；综合分 = 兴趣优先级（最高 60）+ 学校档次（最高 25）+ 专业前景（最高 15）；投档顺序保持 <b>冲 → 稳 → 保</b>，保档最后 8 个固定留给最稳的安全垫。地域与兴趣专业族是硬约束（不在范围内的志愿不会出现）。</div>
 
 <div class="panel">
   <div class="qrow"><textarea id="desc" rows="2" placeholder="例：2026年考生，物理化学技术，全省位次5800左右，女生，对计算机、大数据、人工智能、互联网金融、临床医学感兴趣（已按兴趣排序），不想离家太远，北京西安成都广州可以考虑。"></textarea></div>
@@ -131,7 +131,7 @@ details.adv summary{cursor:pointer;color:var(--mut);font-size:12px}
 <div class="tblbox" id="tblBox" style="display:none">
 <table><thead><tr>
 <th>#</th><th>档</th><th>院校</th><th>层次</th><th>专业</th><th>城市</th>
-<th>2025</th><th>2024</th><th>2023</th><th>2026预测</th><th>相对把握度</th><th>计划</th><th>学费</th>
+<th>2025</th><th>2024</th><th>2023</th><th>2026预测</th><th>预测波动带</th><th>档位边界</th><th>相对把握度</th><th>计划</th><th>学费</th>
 <th>兴趣</th><th>综合分</th><th>前景依据</th>
 </tr></thead><tbody id="tbody"></tbody></table>
 </div>
@@ -358,6 +358,7 @@ async function generate(){
 
 /* ---------------- 渲染 ---------------- */
 function fmtRank(v){return v==null?'<span class="na">—</span>':v;}
+function fmtBand(lo,hi){return lo==null||hi==null?'<span class="na">—</span>':(lo+'–'+hi);}
 function render(d){
   const s=d.summary||{};
   const fam=Object.entries(s.by_family||{}).map(([k,v])=>esc(k)+' '+v).join(' / ');
@@ -382,10 +383,10 @@ function render(d){
     box.style.display='';
   }else{box.style.display='none';}
   const rows=d.rows||[];
-  const sep={冲:'冲 · '+s.by_tier['冲']+' 个（预测位次高于你，够得着才填）',稳:'稳 · '+s.by_tier['稳']+' 个（预测带宽覆盖你的位次）',保:'保 · '+s.by_tier['保']+' 个（末尾 '+META.tail_safe+' 个为最稳安全垫）'};
+  const sep={冲:'冲 · '+s.by_tier['冲']+' 个（预测位次高于你，够得着才填）',稳:'稳 · '+s.by_tier['稳']+' 个（你的位次落在校准档位边界内）',保:'保 · '+s.by_tier['保']+' 个（末尾 '+META.tail_safe+' 个为最稳安全垫）'};
   let html='',cur='';
   for(const x of rows){
-    if(x.tier!==cur){cur=x.tier;html+=`<tr class="sep"><td colspan="16">${esc(sep[cur]||cur)}</td></tr>`;}
+    if(x.tier!==cur){cur=x.tier;html+=`<tr class="sep"><td colspan="18">${esc(sep[cur]||cur)}</td></tr>`;}
     const tc=x.tier==='冲'?'tier-c':(x.tier==='稳'?'tier-w':'tier-s');
     const st=x.school_tier==='985'?'tag b':(x.school_tier==='双一流'?'tag g':'tag');
     const basis=(x.disc_grade?('学科 '+x.disc_grade):'')+(x.first_class?(' · '+x.first_class+'一流专业'):'')+(x.long_track?' · 长学制':'');
@@ -394,7 +395,10 @@ function render(d){
       <td>${x.no}</td><td class="${tc}">${esc(x.tier)}</td><td>${esc(x.school)}</td><td><span class="${st}">${esc(x.school_tier)}</span></td>
       <td>${esc(x.major)}</td><td>${esc(x.city)}</td>
       <td class="r25">${fmtRank(x.rank25)}</td><td>${fmtRank(x.rank24)}</td><td>${fmtRank(x.rank23)}</td>
-      <td title="预测带宽 ${x.band_lo}–${x.band_hi}">${x.pred}</td><td>${x.prob_pct}%</td>
+      <td title="2026 预测位次（只用 2025 及以前信息）">${x.pred}</td>
+      <td class="mut" title="预测波动带：真实投档位次可能落在哪">${fmtBand(x.band_lo,x.band_hi)}</td>
+      <td title="校准档位边界：保/稳分界 = 预测×0.842，稳/冲分界 = 预测×0.942">${fmtBand(x.tier_lo,x.tier_hi)}</td>
+      <td>${x.prob_pct}%</td>
       <td>${x.plan==null?'<span class="na">—</span>':x.plan}</td><td>${x.tuition==null?'<span class="na">—</span>':Math.round(x.tuition)}</td>
       <td>${esc(x.family)}</td>
       <td class="score" title="${esc(ptitle)}">${x.score_total}<span class="brk"> (${x.score_interest}+${x.score_school}+${x.score_prospect})</span></td>
@@ -409,7 +413,7 @@ function render(d){
   $('method').innerHTML=
     `<b>这次排序怎么来的</b><br>`+
     `1. 候选范围：2026 年浙江一段、本科、公办（排除民办/中外合作办学），选考与性别体检章程五道闸门全过；地域 = ${esc((d.provinces||[]).join('/')||'不限')}${(d.cities||[]).length?' + '+(d.cities||[]).join('/'):''}；兴趣族 = ${esc((d.interests||[]).join(' > '))}。<br>`+
-    `2. 档位：沿用引擎预测带宽（冲 = 预测位次高于你；稳 = 你的位次落在带宽内；保 = 你的位次高于带宽上沿），并排除「冲得过高」与「保得浪费」的单元（chase_floor=${esc(S.chase_floor)}、max_safe_ratio=${esc(S.max_safe_ratio)}）。<br>`+
+    `2. 档位：按<b>校准档位边界</b>判定（取自历史预测误差分布：保/稳分界 = 预测位次×0.842，稳/冲分界 = 预测位次×0.942；你的位次小于保档边界记「保」、介于两者记「稳」、大于稳档边界记「冲」），与「相对把握度」同源自洽；「预测波动带」只表示真实投档位次可能落在哪，不用于分档。并排除「冲得过高」与「保得浪费」的单元（chase_floor=${esc(S.chase_floor)}、max_safe_ratio=${esc(S.max_safe_ratio)}）。<br>`+
     `3. 兴趣族名额（按兴趣权重分配，合计 80）：${esc(fq)}。<br>`+
     `4. 综合分 = 兴趣优先级（60/52/45/36/28）+ 学校档次（985=25、双一流=17、普通公办=8）+ 专业前景（第四轮学科评估 最高 10 + 一流本科专业 国家级 3 / 省级 1.5 + 临床长学制 2）。<br>`+
     `5. 排序：冲/稳档内按综合分降序；保档前段按综合分、最后 ${esc(META.tail_safe)} 个固定为 min(预测位次, 2025 实际位次) 最大的单元（安全垫，且无硬风险）。<br>`+
@@ -418,10 +422,10 @@ function render(d){
 function csvCell(v){const s=String(v==null?'':v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}
 function exportCsv(){
   if(!LAST||!LAST.rows)return;
-  const head=['序号','档位','院校','层次','专业','城市','2025位次','2024位次','2023位次','2026预测位次','预测下限','预测上限','相对把握度%','计划数','学费','兴趣','兴趣优先级','综合分','兴趣分','学校档次分','专业前景分','学科评估','一流本科专业','长学制','前景依据','预测口径'];
+  const head=['序号','档位','院校','层次','专业','城市','2025位次','2024位次','2023位次','2026预测位次','预测波动带下限','预测波动带上限','档位边界下限','档位边界上限','相对把握度%','计划数','学费','兴趣','兴趣优先级','综合分','兴趣分','学校档次分','专业前景分','学科评估','一流本科专业','长学制','前景依据','预测口径'];
   const lines=[head.join(',')];
   for(const x of LAST.rows){
-    lines.push([x.no,x.tier,x.school,x.school_tier,x.major,x.city,x.rank25,x.rank24,x.rank23,x.pred,x.band_lo,x.band_hi,x.prob_pct,x.plan,x.tuition,x.family,x.interest_rank,x.score_total,x.score_interest,x.score_school,x.score_prospect,x.disc_grade||'',x.first_class||'',x.long_track?'是':'',x.prospect_basis,x.forecast_src].map(csvCell).join(','));
+    lines.push([x.no,x.tier,x.school,x.school_tier,x.major,x.city,x.rank25,x.rank24,x.rank23,x.pred,x.band_lo,x.band_hi,x.tier_lo,x.tier_hi,x.prob_pct,x.plan,x.tuition,x.family,x.interest_rank,x.score_total,x.score_interest,x.score_school,x.score_prospect,x.disc_grade||'',x.first_class||'',x.long_track?'是':'',x.prospect_basis,x.forecast_src].map(csvCell).join(','));
   }
   const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='AI推荐80志愿.csv';document.body.appendChild(a);a.click();

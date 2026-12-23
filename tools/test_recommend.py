@@ -279,6 +279,18 @@ def main_test() -> None:
     ok('id="desc"' in html and 'id="btnGen"' in html and 'id="btnCsv"' in html,
        "页面含描述输入 / 生成 / 导出按钮")
     ok("相对把握度" in html and "不是录取概率" in html, "页面口径：相对把握度不是录取概率")
+    # ★ 2026-12-23：与任务 2 校准口径对齐（区分预测波动带 / 档位边界）
+    ok("<th>预测波动带</th>" in html and "<th>档位边界</th>" in html,
+       "推荐页表头区分「预测波动带」与「档位边界」")
+    ok("fmtBand(x.tier_lo,x.tier_hi)" in html and "fmtBand(x.band_lo,x.band_hi)" in html,
+       "推荐页行渲染分别展示档位边界与预测波动带")
+    ok("'预测波动带下限','预测波动带上限','档位边界下限','档位边界上限'" in html
+       and "x.tier_lo,x.tier_hi" in html,
+       "导出 CSV 含预测波动带与档位边界四列，且无旧「预测下限/上限」列名")
+    ok("'预测下限'" not in html and "预测带宽" not in html and "沿用引擎预测带宽" not in html,
+       "已清除旧 band 口径文案")
+    ok("校准档位边界" in html and "0.842" in html and "0.942" in html,
+       "档位说明写明校准边界系数")
     paths = {getattr(rt, "path", "") for rt in main.app.routes}
     ok("/recommend" in paths and "/api/recommend" in paths and "/api/recommend/meta" in paths,
        "路由已注册")
