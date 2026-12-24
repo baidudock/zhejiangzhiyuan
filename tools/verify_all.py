@@ -50,6 +50,37 @@ TOOLS = ROOT / "tools"
 DB = ROOT / "data" / "gaokao.db"
 AUDIT_DIR = ROOT / "data" / "audit"
 DEFAULT_OUT = AUDIT_DIR / "verify_all_latest.json"
+RECOMMENDED_WINDOWS_PYTHON = Path("C:/Python314/python.exe")
+
+
+def interpreter_hint(exe: str | None = None, plat: str | None = None,
+                     rec: Path | None = None) -> str | None:
+    """Windows 本机误用便携/默认 python（依赖未装齐）时给出解释器提示。
+
+    只提示、绝不改变退出码或门禁判定；Linux/CI 直接返回 None。
+    文案刻意避开大写 PASS/FAIL 字样，防止外部脚本抓 stdout 误判。
+    """
+    import os
+    plat = sys.platform if plat is None else plat
+    if not plat.startswith("win"):
+        return None
+    rec = RECOMMENDED_WINDOWS_PYTHON if rec is None else rec
+    if not rec.exists():
+        return None
+    cur = Path(sys.executable if exe is None else exe)
+    try:
+        same = os.path.normcase(str(cur.resolve())) == os.path.normcase(str(rec.resolve()))
+    except OSError:
+        same = os.path.normcase(str(cur)) == os.path.normcase(str(rec))
+    if same:
+        return None
+    return (
+        f"[解释器提示] 当前解释器: {cur}（Python {sys.version_info.major}.{sys.version_info.minor}）\n"
+        f"             项目依赖（xlrd/openpyxl/bs4/fastapi 等）安装在 {rec}。\n"
+        f"             若遇到 ModuleNotFoundError 模块缺失报错，请改用：\n"
+        f"             {rec} tools/verify_all.py ..."
+    )
+
 
 # 依赖外部 uvicorn 服务的端到端测试（起服务前归入 SKIP_ENV）
 SERVICE_TESTS = {
@@ -218,6 +249,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--quiet", action="store_true")
     args = ap.parse_args(argv)
+
+    hint = interpreter_hint()
+    if hint and not args.quiet:
+        print(hint, flush=True)
 
     sig_before = _db_sig()
     results: list[dict] = []

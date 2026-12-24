@@ -35,6 +35,8 @@ data/employment/*
 *.sqlite3
 
 # 临时与中间产物
+# UI 测试（test_recommend_ui_playwright.py）固定输出截图，每次运行覆盖、不入库
+output/recommend_ui_picker.png
 .tmp/
 .tmp_*/
 tmp/
