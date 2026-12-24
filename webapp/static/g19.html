@@ -79,6 +79,11 @@
     <div id="charter"></div>
   </div>
 
+  <div class="card" id="prereqCard" style="display:none">
+    <h2>前置条件核验（回原件 / OCR 交叉复核）</h2>
+    <div id="prereq"></div>
+  </div>
+
   <div class="card" id="boundaryCard">
     <h2>边界与口径一致性提示</h2>
     <div id="boundary"></div>
@@ -155,6 +160,19 @@ function init(){
       `<div class="warnbox"><b>双标消除：</b><div style="margin-top:4px">前：${esc(ds.before||"")}</div><div style="margin-top:4px">后：${esc(ds.after||"")}</div>`+
       `<div class="muted" style="margin-top:4px">${esc(ds.note||"")}</div></div>`+
       `<div class="cand" style="margin-top:8px"><b>守卫边界：</b>${esc(ch.guardrail_impact||"")}</div>`;
+  }
+  const pv = DATA.prerequisite_verification;
+  if(pv){
+    document.getElementById("prereqCard").style.display="block";
+    document.getElementById("prereq").innerHTML =
+      `<div class="note"><b>${esc(pv.verified_at)} · ${esc(pv.scope)}</b>`+
+      `<div class="muted" style="margin-top:4px">${esc(pv.write_db?"已写库":"仅核验、本轮不写库")}：${esc(pv.next_step||"")}</div></div>`+
+      (pv.items||[]).map(x=>`<div class="cand" style="margin-top:10px">`+
+        `<b>${esc(x.id)} ${esc(x.school)} ${esc(x.grad_year)} · ${esc(x.metric_code)}</b>`+
+        `<div class="muted">原件：<code>${esc(x.source)}</code></div>`+
+        `<div style="margin-top:4px">${esc(x.finding)}</div>`+
+        `<div class="muted">算术：${esc(x.arithmetic)}</div>`+
+        `<div class="warnbox" style="margin-top:4px">${esc(x.verdict)}</div></div>`).join("");
   }
   document.getElementById("sources").innerHTML =
     (DATA.evidence_sources||[]).map(s=>`<div><code>${esc(s)}</code></div>`).join("");
