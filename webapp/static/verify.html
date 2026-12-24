@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>数据正确性与功能逻辑检测门禁</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--sub:#687185;--line:#e4e7ed;
+        --ok:#1a7f4b;--okbg:#e8f6ee;--bad:#c2322c;--badbg:#fdeceb;
+        --warn:#a36b00;--warnbg:#fff5e0;--skip:#5b6478;--skipbg:#eef0f4;--acc:#2456c9}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:22px 18px 60px}
+  h1{font-size:21px;margin:0 0 4px}
+  h2{font-size:16px;margin:26px 0 10px}
+  .sub{color:var(--sub);font-size:12.5px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-top:14px}
+  .note{background:#eef3ff;border:1px solid #c8d7ff;border-radius:8px;padding:10px 14px;color:#27457e;font-size:12.5px;margin-top:12px}
+  .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+  .pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600}
+  .p-PASS{background:var(--okbg);color:var(--ok)}
+  .p-PASS_WAIVED,.p-SOFT_FAIL{background:var(--warnbg);color:var(--warn)}
+  .p-FAIL{background:var(--badbg);color:var(--bad)}
+  .p-SKIP_ENV{background:var(--skipbg);color:var(--skip)}
+  .gate{font-size:17px;font-weight:700}
+  .gate.PASS{color:var(--ok)} .gate.FAIL{color:var(--bad)}
+  .stat{display:flex;gap:18px;flex-wrap:wrap;margin-top:8px}
+  .stat div b{font-size:18px;display:block}
+  .stat div span{color:var(--sub);font-size:12px}
+  select,input[type=search]{border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit;background:#fff}
+  table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#fafbfc;color:var(--sub);font-weight:600;cursor:pointer;user-select:none;white-space:nowrap}
+  th:hover{color:var(--acc)}
+  tr:hover td{background:#fafbfd}
+  .mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+  .tier{color:var(--sub);font-size:11.5px}
+  .failbox{background:var(--badbg);border-left:3px solid var(--bad);padding:7px 10px;margin-top:4px;border-radius:4px;font-size:12px}
+  .failbox div{white-space:pre-wrap;word-break:break-all}
+  .layers{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-top:8px}
+  .layer{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:#fcfdff}
+  .layer b{display:block;color:var(--acc);font-size:13px}
+  .layer span{color:var(--sub);font-size:12px}
+  .empty{color:var(--sub);padding:20px;text-align:center}
+  a{color:var(--acc);text-decoration:none}
+  code{background:#f0f2f6;padding:1px 5px;border-radius:4px;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>数据正确性与功能逻辑 · 统一检测门禁</h1>
+  <div class="sub">把分散的 77 个测试 + 两大只读守卫编排成分层校验，退出码 + 输出双判定，杜绝软失败蒙混</div>
+
+  <div class="note">
+    <b>能力边界（AI 辅助查询，不替代权威门禁）</b>：本页只读展示 <code>tools/verify_all.py</code> 最近一次运行的结构化报告，
+    供快速核对与筛选。它<b>不触发检测、不写业务库、不跑任何 --apply</b>；权威结论以本地执行
+    <code>python tools/verify_all.py --tier ci|core|full</code> 的输出为准。AI 可辅助解读失败原因，但不替代按规则运行的真实校验。
+  </div>
+
+  <div class="card" id="guardrails">
+    <h2 style="margin-top:0">双层持续护栏（自动运行，只读）</h2>
+    <div class="layers">
+      <div class="layer"><b>CI 纯逻辑层</b><span><code>.github/workflows/validate.yml</code> 每次 push / PR 自动跑 <code>--tier ci</code>（L0 语法 + 9 项纯逻辑，不含活库）</span></div>
+      <div class="layer"><b>本地活库层（每日定时）</b><span>每日 08:00 定时跑 <code>--tier core</code>（L1/L2/核心 L3 共 31 项，需自备 data/gaokao.db）</span></div>
+    </div>
+    <div class="sub" style="margin-top:10px">
+      两层共用 <code>tools/verify_all.py</code> 单一入口与退出码 + 输出双判定；仓库不含活库，故活库门禁只能在本地/CI 自备数据环境执行，绝不跑 --apply。
+    </div>
+  </div>
+
+  <div class="card" id="strategy">
+    <h2 style="margin-top:0">检测策略分层</h2>
+    <div class="layers">
+      <div class="layer"><b>L0 · 语法</b><span>全仓 compileall，拦截语法/导入错误</span></div>
+      <div class="layer"><b>L1 · 数据不变量</b><span>healthcheck --strict（BB01–BB97 物理不可能性）+ 权威性审计 --strict</span></div>
+      <div class="layer"><b>L2 · 对齐与负向守卫</b><span>DDL/文档↔活库三守卫 + 合成漂移负向测试（守卫必须能抓不能只过）</span></div>
+      <div class="layer"><b>L3 · 功能逻辑回归</b><span>按域分组的单元/接口测试（查询、推荐、家长端、就业、信息、一流专业…）</span></div>
+      <div class="layer"><b>L4 · 端到端 UI</b><span>Playwright 真实点击（需先起 uvicorn；服务未起归为环境跳过）</span></div>
+    </div>
+    <div class="sub" style="margin-top:10px">
+      可靠性四原则：① 退出码 + 输出 FAIL 计数双判定（识别软失败）；② 四类结果区分 PASS / FAIL / SOFT_FAIL / SKIP_ENV；
+      ③ 逻辑摘要证明检测本身不写库（抗 WAL 检查点假阳性）；④ 负向测试全绿才算门禁可信。
+    </div>
+  </div>
+
+  <div class="card" id="report"><div class="empty">正在读取最近一次检测报告…</div></div>
+
+  <div class="card">
+    <h2 style="margin-top:0">操作入口（在界面中查询与筛选）</h2>
+    <div class="bar">
+      <label>层级 <select id="fTier"><option value="">全部</option></select></label>
+      <label>状态 <select id="fStatus">
+        <option value="">全部</option><option value="FAIL">硬失败</option>
+        <option value="SOFT_FAIL">软失败</option><option value="SKIP_ENV">环境跳过</option>
+        <option value="PASS">通过</option><option value="PASS_WAIVED">豁免通过</option>
+      </select></label>
+      <label>搜索 <input type="search" id="fKey" placeholder="脚本名 / 说明"></label>
+      <button id="reset">重置</button>
+      <span class="sub" id="cnt"></span>
+    </div>
+    <div style="overflow-x:auto">
+      <table id="tbl">
+        <thead><tr>
+          <th data-k="tier">层级</th><th data-k="name">检查项</th>
+          <th data-k="status">结果</th><th data-k="elapsed_s">耗时(s)</th>
+          <th data-k="note">说明 / 失败明细</th>
+        </tr></thead>
+        <tbody><tr><td colspan="5" class="empty">无报告数据</td></tr></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+<script>
+const $ = s => document.querySelector(s);
+let DATA = [], sortKey = 'tier', sortDir = 1;
+
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+const LBL={PASS:'通过',PASS_WAIVED:'豁免通过',SOFT_FAIL:'软失败',FAIL:'硬失败',SKIP_ENV:'环境跳过'};
+
+function render(){
+  const tier=$('#fTier').value, st=$('#fStatus').value, key=$('#fKey').value.trim().toLowerCase();
+  let rows=DATA.filter(r=>(!tier||r.tier===tier)&&(!st||r.status===st)&&
+    (!key||(r.name+' '+(r.detail?.note||'')+' '+(r.tail||[]).join(' ')).toLowerCase().includes(key)));
+  rows.sort((a,b)=>{
+    const x=a[sortKey]??'', y=b[sortKey]??'';
+    return (typeof x==='number'&&typeof y==='number')?(x-y)*sortDir:String(x).localeCompare(String(y))*sortDir;
+  });
+  $('#cnt').textContent=`显示 ${rows.length} / ${DATA.length} 项`;
+  $('#tbl tbody').innerHTML = rows.length ? rows.map(r=>{
+    const d=r.detail||{}, note=d.note||'';
+    let detail='';
+    if(['FAIL','SOFT_FAIL'].includes(r.status)&&r.tail&&r.tail.length){
+      detail='<div class="failbox">'+r.tail.map(t=>'<div>'+esc(t)+'</div>').join('')+'</div>';
+    }
+    return `<tr><td class="tier">${esc(r.tier)}</td><td><span class="mono">${esc(r.name)}</span></td>`+
+      `<td><span class="pill p-${esc(r.status)}">${esc(LBL[r.status]||r.status)}</span></td>`+
+      `<td>${esc(d.elapsed_s??'')}</td><td>${esc(note)}${detail}</td></tr>`;
+  }).join('') : '<tr><td colspan="5" class="empty">无匹配项</td></tr>';
+}
+
+function renderReport(j){
+  const c=j.counts||{}, box=$('#report');
+  box.innerHTML=`<h2 style="margin-top:0">最近一次检测结果 <span class="gate ${esc(j.gate)}">${esc(j.gate)}</span></h2>
+    <div class="sub">运行层级：${esc(j.tier)} ｜ 生成时间：${esc(j.generated_at)} ｜ 共 ${j.total} 项 ｜ 活库逻辑摘要未变化：${j.db_unchanged?'是':'否'}</div>
+    <div class="stat">
+      <div><b style="color:var(--ok)">${c.PASS??0}</b><span>通过</span></div>
+      <div><b style="color:var(--warn)">${c.SOFT_FAIL??0}</b><span>软失败</span></div>
+      <div><b style="color:var(--bad)">${c.FAIL??0}</b><span>硬失败</span></div>
+      <div><b style="color:var(--skip)">${c.SKIP_ENV??0}</b><span>环境跳过</span></div>
+      <div><b style="color:var(--warn)">${c.PASS_WAIVED??0}</b><span>豁免通过</span></div>
+    </div>`;
+}
+
+fetch('/api/verify/report').then(r=>r.json()).then(j=>{
+  if(j.error){$('#report').innerHTML=`<div class="empty">${esc(j.error)}<br><code>${esc(j.hint||'')}</code></div>`;return}
+  renderReport(j);
+  DATA=j.results||[];
+  const tiers=[...new Set(DATA.map(r=>r.tier))].sort();
+  $('#fTier').innerHTML='<option value="">全部</option>'+tiers.map(t=>`<option value="${esc(t)}">${esc(t)}</option>`).join('');
+  render();
+}).catch(e=>{$('#report').innerHTML='<div class="empty">读取报告失败：'+esc(e)+'</div>'});
+
+['#fTier','#fStatus','#fKey'].forEach(s=>$(s).addEventListener('input',render));
+$('#reset').onclick=()=>{$('#fTier').value='';$('#fStatus').value='';$('#fKey').value='';render()};
+document.querySelectorAll('#tbl th').forEach(th=>th.onclick=()=>{
+  const k=th.dataset.k; sortDir=(sortKey===k)?-sortDir:1; sortKey=k; render();
+});
+</script>
+</body>
+</html>

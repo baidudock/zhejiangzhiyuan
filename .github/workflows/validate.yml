@@ -1,13 +1,14 @@
 name: Validate
 
-# 只读门禁：每次 push / PR 验证代码 syntax 与纯逻辑回归。
-# 边界（重要）：仓库不含 data/ 活库（README 数据说明），因此以下检查**不在本 workflow**，
-#   在自备数据的本地/CI 环境执行：
+# 只读门禁：每次 push / PR 验证代码 syntax 与纯逻辑回归，统一走 tools/verify_all.py --tier ci。
+# 边界（重要）：仓库不含 data/ 活库（README 数据说明），因此活库门禁**不在本 workflow**，
+#   由自备数据的本地/CI 环境定时执行 `python tools/verify_all.py --tier core`（含 L1/L2/核心 L3）：
 #     - tools/healthcheck.py --strict        （需 data/gaokao.db 60 表 32 视图）
 #     - tools/data_authority_audit.py --strict（需活库 + data/employment/*.json）
 #     - tools/test_parent_perspective.py / test_parent_qa.py / test_info_ai.py（需活库）
 #     - 任何带 --apply 的脚本（写库，严禁在 CI 运行）
-# 本 workflow 的所有测试只做内存计算或写 tempfile.TemporaryDirectory，不碰 data/ 与业务库。
+# 本 workflow 仅跑 --tier ci（L0 语法 + 9 项纯逻辑），只做内存计算或写 tempfile.TemporaryDirectory，
+# 不碰 data/ 与业务库；退出码 + 输出双判定由 verify_all.py 统一负责，杜绝软失败蒙混过关。
 
 on:
   push:
@@ -41,22 +42,13 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
 
-      - name: 语法编译（全仓 .py）
-        run: python -m compileall -q webapp etl tools
+      - name: 统一门禁 CI 纯逻辑层（L0 语法 + 9 项纯逻辑回归，不依赖活库）
+        run: python tools/verify_all.py --tier ci --out data/audit/verify_ci.json
 
-      - name: 纯逻辑回归（不依赖活库）
-        run: |
-          set -euo pipefail
-          for t in \
-            test_employment_gate_regression \
-            test_blocked_refresh \
-            test_blocked_relink \
-            test_blocked_relink_deep \
-            test_charter_fee_extract \
-            test_fee_classify \
-            test_employment_extract \
-            test_pdf_batch_guard \
-            test_schema_guard_atomic; do
-            echo "=== $t ==="
-            python "tools/$t.py"
-          done
+      - name: 上传门禁报告（失败时便于定位跨会话回归）
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: verify-ci-report
+          path: data/audit/verify_ci.json
+          if-no-files-found: warn

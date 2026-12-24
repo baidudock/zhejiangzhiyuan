@@ -824,3 +824,33 @@ def plan_export(plan_id: str, fmt: str = Query("csv", pattern="^(csv|md|json)$")
 def health() -> dict[str, Any]:
     """存活检查 + 数据规模自检。"""
     return {"ok": True, "stats": service.data_stats()}
+
+
+# --------------------------------------------------------------------------
+# 数据正确性与功能逻辑检测门禁（只读展示 verify_all.py 的最近一次报告）
+# --------------------------------------------------------------------------
+@app.get("/verify", response_class=HTMLResponse)
+def verify_page() -> HTMLResponse:
+    """检测策略与结果查询页：纯壳子，数据走 /api/verify/report，不内嵌全量。"""
+    page = STATIC / "verify.html"
+    if not page.exists():
+        return HTMLResponse("<h1>检测页面未生成：webapp/static/verify.html</h1>", status_code=500)
+    return HTMLResponse(page.read_text(encoding="utf-8"),
+                        headers={"Cache-Control": "no-store, must-revalidate"})
+
+
+@app.get("/api/verify/report")
+def verify_report() -> dict[str, Any]:
+    """只读返回统一门禁最近一次的结构化报告（不触发检测、不写库）。"""
+    report = ROOT / "data" / "audit" / "verify_all_latest.json"
+    if not report.exists():
+        return {"error": "尚无检测报告，请先在本地运行统一门禁。",
+                "hint": "python tools/verify_all.py --tier core",
+                "guardrails": {
+                    "ci": ".github/workflows/validate.yml 每次 push/PR 跑 --tier ci（不含活库）",
+                    "schedule": "本地每日 08:00 定时跑 --tier core（需自备 data/gaokao.db）",
+                }}
+    try:
+        return json.loads(report.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return {"error": f"报告读取失败：{exc}"}
