@@ -70,6 +70,24 @@ def protected(path: Path) -> bool:
     return r in PROTECTED_FILES or r.startswith(PROTECTED_PREFIXES)
 
 
+def unlink_db_companions(src: Path) -> list[str]:
+    """主 .db 已删除后，同步清理其孤儿 WAL/SHM/JOURNAL 伴生文件。
+
+    背景（2026-12-24）：此前只 unlink 主 .db 和 sidecar .json，主库删掉后
+    `.db-wal` / `.db-shm` 仍留在 data/snapshots，一轮瘦身残留几十个无主文件。
+    铁律：主文件仍存在时绝不删伴生文件（可能是活动连接正在使用的 WAL）。
+    """
+    removed: list[str] = []
+    if src.exists():
+        return removed
+    for ext in ("-wal", "-shm", "-journal"):
+        p = Path(str(src) + ext)
+        if p.exists():
+            p.unlink()
+            removed.append(rel(p))
+    return removed
+
+
 def tree_size(path: Path) -> int:
     if path.is_file():
         return path.stat().st_size
@@ -345,6 +363,7 @@ def main() -> int:
             if sidecar.exists():
                 sidecar.unlink()
             report["deleted"].append(x["rel"])
+            report["deleted"].extend(unlink_db_companions(src))
             print(f"DEL 已归档且校验通过 {x['rel']}")
             continue
         sha = sha256_and_gzip(src, dst)
@@ -372,6 +391,7 @@ def main() -> int:
             if sidecar.exists():
                 sidecar.unlink()
             report["deleted"].append(x["rel"])
+            report["deleted"].extend(unlink_db_companions(src))
 
     if args.clean_cache:
         for c in caches:
