@@ -60,8 +60,8 @@
   <div class="card" id="guardrails">
     <h2 style="margin-top:0">双层持续护栏（自动运行，只读）</h2>
     <div class="layers">
-      <div class="layer"><b>CI 纯逻辑层</b><span><code>.github/workflows/validate.yml</code> 每次 push / PR 自动跑 <code>--tier ci</code>（L0 语法 + 9 项纯逻辑，不含活库）</span></div>
-      <div class="layer"><b>本地活库层（每日定时）</b><span>每日 08:00 定时跑 <code>--tier core</code>（L1/L2/核心 L3 共 31 项，需自备 data/gaokao.db）</span></div>
+      <div class="layer"><b>CI 纯逻辑层</b><span><code>.github/workflows/validate.yml</code> 每次 push / PR 自动跑 <code>--tier ci</code>（L0 语法 + 10 项纯逻辑含双判定自检，不含活库）</span></div>
+      <div class="layer"><b>本地活库层（每日定时）</b><span>每日 08:00 定时跑 <code>--tier core</code>（L0/L1/L2/核心 L3 共 32 项，需自备 data/gaokao.db）</span></div>
     </div>
     <div class="sub" style="margin-top:10px">
       两层共用 <code>tools/verify_all.py</code> 单一入口与退出码 + 输出双判定；仓库不含活库，故活库门禁只能在本地/CI 自备数据环境执行，绝不跑 --apply。

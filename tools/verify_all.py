@@ -67,6 +67,7 @@ CI_LOGIC_TESTS = [
     "test_employment_extract.py",
     "test_pdf_batch_guard.py",
     "test_schema_guard_atomic.py",
+    "test_verify_all_guard.py",
 ]
 # 文档↔活库对齐 & 负向守卫（必须「能抓不能只过」，是门禁可信度的基石）
 ALIGNMENT_TESTS = [
@@ -84,7 +85,8 @@ NEGATIVE_TESTS = [
 
 # 输出中的失败信号：抓「FAIL N (N>0)」「  FAIL  ...」明细行，排除「FAIL 0」
 _RE_FAIL_COUNT = re.compile(r"\bFAIL\s*[:=]?\s*(\d+)\b")
-_RE_FAIL_DETAIL = re.compile(r"^\s*[-*]?\s*FAIL\b", re.M)
+# 行首 FAIL 明细行：排除「FAIL 0」（单独成行时是「零失败」而非软失败）
+_RE_FAIL_DETAIL = re.compile(r"^\s*[-*]?\s*FAIL\b(?!\s*0\b)", re.M)
 _RE_PASS_COUNT = re.compile(r"\bPASS\s*[:=]?\s*(\d+)\b")
 _RE_ENV_SKIP = re.compile(r"服务未启动|服务未运行|ConnectionRefused|不能连接|先跑 python -m uvicorn")
 
@@ -210,12 +212,12 @@ def build_plan(tier: str) -> list[tuple[str, str, str, list[str]]]:
     return plan
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="统一检测门禁（只读）")
     ap.add_argument("--tier", choices=("ci", "core", "full", "ui"), default="core")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT)
     ap.add_argument("--quiet", action="store_true")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
 
     sig_before = _db_sig()
     results: list[dict] = []
