@@ -1,0 +1,178 @@
+{
+  "generated_at": "2026-12-24",
+  "updated_at": "2026-12-24（消除 8/31 口径双标，按文档已勾选项执行）",
+  "decision_by": "用户拍板（逐项口径裁决）+ 文档已勾选选项驱动（陈旧拒收候选研判_2026-12-21.md #2 ✅ 建议放行 3.86）",
+  "checkbox_source": {
+    "doc": "C:/Users/Lenovo/WorkBuddy AI/spaces/2026_12_12_18-04-09/陈旧拒收候选研判_2026-12-21.md",
+    "line": 52,
+    "item": "#2 上海电力大学 2024 further_study_rate 3.86 研究生",
+    "mark": "✅ 建议放行",
+    "reason": "原文「2024届毕业研究生中…境内升学…升学率为3.86%」，境内升学语义正确；A 层同键无值；官网 xxgk.shiep.edu.cn",
+    "interpretation": "用户勾选「建议放行 3.86」，对应文档 57 §3 方案 B（认可离校快照、对同构值一致放行），否决方案 A（降级 25.21）。"
+  },
+  "read_only": false,
+  "write_scope": "仅 K1 于 2026-12-24 按方案 B 落地写库 2 个动作（新增 3.86 + 补注 25.21）；其余 5 项仍为口径定性、未写库。",
+  "scope": "G-19 就业未决三项：3 组同源冲突 + 2 条需回原件 + 8/31 离校快照境内升学率口径",
+  "boundary": [
+    "本表是「口径裁决结论」，不是写库指令：采纳/拒绝仅定性哪条值符合 G-19 口径，不自动改指标库。",
+    "3 组冲突与 2 条需回原件均为 2019–2021 历史届次，status 台账已于 2026-12-24 08:18 结案冻结（366 条 autoclosed），重采/入库须单独解冻并走『快照→dry-run→apply→读回』全链 + 双守卫。",
+    "AI 只做证据归拢与口径建议；最终采纳以本表用户裁决为准，AI 不替代人工回原件核验。"
+  ],
+  "caliber_charter_revision": {
+    "title": "G-19 铁律修订：离校快照境内升学率带标注放行（方案 B）",
+    "adopted_via": "文档 57 §3 方案 B；由用户在《陈旧拒收候选研判_2026-12-21.md》#2 勾选 ✅ 建议放行 3.86 驱动",
+    "charter_before": "G-19 铁律要求升学率/落实率取年终口径；「8月31日/离校/初次口径」由 etl/employment_discovered_extract.py 的 _report_cutoff_reason 判为非年终口径拒收（30 处约束 + BB 守卫锁定）。",
+    "charter_after": "年终优先铁律不变；新增例外条款——「境内升学率 further_study_rate」若满足准入四条件，允许以「离校快照值（非年终）」的标注身份一致放行/保留，不按年终值使用，展示层须显式标注口径。",
+    "admission_conditions": [
+      "指标语义正确：原文明确为『境内升学率/国内深造率』，且与出国（境）深造率、合计升学率区分清楚（非公式文本、非分项满意度、非异口径错抽）",
+      "A 层同键（校/届/指标/层次）无年终值，或本值系对既有错抽值的原件订正",
+      "来源为学校官网/校方原件 PDF，可核读（source_url 指向官方域名）",
+      "报告唯一截止日为非年终（如 8/31）时，必须带 caliber_tag=离校快照(8/31) 标注，且不与年终值混排、不冒充年终口径"
+    ],
+    "guardrail_impact": "不修改 etl/employment_discovered_extract.py 的 30 处年终口径硬约束，不触碰 healthcheck.py / BB 守卫，不放开 134 条已隔离行；仅在本裁决层确立『带标注放行』口径，写库仍按『快照→dry-run→apply→读回』全链 + 双守卫单独执行。",
+    "dual_standard_resolution": {
+      "before": "浙财 25.21（8/31 快照境内升学率）已于 12-17 按原件订正入库且不标注，上海电力 3.86（同构）却暂缓不入库——同一判据两种处置，构成双标。",
+      "after": "两者一致按『离校快照境内升学率带标注放行』对待：浙财 25.21 保留在库、补『离校快照(8/31)』口径标注（不降级、不删库）；上海电力 3.86 口径定性为采纳（带同标注），写库按全链单独执行。判据统一，双标消除。",
+      "note": "浙财 25.21 入库的真实动机是『指标语义订正』（把错抽的出国深造率 11.87 改为境内升学率 25.21），而非认可 8/31 口径；本次修订显式补齐其口径标注，使语义订正与口径标注各归其位。"
+    }
+  },
+  "evidence_sources": [
+    "data/employment/xxgk_hist_93_caliber_audit_20261219.md / .json（93 条四层口径审计）",
+    "data/employment/shiep_caliber_scope_20261217.json（8/31 口径 A/B/C 分层）",
+    "data/employment/shiep_original_review_20261217.json（上海电力原件核读）",
+    "data/employment/regate_domestic_study_20261217.json（境内升学率重抽裁决）",
+    "data/employment/pending_resolutions_20261217.json（浙财 25.21 订正读回）",
+    "data/employment/employment_report_status.json（878 行 status 台账，12-24 结案）",
+    "工作区/陈旧拒收候选研判_2026-12-21.md（#2 ✅ 建议放行 3.86，用户已勾选）"
+  ],
+  "items": [
+    {
+      "id": "C1",
+      "group": "同源冲突",
+      "school": "中国石油大学（北京）",
+      "grad_year": 2019,
+      "metric_code": "employment_rate",
+      "level_scope": "全体",
+      "decision": "采纳 96.97 / 拒绝 96.18",
+      "verdict": "ADOPT",
+      "chosen_value": 96.97,
+      "candidates": [
+        {"value": 96.97, "evidence": "「2019届全校总体就业率为96.97%，其中本科就业率为96.10%，研究生就业率为97.78%」", "verdict": "采纳"},
+        {"value": 96.18, "evidence": "「近五年，我校毕业生平均就业率为96.18%，近三年稳定在97%左右」", "verdict": "拒绝"}
+      ],
+      "reason": "96.18 是近五年平均值，不是 2019 当年实测值，属跨年均值误抽；96.97 明确标注『2019届全校总体就业率』且有本科 96.10/研究生 97.78 分层自洽佐证，口径干净。",
+      "db_action": "口径定性为可采；该届次已随历史队列结案冻结，暂不写库，若解冻按 96.97 入库。",
+      "status_ledger": "autoclosed / gate_rejected"
+    },
+    {
+      "id": "C2",
+      "group": "同源冲突",
+      "school": "运城学院",
+      "grad_year": 2019,
+      "metric_code": "overseas_study_rate",
+      "level_scope": "全体",
+      "decision": "采纳 0.36 / 拒绝 100.0",
+      "verdict": "ADOPT",
+      "chosen_value": 0.36,
+      "candidates": [
+        {"value": 0.36, "evidence": "「2019届毕业生中，共有19人选择出国（境）深造（0.36%）」", "verdict": "采纳"},
+        {"value": 100.0, "evidence": "「…(各项就业人数之和)÷毕业生总人数×100.00%」——就业率计算公式文本", "verdict": "拒绝"}
+      ],
+      "reason": "100.0 出自就业率计算公式模板片段，不是实测出国率（命中冲突审计硬规则）；0.36 有明确人数 19 人，与邻年 2020 的 0.43（24人）自洽（差 0.07）。",
+      "db_action": "口径定性为可采；历史队列已冻结，暂不写库，若解冻按 0.36 入库。",
+      "status_ledger": "autoclosed / gate_rejected"
+    },
+    {
+      "id": "C3",
+      "group": "同源冲突",
+      "school": "山西财经大学",
+      "grad_year": 2021,
+      "metric_code": "graduation_rate",
+      "level_scope": "未知（两值分母不同）",
+      "decision": "暂缓，需回原件确认层次归属",
+      "verdict": "DEFER",
+      "chosen_value": null,
+      "candidates": [
+        {"value": 74.37, "evidence": "「合计就业4364人，未就业1504人，毕业去向落实率为74.37%」（4364/5868=74.37%，总人数5868）", "verdict": "暂缓"},
+        {"value": 69.38, "evidence": "「合计就业2970人，未就业1311人，毕业去向落实率为69.38%」（2970/4281=69.38%，总人数4281）", "verdict": "暂缓"}
+      ],
+      "reason": "两值各自内部算术自洽，但对应不同人群（分母 5868 vs 4281，差 1587 人），原文片段未给出学历层次标签，无法判定哪个是『全体』、哪个是本科生/研究生分项。强行选一等于猜口径，违反『无原件不采信』铁律。",
+      "db_action": "维持不入库；须回 2021 原件确认两值的学历层次后再定。",
+      "status_ledger": "autoclosed / gate_rejected"
+    },
+    {
+      "id": "R1",
+      "group": "需回原件",
+      "school": "山东大学",
+      "grad_year": 2020,
+      "metric_code": "overseas_study_rate",
+      "level_scope": "全体",
+      "decision": "采纳 6.02（保留原件复核）",
+      "verdict": "ADOPT",
+      "chosen_value": 6.02,
+      "candidates": [
+        {"value": 6.02, "evidence": "「2020届毕业生出国（境）学习958人，出国（境）留学率为6.02%」", "verdict": "采纳"}
+      ],
+      "reason": "口径清晰、有明确人数 958 人自洽；审计标记的『跨年突变』源于邻年 2019 的 37.38（『境内升学和出国境的比例』异口径）与 2021 的 81.1（『占全校出国境留学深造人数的81.10%』QS前200占比）均为错抽异口径，并非 6.02 本身可疑。核验原件后可作为 6.02 入库。",
+      "db_action": "口径定性为可采；活库已有山东大学 2020 境内升学率 28.03，补出国率需回原件复核后按数据变更铁律单独执行。",
+      "status_ledger": "ok（报告可用，指标未入库）"
+    },
+    {
+      "id": "R2",
+      "group": "需回原件",
+      "school": "运城学院",
+      "grad_year": 2020,
+      "metric_code": "overseas_study_rate",
+      "level_scope": "全体",
+      "decision": "采纳 0.43（保留原件复核）",
+      "verdict": "ADOPT",
+      "chosen_value": 0.43,
+      "candidates": [
+        {"value": 0.43, "evidence": "「2020届毕业生中，共有24人选择出国（境）深造(0.43%)」（OCR）", "verdict": "采纳"}
+      ],
+      "reason": "口径清晰、有明确人数 24 人；与 2019 采纳值 0.36（19人）构成连续序列，自洽。审计标记的跨年突变源于 2019 的 100.0 公式伪值（已在 C2 拒绝）。OCR 数值回原件核验后可入库。",
+      "db_action": "口径定性为可采；status 台账唯一 need_original，回原件核验 OCR 数值后单独执行入库。",
+      "status_ledger": "autoclosed / need_original"
+    },
+    {
+      "id": "K1",
+      "group": "8/31 口径",
+      "school": "上海电力大学（及同构的浙江财经大学）",
+      "grad_year": 2024,
+      "metric_code": "further_study_rate",
+      "level_scope": "研究生 3.86 / 本科生 25.21",
+      "decision": "采纳 3.86 与 25.21 一致放行（方案 B：离校快照境内升学率带标注放行，消除双标）",
+      "verdict": "ADOPT",
+      "chosen_value": 3.86,
+      "caliber_tag": "离校快照(8/31)",
+      "checkbox_source": "陈旧拒收候选研判_2026-12-21.md #2 ✅ 建议放行 3.86",
+      "candidates": [
+        {"value": 3.86, "evidence": "上海电力 2024 毕业研究生 50 人境内升学 3.86%（50/1295=3.861%），报告唯一截止日 2024-08-31；原文境内升学语义正确、A 层同键无值、官网 xxgk.shiep.edu.cn", "verdict": "采纳（带离校快照标注）"},
+        {"value": 25.21, "evidence": "浙江财经 2024 本科境内升学率 25.21（1030/4086≈25.21%），同为 8/31 快照报告；已于 2026-12-17 按原件订正入库（metric 216）", "verdict": "保留在库，补离校快照标注"}
+      ],
+      "reason": "按用户勾选（#2 ✅ 建议放行 3.86）采纳文档 57 §3 方案 B：年终优先铁律不变，新增『离校快照境内升学率带标注放行』例外条款，四准入条件均满足——3.86 境内升学语义正确（与出国率 0.23、合计值区分）、A 层同键无年终值、官网原件可核、报告仅 8/31 快照须带标注。浙财 25.21 同构且已按原件语义订正入库，两者一致放行并统一标注 caliber_tag=离校快照(8/31)，判据统一、双标消除。",
+      "db_action": "已于 2026-12-24 20:19 按全链落地写库：新增 metric 537 上海电力 2024 研究生 3.86 + 给 metric 216 浙财 25.21 补 [CALIBER_TAG:离校快照(8/31)] 标注（509→510，双守卫全绿）；展示层 analysis.py/index.html 已显著标注『离校快照·非年终』，不与年终值比较。",
+      "consistency_note": "双标已消除（方案 B）：3.86 与浙财 25.21 同为『离校快照境内升学率带标注放行』，不再出现『25.21 进库无标注、3.86 暂缓』的同判据两处置。详见 caliber_charter_revision。",
+      "status_ledger": "ok（报告可用，3.86 口径采纳待写库，25.21 在库待补标注）"
+    }
+  ],
+  "summary": {
+    "total": 6,
+    "ADOPT": 5,
+    "DEFER": 1,
+    "write_db_now": 2,
+    "dual_standard_resolved": true,
+    "note": "C1(96.97)、C2(0.36)、R1(6.02)、R2(0.43)、K1(3.86 与 25.21 一致放行，带离校快照标注) 共 5 条口径定性为采纳；仅 C3(山西财经层次不明) 暂缓。用户勾选 #2 ✅ 驱动方案 B 消除 8/31 双标。K1 已于 2026-12-24 20:19 落地写库（2 个动作：新增上海电力 3.86 metric 537 + 给浙财 25.21 metric 216 补口径标注），双守卫全绿，余 4 条采纳仍待各自前置条件、本轮不写库。",
+    "k1_write": {
+      "applied_at": "2026-12-24",
+      "actions": 2,
+      "db_rows_before": 509,
+      "db_rows_after": 510,
+      "insert": "metric 537 上海电力 2024 研究生 further_study_rate=3.86 [CALIBER_TAG:离校快照(8/31)]",
+      "annotate": "metric 216 浙财 2024 本科 25.21 note 追加 [CALIBER_TAG:离校快照(8/31)]",
+      "snapshot": "data/snapshots/gaokao_20261224_201912_g19_caliber_tag_pre_apply.db",
+      "report": "data/employment/g19_caliber_tag_applied_20261224.json",
+      "gates": "healthcheck --strict rc=0 / data_authority_audit --strict 0 错 0 警 / BB95 文档42对齐通过"
+    }
+  }
+}

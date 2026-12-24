@@ -207,7 +207,7 @@ def school_level_employment(school_ids: list[str]) -> dict[str, Any]:
             rows.extend(_rows(con, f"""SELECT m.school_id, s.name AS school_name,
                        m.metric_id, m.metric_code, m.value_num, m.unit, m.grad_year,
                        m.level_scope, m.source_title, m.source_url,
-                       m.source_type, m.confidence
+                       m.source_type, m.confidence, coalesce(m.note, '') AS note
                   FROM ref_employment_metric m
                   JOIN core_school s ON s.school_id = m.school_id
                  WHERE m.school_id IN ({ph}) AND m.grad_year IS NOT NULL AND {LIVE}
@@ -219,12 +219,19 @@ def school_level_employment(school_ids: list[str]) -> dict[str, Any]:
     for r in rows:
         cn, note = SCHOOL_METRIC_CN.get(
             r["metric_code"], (r["metric_code"], "按校方报告原文口径"))
+        # ★ 2026-12-24 G-19 方案 B：离校快照口径行带 [CALIBER_TAG:...] 标注，
+        #   必须显著透出，不得与年终值混排、不冒充年终口径。
+        caliber_tag = ""
+        if "[CALIBER_TAG:" in r["note"]:
+            caliber_tag = r["note"].split("[CALIBER_TAG:", 1)[1].split("]", 1)[0]
+            note = f"{note}（离校快照口径，非年终值）"
         e = grouped.setdefault(r["school_id"], {
             "school_id": r["school_id"], "school_name": r["school_name"],
             "metrics": []})
         e["metrics"].append({
             "metric_id": r["metric_id"], "metric_code": r["metric_code"],
             "metric_name": cn, "caliber_note": note,
+            "caliber_tag": caliber_tag,
             "value": r["value_num"], "unit": r["unit"] or "%",
             "grad_year": r["grad_year"], "level_scope": r["level_scope"] or "全体",
             "source_title": r["source_title"], "source_url": r["source_url"],

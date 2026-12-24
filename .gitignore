@@ -23,6 +23,8 @@ data/registry/*
 !data/employment/
 data/employment/*
 !data/employment/official_urls.json
+!data/employment/g19_pending_decisions_20261224.json
+!data/employment/g19_caliber_tag_applied_20261224.json
 
 # 数据库与快照
 *.db

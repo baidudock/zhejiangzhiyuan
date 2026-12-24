@@ -207,6 +207,7 @@
   <a class="tab" href="/recommend" style="border-color:var(--line)">AI 辅助推荐 · 80 志愿</a>
   <a class="tab" href="/admit2025" style="border-color:var(--line)">2025 查询工作台</a>
   <a class="tab" href="/verify" style="border-color:var(--line)">数据检测门禁</a>
+  <a class="tab" href="/g19" style="border-color:var(--line)">G-19 口径裁决</a>
   <div class="tabs">
     <div class="tab on" data-view="generate">生成方案</div>
     <div class="tab" data-view="history">方案历史</div>
@@ -1909,7 +1910,7 @@ async function loadReport() {
     const se = r.school_employment || {};
     const seRows = (se.schools || []).flatMap(s => (s.metrics || []).map(m =>
       `<tr><td>${esc(s.school_name)}</td>
-        <td>${esc(m.metric_name)}<div class="hint">${esc(m.caliber_note || '')}</div></td>
+        <td>${esc(m.metric_name)}${m.caliber_tag ? ` <span class="pill warn">${esc(m.caliber_tag)}·非年终</span>` : ''}<div class="hint">${esc(m.caliber_note || '')}</div></td>
         <td class="num">${m.unit === '%' ? fmt(m.value) + '%' : fmt(m.value) + esc(m.unit || '')}</td>
         <td>${esc(m.grad_year ?? '—')}<div class="hint">${esc(m.level_scope || '全体')}</div></td>
         <td class="hint">${esc(m.source_title || '校方就业质量报告')}
@@ -1922,7 +1923,8 @@ async function loadReport() {
           <th class="num">数值</th><th>届次 / 学历层</th><th>校方原文</th></tr></thead>
           <tbody>${seRows.join('')}</tbody></table></div>
         <div class="hint" style="margin-top:8px">校级指标只反映该校整体，
-          <b>不代表您报的这个专业的就业情况</b>；专业级命中不了就写未收录，不用校级数顶替。</div>
+          <b>不代表您报的这个专业的就业情况</b>；专业级命中不了就写未收录，不用校级数顶替。
+          标有「离校快照·非年终」的数值取自校方 8/31 离校口径报告，<b>仅作同口径参考，不与年终值比较、不冒充年终口径</b>。</div>
       </div>` : '';
 
     // 校级就业数据届次可用性：某届没发布 ≠ 这所学校没有任何就业数据。

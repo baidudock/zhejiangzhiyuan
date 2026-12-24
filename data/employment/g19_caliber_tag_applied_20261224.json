@@ -1,0 +1,56 @@
+{
+ "generated_at": "2026-12-24T20:24:47+08:00",
+ "mode": "apply",
+ "caliber_tag": "[CALIBER_TAG:离校快照(8/31)]",
+ "state_before": {
+  "rows": 509
+ },
+ "state_after": {
+  "rows": 510,
+  "readback_ok": true
+ },
+ "insert": {
+  "metric_id": 537,
+  "school_id": "S4131010256",
+  "metric_code": "further_study_rate",
+  "grad_year": 2024,
+  "level_scope": "研究生",
+  "value_num": 3.86,
+  "source_type": "official_school",
+  "source_url": "https://xxgk.shiep.edu.cn/_upload/article/files/75/4a/24684898472c8756be555c5dd39f/2fe91318-b673-4997-9d2c-8835b8f81953.pdf",
+  "confidence": "high"
+ },
+ "annotate": {
+  "metric_id": 216,
+  "value_num": 25.21,
+  "has_tag": true
+ },
+ "readback": [
+  {
+   "metric_id": 216,
+   "value_num": 25.21,
+   "has_tag": true
+  },
+  {
+   "metric_id": 537,
+   "value_num": 3.86,
+   "has_tag": true
+  }
+ ],
+ "gates": [
+  {
+   "check": "healthcheck_strict",
+   "rc": 0,
+   "pass": true
+  },
+  {
+   "check": "authority_audit_strict",
+   "rc": 0,
+   "pass": true
+  }
+ ],
+ "applied": true,
+ "snapshot": "data\\snapshots\\gaokao_20261224_201912_g19_caliber_tag_pre_apply.db",
+ "snapshot_sha256": "c8cfad7f7fe2ad0cffd61feca9b14557776b7267aa4d1b9c8a7470ade9090827",
+ "note": "写入于首轮 --apply 成功；双守卫耗时较长致进程在写报告前中断，已独立复跑双守卫全绿并补记本报告。"
+}

@@ -854,3 +854,28 @@ def verify_report() -> dict[str, Any]:
         return json.loads(report.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
         return {"error": f"报告读取失败：{exc}"}
+
+
+# --------------------------------------------------------------------------
+# G-19 未决三项拍板裁决（只读展示结构化口径裁决台账）
+# --------------------------------------------------------------------------
+@app.get("/g19", response_class=HTMLResponse)
+def g19_page() -> HTMLResponse:
+    """G-19 口径裁决查询页：纯壳子，数据走 /api/g19/decisions，不内嵌全量。"""
+    page = STATIC / "g19.html"
+    if not page.exists():
+        return HTMLResponse("<h1>裁决页面未生成：webapp/static/g19.html</h1>", status_code=500)
+    return HTMLResponse(page.read_text(encoding="utf-8"),
+                        headers={"Cache-Control": "no-store, must-revalidate"})
+
+
+@app.get("/api/g19/decisions")
+def g19_decisions() -> dict[str, Any]:
+    """只读返回 G-19 未决三项的结构化口径裁决结论（不写库、不触发重抽）。"""
+    p = ROOT / "data" / "employment" / "g19_pending_decisions_20261224.json"
+    if not p.exists():
+        return {"error": "尚无裁决台账。"}
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return {"error": f"裁决台账读取失败：{exc}"}

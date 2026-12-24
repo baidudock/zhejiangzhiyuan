@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>G-19 就业未决三项 · 口径裁决</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--sub:#687185;--line:#e4e7ed;
+        --ok:#1a7f4b;--okbg:#e8f6ee;--warn:#a36b00;--warnbg:#fff5e0;--acc:#2456c9}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .wrap{max-width:1180px;margin:0 auto;padding:22px 18px 60px}
+  h1{font-size:21px;margin:0 0 4px}
+  h2{font-size:16px;margin:24px 0 10px}
+  .sub{color:var(--sub);font-size:12.5px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-top:14px}
+  .note{background:#eef3ff;border:1px solid #c8d7ff;border-radius:8px;padding:10px 14px;color:#27457e;font-size:12.5px;margin-top:12px}
+  .warnbox{background:var(--warnbg);border:1px solid #f0d999;border-radius:8px;padding:10px 14px;color:#7a5000;font-size:12.5px;margin-top:12px}
+  .bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+  .pill{display:inline-block;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600}
+  .p-ADOPT{background:var(--okbg);color:var(--ok)}
+  .p-DEFER{background:var(--warnbg);color:var(--warn)}
+  .stat{display:flex;gap:18px;flex-wrap:wrap;margin-top:8px}
+  .stat div b{font-size:18px;display:block}
+  .stat div span{color:var(--sub);font-size:12px}
+  select,input[type=search]{border:1px solid var(--line);border-radius:6px;padding:6px 10px;font:inherit;background:#fff}
+  table{width:100%;border-collapse:collapse;margin-top:10px;font-size:13px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);vertical-align:top}
+  th{background:#fafbfc;color:var(--sub);font-weight:600;cursor:pointer;user-select:none;white-space:nowrap}
+  th:hover{color:var(--acc)}
+  tr:hover td{background:#fafbfd}
+  .mono{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+  .cand{margin:3px 0;font-size:12px}
+  .cand .v{font-weight:700}
+  .cand .no{color:var(--warn)}
+  .cand .yes{color:var(--ok)}
+  .muted{color:var(--sub);font-size:12px}
+  a{color:var(--acc);text-decoration:none}
+  code{background:#f0f2f6;padding:1px 5px;border-radius:4px;font-size:12px}
+  .empty{color:var(--sub);padding:20px;text-align:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>G-19 就业未决三项 · 口径裁决</h1>
+  <div class="sub">3 组同源冲突 + 2 条需回原件 + 8/31 离校快照境内升学率口径 · 逐项证据与采纳/暂缓结论</div>
+
+  <div class="note">
+    <b>能力边界：</b>本页是「口径裁决结论」的只读查询，<b>不写库、不触发重抽、不自动采纳</b>。裁决只定性哪条值符合 G-19 口径；
+    历史届次（2019–2021）status 台账已于 2026-12-24 结案冻结，真正入库须单独解冻并走「快照→dry-run→apply→读回」全链 + 双守卫。
+    AI 仅做证据归拢与口径建议，不替代人工回原件核验。
+  </div>
+
+  <div class="card">
+    <div class="bar">
+      <label>分组 <select id="fGroup"><option value="">全部</option></select></label>
+      <label>裁决 <select id="fVerdict"><option value="">全部</option><option value="ADOPT">采纳</option><option value="DEFER">暂缓</option></select></label>
+      <input type="search" id="fQ" placeholder="搜索院校 / 指标 / 结论…">
+      <span class="muted" id="cnt"></span>
+    </div>
+    <div class="stat" id="stat"></div>
+    <table id="tbl">
+      <thead><tr>
+        <th data-k="id">ID</th>
+        <th data-k="group">分组</th>
+        <th data-k="school">院校</th>
+        <th data-k="grad_year">届次</th>
+        <th data-k="decision">裁决结论</th>
+        <th>候选值 / 证据</th>
+        <th>理由与执行</th>
+      </tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="empty" id="empty" style="display:none">无匹配条目</div>
+  </div>
+
+  <div class="card" id="charterCard" style="display:none">
+    <h2>口径铁律修订（方案 B · 消除 8/31 双标）</h2>
+    <div id="charter"></div>
+  </div>
+
+  <div class="card" id="boundaryCard">
+    <h2>边界与口径一致性提示</h2>
+    <div id="boundary"></div>
+  </div>
+
+  <div class="card">
+    <h2>证据来源</h2>
+    <div id="sources" class="muted"></div>
+  </div>
+</div>
+<script>
+const API = "/api/g19/decisions";
+let DATA = null, ROWS = [], sortK = "id", sortAsc = true;
+
+function esc(s){return String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));}
+function pill(v){return `<span class="pill p-${v}">${v==="ADOPT"?"采纳":"暂缓"}</span>`;}
+function candHtml(c){
+  const cls = /采纳/.test(c.verdict) ? "yes" : "no";
+  return `<div class="cand"><span class="v mono">${esc(c.value)}</span> <span class="${cls}">[${esc(c.verdict)}]</span> `
+       + `<span class="muted">${esc(c.evidence)}</span></div>`;
+}
+function render(){
+  const g=document.getElementById("fGroup").value;
+  const v=document.getElementById("fVerdict").value;
+  const q=document.getElementById("fQ").value.trim().toLowerCase();
+  ROWS = DATA.items.filter(r=>{
+    if(g && r.group!==g) return false;
+    if(v && r.verdict!==v) return false;
+    if(q && !JSON.stringify(r).toLowerCase().includes(q)) return false;
+    return true;
+  });
+  ROWS.sort((a,b)=>{
+    const x=a[sortK], y=b[sortK];
+    if(typeof x==="number" && typeof y==="number") return sortAsc?x-y:y-x;
+    return sortAsc?String(x).localeCompare(String(y),"zh"):String(y).localeCompare(String(x),"zh");
+  });
+  const tb=document.querySelector("#tbl tbody");
+  tb.innerHTML=ROWS.map(r=>`<tr>
+    <td class="mono">${esc(r.id)}</td>
+    <td>${esc(r.group)}</td>
+    <td><b>${esc(r.school)}</b><div class="muted">${esc(r.metric_code)} · ${esc(r.level_scope)}</div></td>
+    <td class="mono">${esc(r.grad_year)}</td>
+    <td>${pill(r.verdict)}<div class="muted">${esc(r.decision)}</div></td>
+    <td>${(r.candidates||[]).map(candHtml).join("")}</td>
+    <td>${esc(r.reason)}<div class="muted" style="margin-top:6px">执行：${esc(r.db_action)}</div>
+        <div class="muted">台账：${esc(r.status_ledger)}</div>
+        ${r.consistency_note?`<div class="warnbox" style="margin-top:6px">${esc(r.consistency_note)}</div>`:""}</td>
+  </tr>`).join("");
+  document.getElementById("cnt").textContent = `显示 ${ROWS.length} / ${DATA.items.length} 条`;
+  document.getElementById("empty").style.display = ROWS.length?"none":"block";
+}
+function init(){
+  const groups=[...new Set(DATA.items.map(r=>r.group))];
+  const gs=document.getElementById("fGroup");
+  groups.forEach(g=>gs.insertAdjacentHTML("beforeend",`<option value="${esc(g)}">${esc(g)}</option>`));
+  const s=DATA.summary;
+  document.getElementById("stat").innerHTML =
+    `<div><b>${s.total}</b><span>裁决条目</span></div>`+
+    `<div><b style="color:var(--ok)">${s.ADOPT}</b><span>采纳（口径定性）</span></div>`+
+    `<div><b style="color:var(--warn)">${s.DEFER}</b><span>暂缓</span></div>`+
+    `<div><b>${s.write_db_now}</b><span>本轮写库</span></div>`;
+  document.getElementById("boundary").innerHTML =
+    (DATA.boundary||[]).map(b=>`<div class="cand">• ${esc(b)}</div>`).join("");
+  const ch = DATA.caliber_charter_revision;
+  if(ch){
+    document.getElementById("charterCard").style.display="block";
+    const conds=(ch.admission_conditions||[]).map((c,i)=>`<li>${esc(c)}</li>`).join("");
+    const ds=ch.dual_standard_resolution||{};
+    document.getElementById("charter").innerHTML =
+      `<div class="note"><b>${esc(ch.title)}</b><div class="muted" style="margin-top:4px">依据：${esc(ch.adopted_via)}</div></div>`+
+      `<div class="cand" style="margin-top:10px"><b>修订前：</b>${esc(ch.charter_before)}</div>`+
+      `<div class="cand"><b>修订后：</b>${esc(ch.charter_after)}</div>`+
+      `<div style="margin-top:10px"><b>准入四条件（缺一不可）：</b><ol style="margin:6px 0 0;padding-left:22px">${conds}</ol></div>`+
+      `<div class="warnbox"><b>双标消除：</b><div style="margin-top:4px">前：${esc(ds.before||"")}</div><div style="margin-top:4px">后：${esc(ds.after||"")}</div>`+
+      `<div class="muted" style="margin-top:4px">${esc(ds.note||"")}</div></div>`+
+      `<div class="cand" style="margin-top:8px"><b>守卫边界：</b>${esc(ch.guardrail_impact||"")}</div>`;
+  }
+  document.getElementById("sources").innerHTML =
+    (DATA.evidence_sources||[]).map(s=>`<div><code>${esc(s)}</code></div>`).join("");
+  document.querySelectorAll("#tbl th[data-k]").forEach(th=>th.onclick=()=>{
+    const k=th.dataset.k; sortAsc = (sortK===k)?!sortAsc:true; sortK=k; render();
+  });
+  gs.onchange=render;
+  document.getElementById("fVerdict").onchange=render;
+  document.getElementById("fQ").oninput=render;
+  render();
+}
+fetch(API).then(r=>r.json()).then(d=>{
+  if(d.error){document.querySelector(".card").insertAdjacentHTML("afterbegin",`<div class="warnbox">${esc(d.error)}</div>`);return;}
+  DATA=d; init();
+}).catch(e=>document.querySelector(".card").insertAdjacentHTML("afterbegin",`<div class="warnbox">加载失败：${esc(e)}</div>`));
+</script>
+</body>
+</html>
