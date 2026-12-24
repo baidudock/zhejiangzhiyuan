@@ -1,0 +1,232 @@
+{
+ "generated_at": "2026-12-24T22:55:31+08:00",
+ "mode": "apply",
+ "state_before": {
+  "rows": 510,
+  "max_metric_id": 537,
+  "existing": [
+   {
+    "key": "C1",
+    "dup": 0
+   },
+   {
+    "key": "C2",
+    "dup": 0
+   },
+   {
+    "key": "R1",
+    "dup": 0
+   },
+   {
+    "key": "R2",
+    "dup": 0
+   },
+   {
+    "key": "C3a",
+    "dup": 0
+   },
+   {
+    "key": "C3b",
+    "dup": 0
+   }
+  ]
+ },
+ "preflight_errors": [],
+ "insert": [
+  {
+   "key": "C1",
+   "school_id": "S4111011414",
+   "school_name": "中国石油大学(北京)",
+   "metric_code": "employment_rate",
+   "grad_year": 2019,
+   "level_scope": "全体",
+   "value_num": 96.97,
+   "unit": "%",
+   "source_type": "official_school",
+   "source_title": "中国石油大学（北京）2019年毕业生就业质量年度报告",
+   "source_url": "https://www.cup.edu.cn/openinfo/xxgklm/jxzl/9313984.htm",
+   "confidence": "high",
+   "note": "[G-19 裁决回原件入库 2026-12-24 · C1] 原文「2019届全校总体就业率为96.97%，其中本科就业率为96.10%，研究生就业率为97.78%」（1.2.1 总体就业状况，分层自洽）；同键 96.18 系「近五年平均就业率」误抽，已拒。原件 https://www.cup.edu.cn/openinfo/xxgklm/jxzl/9313984.htm；依据文档 57 §2 与台账 g19_pending_decisions_20261224.json。",
+   "metric_id": 538
+  },
+  {
+   "key": "C2",
+   "school_id": "S4114010123",
+   "school_name": "运城学院",
+   "metric_code": "overseas_study_rate",
+   "grad_year": 2019,
+   "level_scope": "全体",
+   "value_num": 0.36,
+   "unit": "%",
+   "source_type": "official_school",
+   "source_title": "运城学院2019届毕业生就业质量年度报告",
+   "source_url": "https://www.ycu.edu.cn/upload/20211103104841266.pdf",
+   "confidence": "high",
+   "note": "[G-19 裁决回原件入库 2026-12-24 · C2] 原文「2019届毕业生中，共有19人选择出国（境）深造（0.36%）」（19 人自洽，与 2020 采纳值 0.43/24 人连续）；同键 100.0 出自「÷毕业生总人数×100%」公式文本，非实测，已拒。原件 https://www.ycu.edu.cn/upload/20211103104841266.pdf；依据文档 57 §2 与台账。",
+   "metric_id": 539
+  },
+  {
+   "key": "R1",
+   "school_id": "S4137010422",
+   "school_name": "山东大学",
+   "metric_code": "overseas_study_rate",
+   "grad_year": 2020,
+   "level_scope": "全体",
+   "value_num": 6.02,
+   "unit": "%",
+   "source_type": "official_school",
+   "source_title": "山东大学2020届毕业生就业质量报告",
+   "source_url": "https://www.job.sdu.edu.cn/info/1068/30658.htm",
+   "confidence": "high",
+   "note": "[G-19 裁决回原件入库 2026-12-24 · R1 原件已复核] 原文「2020届毕业生出国（境）学习958人，出国（境）留学率为6.02%」，与同段「出国（境）987人、率6.21%」（958 学习+29 工作=987）自洽；958/6.02%≈15914 与 987/6.21%≈15894 一致。跨年突变源于邻年 2019 的 37.38 / 2021 的 81.1 异口径错抽，非本值问题。原件 https://www.job.sdu.edu.cn/info/1068/30658.htm；依据文档 57 §3.5。",
+   "metric_id": 540
+  },
+  {
+   "key": "R2",
+   "school_id": "S4114010123",
+   "school_name": "运城学院",
+   "metric_code": "overseas_study_rate",
+   "grad_year": 2020,
+   "level_scope": "全体",
+   "value_num": 0.43,
+   "unit": "%",
+   "source_type": "official_school",
+   "source_title": "运城学院2020届毕业生就业质量年度报告",
+   "source_url": "https://www.ycu.edu.cn/upload/20211101180058288.pdf",
+   "confidence": "high",
+   "note": "[G-19 裁决回原件入库 2026-12-24 · R2 OCR 双页交叉核验] p16 毕业去向表「出国、出境 24 0.43%」与 p25 正文「共有24人选择出国(境)深造(0.43%)」双处一致；24/0.43%≈5581 与同表 2276/40.58%≈5609 一致；与 2019 采纳值 0.36 连续。status 台账 need_original 前置已满足。原件 https://www.ycu.edu.cn/upload/20211101180058288.pdf；依据文档 57 §3.5。",
+   "metric_id": 541
+  },
+  {
+   "key": "C3a",
+   "school_id": "S4114010125",
+   "school_name": "山西财经大学",
+   "metric_code": "graduation_rate",
+   "grad_year": 2021,
+   "level_scope": "全体",
+   "value_num": 74.37,
+   "unit": "%",
+   "source_type": "official_school",
+   "source_title": "山西财经大学2021年度毕业生就业质量报告",
+   "source_url": "https://xxgk.sxufe.edu.cn/info/1027/12824.htm",
+   "confidence": "high",
+   "note": "[G-19 裁决回原件入库 2026-12-24 · C3 全体] 原文「一、总体就业情况：我校2021届共有毕业生5868人（本科4281+硕士1562+博士25）…合计就业4364人、未就业1504人，毕业去向落实率为74.37%」（4364/5868=74.37%）。与本科生分项 69.38 层次不同、不构成同键冲突；数据截止 2021-12-31。原件 https://xxgk.sxufe.edu.cn/info/1027/12824.htm；依据文档 57 §3.5。",
+   "metric_id": 542
+  },
+  {
+   "key": "C3b",
+   "school_id": "S4114010125",
+   "school_name": "山西财经大学",
+   "metric_code": "graduation_rate",
+   "grad_year": 2021,
+   "level_scope": "本科生",
+   "value_num": 69.38,
+   "unit": "%",
+   "source_type": "official_school",
+   "source_title": "山西财经大学2021年度毕业生就业质量报告",
+   "source_url": "https://xxgk.sxufe.edu.cn/info/1027/12824.htm",
+   "confidence": "high",
+   "note": "[G-19 裁决回原件入库 2026-12-24 · C3 本科生分项] 原文「在4281名本科生中…合计就业2970人、未就业1311人，毕业去向落实率为69.38%」（2970/4281=69.38%），本科专业表「总计 4281 2970 1311 69.38」交叉印证。按 level_scope=本科生 与全校 74.37 分列，不混为同键；数据截止 2021-12-31。原件 https://xxgk.sxufe.edu.cn/info/1027/12824.htm；依据文档 57 §3.5。",
+   "metric_id": 543
+  }
+ ],
+ "expected_rows_before": 510,
+ "expected_rows_after": 516,
+ "gates": [
+  {
+   "check": "healthcheck_strict",
+   "rc": 0,
+   "pass": true,
+   "tail": [
+    "  PASS  BB94 DDL 真源一致（无副本/主键正确/活库未漂移）: 0",
+    "  PASS  BB95 DB 信息清单与活库一致（表行数/视图数/覆盖率）: 0",
+    "  PASS  BB96 数据模型报告与活库一致（表规模/结论/一分一段）: 0",
+    "  PASS  BB75 国家体检基线 token 可解析: 0",
+    "",
+    "全部通过"
+   ]
+  },
+  {
+   "check": "authority_audit_strict",
+   "rc": 0,
+   "pass": true,
+   "tail": [
+    "  就业报告索引 128 条；官方正文页 32 / 官方 PDF 41 / huaue 待替换 55 / 其他 0（官方占比 57.0%）",
+    "  D级社会评价标签 3069 行（非官方 / 禁止入引擎）",
+    "  学科级D级社会评价 49602 行（非官方 / 禁止入引擎） / 与A级学科评估同名重叠 36962",
+    "  一流本科专业建设点 3106 行（教育部官方名单，分省公开 + 部属高校校方公布）",
+    "  错误 0 / 警告 0",
+    "报告: D:\\work\\projects\\zhejiangzhiyuan\\data\\audit\\authority_audit_20261224_225732.json"
+   ]
+  }
+ ],
+ "readback": [
+  {
+   "metric_id": 538,
+   "school_id": "S4111011414",
+   "metric_code": "employment_rate",
+   "grad_year": 2019,
+   "level_scope": "全体",
+   "value_num": 96.97,
+   "source_url": "https://www.cup.edu.cn/openinfo/xxgklm/jxzl/9313984.htm",
+   "has_g19_note": true
+  },
+  {
+   "metric_id": 539,
+   "school_id": "S4114010123",
+   "metric_code": "overseas_study_rate",
+   "grad_year": 2019,
+   "level_scope": "全体",
+   "value_num": 0.36,
+   "source_url": "https://www.ycu.edu.cn/upload/20211103104841266.pdf",
+   "has_g19_note": true
+  },
+  {
+   "metric_id": 540,
+   "school_id": "S4137010422",
+   "metric_code": "overseas_study_rate",
+   "grad_year": 2020,
+   "level_scope": "全体",
+   "value_num": 6.02,
+   "source_url": "https://www.job.sdu.edu.cn/info/1068/30658.htm",
+   "has_g19_note": true
+  },
+  {
+   "metric_id": 541,
+   "school_id": "S4114010123",
+   "metric_code": "overseas_study_rate",
+   "grad_year": 2020,
+   "level_scope": "全体",
+   "value_num": 0.43,
+   "source_url": "https://www.ycu.edu.cn/upload/20211101180058288.pdf",
+   "has_g19_note": true
+  },
+  {
+   "metric_id": 542,
+   "school_id": "S4114010125",
+   "metric_code": "graduation_rate",
+   "grad_year": 2021,
+   "level_scope": "全体",
+   "value_num": 74.37,
+   "source_url": "https://xxgk.sxufe.edu.cn/info/1027/12824.htm",
+   "has_g19_note": true
+  },
+  {
+   "metric_id": 543,
+   "school_id": "S4114010125",
+   "metric_code": "graduation_rate",
+   "grad_year": 2021,
+   "level_scope": "本科生",
+   "value_num": 69.38,
+   "source_url": "https://xxgk.sxufe.edu.cn/info/1027/12824.htm",
+   "has_g19_note": true
+  }
+ ],
+ "applied": true,
+ "state_after": {
+  "rows": 516,
+  "readback_ok": true
+ },
+ "snapshot": "data\\snapshots\\gaokao_20261224_225511_g19_adopted_pre_apply.db",
+ "snapshot_sha256": "ce44093d4aab656cdb613c7b265a08334bcefefd60515fdc0a15dabf4fcb2631"
+}

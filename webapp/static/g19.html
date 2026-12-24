@@ -144,7 +144,8 @@ function init(){
     `<div><b>${s.total}</b><span>裁决条目</span></div>`+
     `<div><b style="color:var(--ok)">${s.ADOPT}</b><span>采纳（口径定性）</span></div>`+
     `<div><b style="color:var(--warn)">${s.DEFER}</b><span>暂缓</span></div>`+
-    `<div><b>${s.write_db_now}</b><span>本轮写库</span></div>`;
+    `<div><b>${s.write_db_now}</b><span>累计写库动作</span></div>`+
+    (s.adopted_rows_applied?`<div><b style="color:var(--ok)">516</b><span>活库就业指标行</span></div>`:"");
   document.getElementById("boundary").innerHTML =
     (DATA.boundary||[]).map(b=>`<div class="cand">• ${esc(b)}</div>`).join("");
   const ch = DATA.caliber_charter_revision;
