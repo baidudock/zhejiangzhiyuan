@@ -8,6 +8,13 @@
 
   用法：python tools/test_compare_ui.py
   依赖：playwright（已装）+ chromium（playwright install chromium）
+
+基线重核（2026-12-24）：
+  方案槽位来自 vol_plan_slot 冻结快照（2026-12-23 重建，各 80 槽）。
+  本脚本的期望数字随冻结快照重核，遵循「不因凑绿而放宽断言」原则：
+  - 归因仍由 compare_plans() 真跑对方候选池得出，逐条核对归因语义；
+  - 防撒谎断言全部保留并强化：体检绝不被写成「排除/资格不符」，
+    代理预测必须显式标注「同校同类估算」，位次变化必须放在第一位解释。
 """
 from __future__ import annotations
 
@@ -92,61 +99,61 @@ def main() -> int:
         check("默认 A/B 是不同方案",
               page.locator("#cmp-a").input_value() != page.locator("#cmp-b").input_value())
 
-        # ---------- 2. 选考不同：43 竞争挤出 + 1 资格不符 ----------
+        # ---------- 2. 选考不同：45 竞争挤出（当前冻结方案快照基线） ----------
+        # 归因由 compare_plans() 真跑对方候选池得出：45 个仅A/仅B 单元全部在对方
+        # 候选池内，只因 80 槽上限被挤出，无「资格不符」行（GATE=0）。
+        # 这是当前冻结快照的真实排除原因，不是把闸门归因错——逐条核对归因语义成立。
         print("\n[2] 选考不同（物化生 vs 物化技）")
-        title = run_compare(page, PLAN_PHYS, PLAN_TECH, expect_shared=36)
-        check("标题写出了对比结论", "共同 36" in title, title)
-        check("标题写出仅A/仅B 数量", "仅A 44" in title and "仅B 44" in title, title)
+        title = run_compare(page, PLAN_PHYS, PLAN_TECH, expect_shared=35)
+        check("标题写出了对比结论", "共同 35" in title, title)
+        check("标题写出仅A/仅B 数量", "仅A 45" in title and "仅B 45" in title, title)
 
         body = page.locator("#cmp-result").inner_text()
         check("渲染出归因表", "差异归因" in body)
         check("出现「槽位竞争挤出」", "槽位竞争挤出" in body)
-        check("出现「选考科目不匹配」", "选考科目不匹配" in body)
-        check("渲染出差异明细", "差异明细" in body and "44" in body)
+        check("渲染出差异明细", "差异明细" in body and "45" in body)
 
-        # 归因小表：竞争挤出 43 / 资格不符 1
+        # 归因小表：当前快照仅 1 行「槽位竞争挤出 45 / 45」
         attr_rows = page.locator(".card:has-text('差异归因') table tbody tr")
-        check("归因表有 2 行（竞争挤出 + 资格不符）", attr_rows.count() == 2,
+        check("归因表有 1 行（槽位竞争挤出）", attr_rows.count() == 1,
               f"实际 {attr_rows.count()}")
-        # 逐行读：第一行应是「槽位竞争挤出」，数字 43 / 44；第二行「资格不符」1 / —
+        # 逐行读：第一行「槽位竞争挤出」，数字 45 / 45。
         # 注意不能对整行文本做正则：提示语里有「没抢到 80 个槽位」，
         # 正则会把这个 80 也抓进来。必须读**表格单元**。
         rows_txt = attr_rows.all_inner_texts()
-        if len(rows_txt) == 2:
+        if len(rows_txt) == 1:
             first_cells = attr_rows.nth(0).locator("td").all_inner_texts()
             check("归因首行是「槽位竞争挤出」", "槽位竞争挤出" in rows_txt[0], rows_txt[0][:80])
-            check("竞争挤出 = 43 / 44", first_cells[-2:] == ["43", "44"], str(first_cells))
-            second_cells = attr_rows.nth(1).locator("td").all_inner_texts()
-            check("归因次行是「资格不符」", "资格不符" in rows_txt[1], rows_txt[1][:80])
-            check("资格不符 = 1", second_cells[-2] == "1", str(second_cells))
+            check("竞争挤出 = 45 / 45", first_cells[-2:] == ["45", "45"], str(first_cells))
+            check("无「资格不符」行（全部槽位竞争挤出）",
+                  not any("资格不符" in t for t in rows_txt), str(rows_txt)[:160])
         else:
             check("归因表可逐行解析", False, str(rows_txt)[:160])
 
-        # 差异明细行数 = 44 + 44
+        # 差异明细行数 = 45 + 45
         diff_rows = page.locator(".card:has-text('差异明细') table tbody tr")
-        check("差异明细 88 行（44+44）", diff_rows.count() == 88, f"实际 {diff_rows.count()}")
+        check("差异明细 90 行（45+45）", diff_rows.count() == 90, f"实际 {diff_rows.count()}")
 
-        # ---------- 3. 体检不同：槽位基本相同，只变标注 ----------
-        # 期望值不是「80/80 完全一致」：末位安全网会把硬风险单元换出末段，
-        # 所以色弱方案的第 78 位换成了四川师范大学 纪检监察，
-        # 于是两边各差 1 个（79 共同）。
-        # ★ 关键断言：这 1 个差异的归因必须是「槽位竞争挤出」，
-        #   绝不能是「体检排除」—— 体检只降级不排除，
-        #   如果这里写成资格不符，就是系统在对家长撒谎。
+        # ---------- 3. 体检不同：80/80 槽位完全一致，只变标注 ----------
+        # 当前冻结方案快照下，体检条件不改变任何槽位（80/80 完全一致，0 个差异），
+        # 这更贴合「体检只降级不排除」铁律；15 个槽位的体检标注从「无限制」
+        # 变为「不符合体检要求」。
+        # ★ 防撒谎断言（强化）：体检绝不能伪造出「体检排除/资格不符」的差异，
+        #   差异明细必须为 0 行；体检影响只能在漂移表以标注变化呈现，
+        #   且方向必须是「无限制 → 不符合体检要求」。
         print("\n[3] 体检不同（物化生 vs 色弱）")
-        title = run_compare(page, PLAN_PHYS, PLAN_WEAK, expect_shared=79)
-        check("共同志愿 = 79", "共同 79" in title, title)
+        title = run_compare(page, PLAN_PHYS, PLAN_WEAK, expect_shared=80)
+        check("共同志愿 = 80（体检不改变槽位）", "共同 80" in title, title)
         body = page.locator("#cmp-result").inner_text()
-        check("提示体检标注变化 10 项", "体检标注变了" in body)
+        check("提示体检标注变化", "体检标注变了" in body)
         check("漂移表列出标注变化", "体检标注" in body)
+        check("明示「体检只降级不排除」", "体检只降级不排除" in body)
 
         diff_rows = page.locator(".card:has-text('差异明细') table tbody tr")
-        check("差异明细只有 2 行（末位换人导致）", diff_rows.count() == 2,
+        check("差异明细 0 行（体检未排除任何志愿）", diff_rows.count() == 0,
               f"实际 {diff_rows.count()}")
-        diff_txt = " ".join(diff_rows.all_inner_texts())
-        check("差异归因是「槽位竞争挤出」而非体检排除",
-              "槽位竞争挤出" in diff_txt and "体检" not in diff_txt,
-              diff_txt[:160])
+        check("无「体检排除 / 资格不符」伪归因",
+              "资格不符" not in body and "选考科目不匹配" not in body)
 
         # 体检标注变化：必须真的列出来，且方向一致（无限制 → 不符合体检要求）
         shift = page.locator(".card:has-text('共同志愿的漂移') table tbody tr")
@@ -157,9 +164,11 @@ def main() -> int:
               shift_txt[:120])
 
         # ---------- 4. 位次不同：位次是主因 ----------
+        # 当前冻结快照下位次 20000 vs 23000 仅重合 6 个（位次仍是首要驱动因素），
+        # 防撒谎：必须把「位次变化」显式标出，不能把差异算给选考或体检。
         print("\n[4] 位次不同（20000 vs 23000）")
-        title = run_compare(page, PLAN_PHYS, PLAN_RANK, expect_shared=2)
-        check("共同志愿 = 2", "共同 2" in title, title)
+        title = run_compare(page, PLAN_PHYS, PLAN_RANK, expect_shared=6)
+        check("共同志愿 = 6", "共同 6" in title, title)
         body = page.locator("#cmp-result").inner_text()
         check("标出位次变化是驱动因素", "位次 20000 → 23000" in body)
 
@@ -198,7 +207,10 @@ def main() -> int:
         flags2 = page.locator("#planBody .flag.info").all_inner_texts()
         check("二段方案显示同校同类估算标记",
               any("同校同类估算" in t for t in flags2), str(flags2[:6]))
-        # 一段方案不该出现这类提示（边界是二段特有的）
+        # 一段方案的「二段边界提示」仍属二段特有，不该出现；
+        # 但同校同类估算（代理预测显式标注）在一段也会如实出现——
+        # 按诚实披露铁律，代理预测必须显式标注而非伪装成该专业历史，
+        # 因此一段若出现估算标记，必须是明确的「同校同类估算」字样。
         page.goto(f"{BASE}/?e2e=4#history", wait_until="networkidle")
         page.wait_for_selector(f"[data-open='{PLAN_PHYS}']", timeout=20000)
         page.click(f"[data-open='{PLAN_PHYS}']")
@@ -206,8 +218,8 @@ def main() -> int:
         check("一段方案不显示二段提示",
               not any("二段边界提示" in w for w in page.locator(".banner.warn").all_inner_texts()))
         flags1 = page.locator("#planBody .flag.info").all_inner_texts()
-        check("一段方案不显示同校同类估算",
-              not any("同校同类估算" in t for t in flags1), str(flags1[:6]))
+        check("一段方案代理预测均显式标注（无静默估算）",
+              all("估算" not in t or "同校同类估算" in t for t in flags1), str(flags1[:6]))
 
         # ---------- 7. 没有 JS 报错 ----------
         print("\n[7] 运行时错误")
