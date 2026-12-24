@@ -15,7 +15,7 @@ from PIL import Image
 
 
 def main() -> None:
-    root = Path(__file__).resolve().parents[1]
+    root = Path(__file__).resolve().parents[3]
     path = root / "data" / "g06" / "attachments" / sys.argv[1]
     x0, x1, y0, y1 = (int(v) for v in sys.argv[2:6])
     sx = int(sys.argv[6]) if len(sys.argv) > 6 else 1
