@@ -1,0 +1,82 @@
+{
+ "generated_at": "2026-12-25T16:15:09+08:00",
+ "mode": "apply",
+ "state_before": {
+  "rows": 516,
+  "max_metric_id": 543,
+  "existing": [
+   {
+    "key": "S1",
+    "dup": 0
+   }
+  ]
+ },
+ "preflight_errors": [],
+ "insert": [
+  {
+   "key": "S1",
+   "school_id": "S4132010284",
+   "school_name": "南京大学",
+   "metric_code": "further_study_rate",
+   "grad_year": 2023,
+   "level_scope": "本科生",
+   "value_num": 55.42,
+   "unit": "%",
+   "source_type": "official_school",
+   "source_title": "南京大学2023届毕业生就业质量报告",
+   "source_url": "https://xxgk.nju.edu.cn/1c/8f/c16401a728207/page.htm",
+   "confidence": "high",
+   "note": "[CALIBER_TAG:离校快照(无截止声明)] [G-19 方案B 带标注放行 2026-12-25 · S1] 原文「2023届本科毕业生深造率达67.78%，其中境内升学率达55.42%，本科境内升学毕业生中“双一流”建设高校深造人数占比97.59%」（境内升学语义正确、与深造合计67.78 区分清楚）；层次标签紧贴数值（本科生）；报告全文无统计截止声明，按 G-19 方案 B 以离校快照标注身份入库。同段误抽 67.78（深造合计）不采。原件 https://xxgk.nju.edu.cn/1c/8f/c16401a728207/page.htm；依据：陈旧拒收候选研判 #3 ✅ 建议放行 + 文档 57 §3。",
+   "metric_id": 544
+  }
+ ],
+ "expected_rows_before": 516,
+ "expected_rows_after": 517,
+ "gates": [
+  {
+   "check": "healthcheck_strict",
+   "rc": 0,
+   "pass": true,
+   "tail": [
+    "  PASS  BB94 DDL 真源一致（无副本/主键正确/活库未漂移）: 0",
+    "  PASS  BB95 DB 信息清单与活库一致（表行数/视图数/覆盖率）: 0",
+    "  PASS  BB96 数据模型报告与活库一致（表规模/结论/一分一段）: 0",
+    "  PASS  BB75 国家体检基线 token 可解析: 0",
+    "",
+    "全部通过"
+   ]
+  },
+  {
+   "check": "authority_audit_strict",
+   "rc": 0,
+   "pass": true,
+   "tail": [
+    "  就业报告索引 128 条；官方正文页 32 / 官方 PDF 41 / huaue 待替换 55 / 其他 0（官方占比 57.0%）",
+    "  D级社会评价标签 3069 行（非官方 / 禁止入引擎）",
+    "  学科级D级社会评价 49602 行（非官方 / 禁止入引擎） / 与A级学科评估同名重叠 36962",
+    "  一流本科专业建设点 3106 行（教育部官方名单，分省公开 + 部属高校校方公布）",
+    "  错误 0 / 警告 0",
+    "报告: D:\\work\\projects\\zhejiangzhiyuan\\data\\audit\\authority_audit_20261225_161736.json"
+   ]
+  }
+ ],
+ "readback": [
+  {
+   "metric_id": 544,
+   "school_id": "S4132010284",
+   "metric_code": "further_study_rate",
+   "grad_year": 2023,
+   "level_scope": "本科生",
+   "value_num": 55.42,
+   "source_url": "https://xxgk.nju.edu.cn/1c/8f/c16401a728207/page.htm",
+   "has_g19_note": true
+  }
+ ],
+ "applied": true,
+ "state_after": {
+  "rows": 517,
+  "readback_ok": true
+ },
+ "snapshot": "data\\snapshots\\gaokao_20261225_160702_s1_nju2023_pre_apply.db",
+ "snapshot_sha256": "6ad6d38c6c6e21a33cf9eeafcf182200a0c968bbde886be8859c8ca8bf065b4b"
+}

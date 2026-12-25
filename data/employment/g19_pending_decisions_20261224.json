@@ -200,15 +200,44 @@
    "db_action": "已于 2026-12-24 20:19 按全链落地写库：新增 metric 537 上海电力 2024 研究生 3.86 + 给 metric 216 浙财 25.21 补 [CALIBER_TAG:离校快照(8/31)] 标注（509→510，双守卫全绿）；展示层 analysis.py/index.html 已显著标注『离校快照·非年终』，不与年终值比较。",
    "consistency_note": "双标已消除（方案 B）：3.86 与浙财 25.21 同为『离校快照境内升学率带标注放行』，不再出现『25.21 进库无标注、3.86 暂缓』的同判据两处置。详见 caliber_charter_revision。",
    "status_ledger": "ok（报告可用，3.86 口径采纳待写库，25.21 在库待补标注）"
+  },
+  {
+   "id": "S1",
+   "group": "陈旧拒收（陈旧闸门放行）",
+   "school": "南京大学",
+   "grad_year": 2023,
+   "metric_code": "further_study_rate",
+   "level_scope": "本科生",
+   "decision": "采纳 55.42（境内升学率，带离校快照标注放行）",
+   "verdict": "ADOPT",
+   "chosen_value": 55.42,
+   "caliber_tag": "离校快照(无截止声明)",
+   "checkbox_source": "陈旧拒收候选研判_2026-12-21.md #3 ✅ 建议放行 55.42",
+   "candidates": [
+    {
+     "value": 55.42,
+     "evidence": "原文「2023届本科毕业生深造率达67.78%，其中境内升学率达55.42%，本科境内升学毕业生中“双一流”建设高校深造人数占比97.59%」；境内升学语义正确、层次标签紧贴数值、校方 xxgk 原件、A 层同键无值；报告全文无统计截止声明",
+     "verdict": "采纳（带离校快照标注）"
+    },
+    {
+     "value": 67.78,
+     "evidence": "同段「深造率达67.78%」为境内+境外合计，非境内升学单项",
+     "verdict": "拒绝"
+    }
+   ],
+   "reason": "按用户勾选 #3 ✅ 采纳文档 57 §3 方案 B（年终铁律不变 + 离校快照境内升学率带标注放行）：境内升学语义正确、层次明确（本科生）、校方原件 xxgk.nju.edu.cn、A 层同键无值，报告无统计截止声明故标注 caliber_tag=离校快照(无截止声明)。同段 67.78 系深造合计值不采。",
+   "db_action": "2026-12-25 16:17 按全链写库：新增 metric 544 南京大学 2023 本科生 further_study_rate 55.42（516→517，双守卫全绿，快照 gaokao_20261225_160702_s1_nju2023_pre_apply.db）",
+   "consistency_note": "与 G-19 K1（上海电力 3.86 / 浙财 25.21）同为『离校快照境内升学率带标注放行』；展示层 caliber_tag 自动显著标注『离校快照(无截止声明)』。",
+   "status_ledger": "ok（报告 ok，源 xxgk_discover）"
   }
  ],
  "summary": {
-  "total": 6,
-  "ADOPT": 6,
+  "total": 7,
+  "ADOPT": 7,
   "DEFER": 0,
-  "write_db_now": 8,
+  "write_db_now": 9,
   "dual_standard_resolved": true,
-  "note": "6 项口径全部采纳、暂缓 0。写库累计 8 动作：K1 方案 B 2 动作（509→510）+ 12-24 回原件核验后 6 个采纳值全链入库（510→516）。采纳值 6 行来自校方原件 *.edu.cn，不在 disc_urls，不触 BB62/BB63；status 采集台账 366 条 autoclosed 结案事实保留未动。",
+  "note": "6 项口径全部采纳、暂缓 0。写库累计 8 动作：K1 方案 B 2 动作（509→510）+ 12-24 回原件核验后 6 个采纳值全链入库（510→516）。采纳值 6 行来自校方原件 *.edu.cn，不在 disc_urls，不触 BB62/BB63；status 采集台账 366 条 autoclosed 结案事实保留未动。 2026-12-25 追加 S1（南京大学 2023 本科生境内升学率 55.42，离校快照无截止声明标注）入库，516→517。",
   "k1_write": {
    "applied_at": "2026-12-24",
    "actions": 2,
@@ -221,10 +250,10 @@
    "gates": "healthcheck --strict rc=0 / data_authority_audit --strict 0 错 0 警 / BB95 文档42对齐通过"
   },
   "adopted_rows_applied": {
-   "applied_at": "2026-12-24",
-   "actions": 6,
+   "applied_at": "2026-12-24（6 行）/ 2026-12-25（S1 南京大学 1 行）",
+   "actions": 7,
    "db_rows_before": 510,
-   "db_rows_after": 516,
+   "db_rows_after": 517,
    "inserts": [
     {
      "metric_id": 538,
@@ -261,12 +290,19 @@
      "id": "C3b",
      "value": 69.38,
      "level_scope": "本科生"
+    },
+    {
+     "metric_id": 544,
+     "id": "S1",
+     "value": 55.42,
+     "level_scope": "本科生"
     }
    ],
    "snapshot": "data/snapshots/gaokao_20261224_225511_g19_adopted_pre_apply.db",
    "report": "data/employment/g19_adopted_applied_20261224.json",
    "gates": "healthcheck --strict rc=0 / data_authority_audit --strict 0 错 0 警 / BB95 文档42对齐通过",
-   "status_ledger_untouched": true
+   "status_ledger_untouched": true,
+   "note": "S1 南京大学 2023 本科生境内升学率 55.42 于 2026-12-25 单独按方案 B 标注入库（516→517），快照 gaokao_20261225_160702_s1_nju2023_pre_apply.db，报告 s1_nju2023_applied_20261225.json"
   }
  },
  "prerequisite_verification": {
