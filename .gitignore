@@ -28,6 +28,7 @@ data/employment/*
 !data/employment/g19_adopted_applied_20261224.json
 
 !data/employment/s1_nju2023_applied_20261225.json
+!data/employment/s4_s7_applied_20261225.json
 
 # 数据库与快照
 *.db

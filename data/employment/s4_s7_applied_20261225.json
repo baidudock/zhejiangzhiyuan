@@ -1,0 +1,117 @@
+{
+ "generated_at": "2026-12-25T21:36:48+08:00",
+ "mode": "apply",
+ "state_before": {
+  "rows": 518,
+  "max_metric_id": 545,
+  "existing": [
+   {
+    "key": "S4",
+    "dup": 0
+   },
+   {
+    "key": "S7",
+    "dup": 0
+   }
+  ]
+ },
+ "preflight_errors": [],
+ "insert": [
+  {
+   "key": "S4",
+   "school_id": "S4145010593",
+   "school_name": "广西大学",
+   "metric_code": "further_study_rate",
+   "grad_year": 2024,
+   "level_scope": "全体",
+   "value_num": 19.22,
+   "unit": "%",
+   "source_type": "official_school",
+   "source_title": "广西大学2024届毕业生就业质量年度报告",
+   "source_url": "https://dwxwgk.gxu.edu.cn/info/1108/8590.htm",
+   "confidence": "high",
+   "note": "[CALIBER_TAG:离校快照(8/31)] [G-19 方案B 带标注放行 2026-12-25 · S4] 原文「毕业生总体升学人数2086人，升学率为20.28%。其中境内升学1977人，境内升学率为19.22%；境外留学109人，境外留学率为1.06%」（1977/10285=19.22%、2086/10285=20.28%、109/10285=1.06%、1977+109=2086 自洽；境内升学语义正确，与合计 20.28 区分清楚）；报告唯一统计截止 2024-08-31（L67/L84），按 G-19 方案 B 以离校快照标注身份入库。同段 20.28 系升学合计（含境外）不采。原件 https://dwxwgk.gxu.edu.cn/info/1108/8590.htm；依据：陈旧拒收候选研判 #4 回原件核验结论 + 用户 2026-12-25 拍板。",
+   "metric_id": 546
+  },
+  {
+   "key": "S7",
+   "school_id": "S4111010008",
+   "school_name": "北京科技大学",
+   "metric_code": "graduation_rate",
+   "grad_year": 2023,
+   "level_scope": "博士生",
+   "value_num": 97.41,
+   "unit": "%",
+   "source_type": "official_school",
+   "source_title": "北京科技大学2023年毕业生就业质量年度报告",
+   "source_url": "http://xxgk.ustb.edu.cn/xinxigongkaimulu/jiaoxuezhiliang/gaoxiaobiyesheng/2024-12-11/5295.html",
+   "confidence": "high",
+   "note": "[G-19 裁决回原件入库 2026-12-25 · S7] 原文「研究生总体毕业去向落实率为97.65%，签约率为93.43%，其中，硕士毕业生的毕业去向落实率为97.71%，博士毕业生的毕业去向落实率为97.41%」（层次标签紧贴数值）；报告 L45「无特殊时间节点说明的，均为截至2023年12月31日当天的数据」（年终口径）。A 层同键无值（仅 2022 本科生 89.12，metric 483）。原件 http://xxgk.ustb.edu.cn/xinxigongkaimulu/jiaoxuezhiliang/gaoxiaobiyesheng/2024-12-11/5295.html；依据：陈旧拒收候选研判 #7 回原件核验结论 + 用户 2026-12-25 拍板。",
+   "metric_id": 547
+  }
+ ],
+ "expected_rows_before": 518,
+ "expected_rows_after": 520,
+ "gates": [
+  {
+   "check": "healthcheck_strict",
+   "rc": 0,
+   "pass": true,
+   "tail": [
+    "  PASS  BB92 校名别名解析（旧名不丢/现行名优先/无重复行）: 0",
+    "  PASS  BB93 选考要求院校解析（不留可解析空值/manual 不被顶掉/BB74 不破）: 0",
+    "  PASS  BB94 DDL 真源一致（无副本/主键正确/活库未漂移）: 0",
+    "  PASS  BB95 DB 信息清单与活库一致（表行数/视图数/覆盖率）: 0",
+    "  PASS  BB96 数据模型报告与活库一致（表规模/结论/一分一段）: 0",
+    "  PASS  BB75 国家体检基线 token 可解析: 0",
+    "",
+    "全部通过"
+   ]
+  },
+  {
+   "check": "authority_audit_strict",
+   "rc": 0,
+   "pass": true,
+   "tail": [
+    "  就业指标 520 行；直采 310 / 条件采信 28 / 已隔离待回采 134",
+    "  专业级就业指标 3859 行；隔离待回采 330（原件阻断 330 / 口径待重解析 0 / 重复待清理 0）/ 同表冗余已覆盖 1542",
+    "  就业报告索引 128 条；官方正文页 32 / 官方 PDF 41 / huaue 待替换 55 / 其他 0（官方占比 57.0%）",
+    "  D级社会评价标签 3069 行（非官方 / 禁止入引擎）",
+    "  学科级D级社会评价 49602 行（非官方 / 禁止入引擎） / 与A级学科评估同名重叠 36962",
+    "  一流本科专业建设点 3106 行（教育部官方名单，分省公开 + 部属高校校方公布）",
+    "  错误 0 / 警告 0",
+    "报告: D:\\work\\projects\\zhejiangzhiyuan\\data\\audit\\authority_audit_20261225_213914.json"
+   ]
+  }
+ ],
+ "readback": [
+  {
+   "metric_id": 546,
+   "school_id": "S4145010593",
+   "metric_code": "further_study_rate",
+   "grad_year": 2024,
+   "level_scope": "全体",
+   "value_num": 19.22,
+   "source_url": "https://dwxwgk.gxu.edu.cn/info/1108/8590.htm",
+   "has_tag": true
+  },
+  {
+   "metric_id": 547,
+   "school_id": "S4111010008",
+   "metric_code": "graduation_rate",
+   "grad_year": 2023,
+   "level_scope": "博士生",
+   "value_num": 97.41,
+   "source_url": "http://xxgk.ustb.edu.cn/xinxigongkaimulu/jiaoxuezhiliang/gaoxiaobiyesheng/2024-12-11/5295.html",
+   "has_tag": true
+  }
+ ],
+ "applied": true,
+ "state_after": {
+  "rows": 520,
+  "old_rows_unchanged_count": 518,
+  "readback_ok": true
+ },
+ "snapshot": "D:\\work\\projects\\zhejiangzhiyuan\\data\\snapshots\\gaokao_20261225_213615_s4_s7_pre_apply.db",
+ "snapshot_sha256": "0ddbcccfc8f84c2775374d251f1ad3b2f3f788334654ff572e5d8e54589391fe"
+}

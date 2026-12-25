@@ -229,15 +229,68 @@
    "db_action": "2026-12-25 16:17 按全链写库：新增 metric 544 南京大学 2023 本科生 further_study_rate 55.42（516→517，双守卫全绿，快照 gaokao_20261225_160702_s1_nju2023_pre_apply.db）",
    "consistency_note": "与 G-19 K1（上海电力 3.86 / 浙财 25.21）同为『离校快照境内升学率带标注放行』；展示层 caliber_tag 自动显著标注『离校快照(无截止声明)』。",
    "status_ledger": "ok（报告 ok，源 xxgk_discover）"
+  },
+  {
+   "id": "S4",
+   "group": "陈旧拒收（陈旧闸门放行）",
+   "school": "广西大学",
+   "grad_year": 2024,
+   "metric_code": "further_study_rate",
+   "level_scope": "全体",
+   "decision": "采纳 19.22（境内升学率，带离校快照 8/31 标注放行）",
+   "verdict": "ADOPT",
+   "chosen_value": 19.22,
+   "caliber_tag": "离校快照(8/31)",
+   "checkbox_source": "陈旧拒收候选研判_2026-12-21.md §6 回原件核验结论 + 用户 2026-12-25 选后续任务 1 拍板",
+   "candidates": [
+    {
+     "value": 19.22,
+     "evidence": "原文「总体升学2086人20.28%。其中境内升学1977人，境内升学率为19.22%；境外留学109人1.06%」；1977/10285=19.22% 自洽；报告唯一截止 2024-08-31；校方原件 dwxwgk.gxu.edu.cn；A 层同键无值",
+     "verdict": "采纳（带离校快照 8/31 标注）"
+    },
+    {
+     "value": 20.28,
+     "evidence": "同段「总体升学率20.28%」为境内+境外合计",
+     "verdict": "拒绝"
+    }
+   ],
+   "reason": "按 G-19 方案 B 四条件：境内升学语义正确（与境外 1.06%、合计 20.28% 区分）、A 层同键无值、校方 *.edu.cn 原件、报告唯一截止 8/31 非年终须带 caliber_tag=离校快照(8/31)。原「代码注释 L748 风险样本」疑虑已解除（19.22 含「境内」不命中升学合计判据）。",
+   "db_action": "2026-12-25 21:39 按全链写库：新增 metric 546 广西大学 2024 全体 further_study_rate 19.22（518→520，双守卫全绿，快照 gaokao_20261225_213615_s4_s7_pre_apply.db）",
+   "consistency_note": "与 G-19 K1（上海电力 3.86 / 浙财 25.21）同为『离校快照境内升学率带标注放行』；展示层 caliber_tag 自动显著标注。",
+   "status_ledger": "ok（报告 ok，源 xxgk_discover）"
+  },
+  {
+   "id": "S7",
+   "group": "陈旧拒收（陈旧闸门放行）",
+   "school": "北京科技大学",
+   "grad_year": 2023,
+   "metric_code": "graduation_rate",
+   "level_scope": "博士生",
+   "decision": "采纳 97.41（博士生毕业去向落实率，年终口径直接放行）",
+   "verdict": "ADOPT",
+   "chosen_value": 97.41,
+   "caliber_tag": "",
+   "checkbox_source": "陈旧拒收候选研判_2026-12-21.md §6 回原件核验结论 + 用户 2026-12-25 选后续任务 1 拍板",
+   "candidates": [
+    {
+     "value": 97.41,
+     "evidence": "原文「博士毕业生的毕业去向落实率为97.41%」；报告「无特殊时间节点说明的，均为截至2023年12月31日当天的数据」；层次标签紧贴；A 层同键无值（仅 2022 本科生 89.12）",
+     "verdict": "采纳（年终口径）"
+    }
+   ],
+   "reason": "年终优先铁律满足：报告级截止 2023-12-31、层次标签紧贴数值（博士生）、校方 xxgk.ustb.edu.cn 原件、A 层同键无值，无需 caliber_tag。",
+   "db_action": "2026-12-25 21:39 按全链写库：新增 metric 547 北京科技大学 2023 博士生 graduation_rate 97.41（518→520，双守卫全绿）",
+   "consistency_note": "年终口径，与库内既有分学历行（如 2022 本科生 89.12）同规则。",
+   "status_ledger": "ok（报告 ok，源 xxgk_discover）"
   }
  ],
  "summary": {
-  "total": 7,
-  "ADOPT": 7,
+  "total": 9,
+  "ADOPT": 9,
   "DEFER": 0,
-  "write_db_now": 9,
+  "write_db_now": 11,
   "dual_standard_resolved": true,
-  "note": "6 项口径全部采纳、暂缓 0。写库累计 8 动作：K1 方案 B 2 动作（509→510）+ 12-24 回原件核验后 6 个采纳值全链入库（510→516）。采纳值 6 行来自校方原件 *.edu.cn，不在 disc_urls，不触 BB62/BB63；status 采集台账 366 条 autoclosed 结案事实保留未动。 2026-12-25 追加 S1（南京大学 2023 本科生境内升学率 55.42，离校快照无截止声明标注）入库，516→517。",
+  "note": "6 项口径全部采纳、暂缓 0。写库累计 8 动作：K1 方案 B 2 动作（509→510）+ 12-24 回原件核验后 6 个采纳值全链入库（510→516）。采纳值 6 行来自校方原件 *.edu.cn，不在 disc_urls，不触 BB62/BB63；status 采集台账 366 条 autoclosed 结案事实保留未动。 2026-12-25 追加 S1（南京大学 2023 本科生境内升学率 55.42，离校快照无截止声明标注）入库，516→517。 2026-12-25 追加 S4/S7（广西大学 19.22 带 8/31 标注、北科大 97.41 博士生）入库，518→520。",
   "k1_write": {
    "applied_at": "2026-12-24",
    "actions": 2,
@@ -250,10 +303,10 @@
    "gates": "healthcheck --strict rc=0 / data_authority_audit --strict 0 错 0 警 / BB95 文档42对齐通过"
   },
   "adopted_rows_applied": {
-   "applied_at": "2026-12-24（6 行）/ 2026-12-25（S1 南京大学 1 行）",
-   "actions": 7,
+   "applied_at": "2026-12-24（6 行）/ 2026-12-25（S1 南京大学 1 行、S4 广西大学 + S7 北京科技大学 2 行）",
+   "actions": 9,
    "db_rows_before": 510,
-   "db_rows_after": 517,
+   "db_rows_after": 520,
    "inserts": [
     {
      "metric_id": 538,
@@ -296,13 +349,25 @@
      "id": "S1",
      "value": 55.42,
      "level_scope": "本科生"
+    },
+    {
+     "metric_id": 546,
+     "id": "S4",
+     "value": 19.22,
+     "level_scope": "全体"
+    },
+    {
+     "metric_id": 547,
+     "id": "S7",
+     "value": 97.41,
+     "level_scope": "博士生"
     }
    ],
    "snapshot": "data/snapshots/gaokao_20261224_225511_g19_adopted_pre_apply.db",
    "report": "data/employment/g19_adopted_applied_20261224.json",
    "gates": "healthcheck --strict rc=0 / data_authority_audit --strict 0 错 0 警 / BB95 文档42对齐通过",
    "status_ledger_untouched": true,
-   "note": "S1 南京大学 2023 本科生境内升学率 55.42 于 2026-12-25 单独按方案 B 标注入库（516→517），快照 gaokao_20261225_160702_s1_nju2023_pre_apply.db，报告 s1_nju2023_applied_20261225.json"
+   "note": "S1 南京大学 2023 本科生境内升学率 55.42 于 2026-12-25 单独按方案 B 标注入库（516→517），快照 gaokao_20261225_160702_s1_nju2023_pre_apply.db，报告 s1_nju2023_applied_20261225.json 2026-12-25 追加 S4 广西大学 2024 19.22（带 8/31 标注）与 S7 北京科技大学 2023 博士生 97.41（年终）入库，518→520，快照 gaokao_20261225_213615_s4_s7_pre_apply.db，报告 s4_s7_applied_20261225.json。"
   }
  },
  "prerequisite_verification": {
