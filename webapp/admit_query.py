@@ -1,7 +1,14 @@
-"""2025 一段本科招生单元查询：服务端筛选 + 分页 + 聚合（只读）。
+"""历年录取数据查询（一段本科）：服务端筛选 + 分页 + 聚合（只读）。
+
+定位（2026-12-25 更名）：
+  原「2025 查询工作台」把口径写死在 2025 年，每年都要改名、改代码。
+  现改为「历年录取数据查询」：
+    - 主年份自动取库里最近一年（当前 2026），不写死；
+    - 默认展示主年份 + 前两个年份的位次列，更早年份由用户按需勾选增加；
+    - 主年份可在可用年份（2021–2026）之间切换，口径始终是「一段 · 本科」。
 
 背景（2026-12-22）：
-  早先的「查询工作台」把 2025 一段本科全部 15,402 条记录内嵌进 HTML（约 765KB），
+  早先的「查询工作台」把 2025 一段本科全部记录内嵌进 HTML（约 765KB），
   任何人打开页面或看源码就能拿到整张表，「导出 CSV」也变成整表下载。
   用户明确要求：
     1. 界面只做查询与选定，数据按条件从服务端取，不把全表下发给前端；
@@ -13,12 +20,12 @@
   2. 导出接口只接受 program_id 白名单（≤ EXPORT_MAX），逐个回库取数，不信任前端字段。
   3. 跨年位次仍按 lineage_key 同血缘关联；查不到就是 None（界面显示「—」），
      不补数、不推测。专业拆分/改名导致血缘断开是事实，不能硬填大类线。
-  4. 口径固定：2025 年、一段、本科（含普通/中外合作/预科/定向，不含专科）。
+  4. 口径固定：一段、本科（含普通/中外合作/预科/定向，不含专科）；主年份默认最近一年。
 
-实现说明（2026-12-22）：
+实现说明（2026-12-22 / 2026-12-25）：
   跨年血缘用 SQL LEFT JOIN 两遍 `v_program_line` 时，带 ORDER BY 的分页查询会
   退化到 20 秒以上（视图嵌套 + 无合适索引）。因此改为进程内只读快照：
-  按库文件 mtime 失效，一次性载入 2025 单元与 2024/2023 血缘位次（约 0.3 秒），
+  按库文件 mtime 失效，按主年份分别载入单元与其全部往年血缘位次（约 0.3 秒），
   之后的筛选/排序/分页/聚合都在内存里完成（单次约 10–20ms）。
   快照只在服务端内存，不改变「前端拿不到全量」的约束。
 """
@@ -31,10 +38,9 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "data" / "gaokao.db"
 
-YEAR = 2025
 BATCH = "一段"
 LEVEL = "本科"
-PREV_YEARS = (2024, 2023)
+DEFAULT_PREV_COUNT = 2     # 默认展示：主年份 + 前 2 个年份（共 3 列位次）
 
 PAGE_DEFAULT = 30
 PAGE_MAX = 50
@@ -50,18 +56,18 @@ STABLE_BAND = 1.2          # 稳 = 我的位次 ~ 我的位次×1.2；保 = 高�
 REQ_MODES = ("all", "wlh", "free")
 TIERS = ("冲", "稳", "保")
 
-SORT_KEYS = ("r25", "r24", "r23", "chg", "score", "plan", "admit", "school", "major")
+# 非年份列的排序字段；年份列排序键为 "r<年份>"（如 r2026）
+STATIC_SORTS = ("chg", "score", "plan", "admit", "school", "major")
 
 POLICY = (
     "数据由服务端按条件查询、分页返回，页面不内嵌全量数据；"
+    "主年份默认取最近一年，可切换其他年份；默认展示主年份与前两年位次，"
+    "更早年份可按需勾选增加；"
     "单页最多 50 条、汇总最多 100 组；不提供整表或筛选结果全量导出，"
     "导出仅针对「我的志愿清单」中已选定的志愿（最多 80 个）。"
 )
 
-_ROW_FIELDS = ("program_id", "school", "major", "city", "req",
-               "r25", "r24", "r23", "score", "plan", "admit")
-
-_CACHE: dict[str, Any] = {"sig": None, "data": None}
+_CACHE: dict[str, Any] = {"sig": None, "info": None, "by_year": {}}
 
 
 def _ro() -> sqlite3.Connection:
@@ -72,8 +78,12 @@ def _ro() -> sqlite3.Connection:
 
 def clear_cache() -> None:
     """测试或数据更新后强制重载快照。"""
-    _CACHE["sig"] = None
-    _CACHE["data"] = None
+    _CACHE.update(sig=None, info=None, by_year={})
+
+
+def _sig() -> tuple[int, int]:
+    st = DB.stat()
+    return (st.st_mtime_ns, st.st_size)
 
 
 def _norm_city(v: str | None) -> str:
@@ -82,27 +92,78 @@ def _norm_city(v: str | None) -> str:
     return v[:-1] if v.endswith("市") and len(v) > 1 else v
 
 
-def _load() -> dict[str, Any]:
-    """按库文件 mtime 失效的只读快照。"""
-    st = DB.stat()
-    sig = (st.st_mtime_ns, st.st_size)
-    if _CACHE["sig"] == sig and _CACHE["data"] is not None:
-        return _CACHE["data"]
+def _years_info() -> dict[str, Any]:
+    """可用年份与每年规模（只含计数，不含任何名称清单），按库文件 mtime 失效。"""
+    sig = _sig()
+    if _CACHE["sig"] != sig or _CACHE["info"] is None:
+        _CACHE.update(sig=sig, info=None, by_year={})
+        con = _ro()
+        try:
+            rows = con.execute(
+                """SELECT a.year AS year, COUNT(*) AS units,
+                          COUNT(DISTINCT a.school_id) AS schools,
+                          COUNT(DISTINCT CASE WHEN COALESCE(s.city, '') <> '' THEN s.city END) AS cities
+                   FROM v_program_line a
+                   JOIN core_school s ON s.school_id = a.school_id
+                   WHERE a.batch = ? AND a.enroll_level = ?
+                   GROUP BY a.year HAVING COUNT(*) > 0
+                   ORDER BY a.year DESC""", (BATCH, LEVEL)).fetchall()
+        finally:
+            con.close()
+        by_year = {int(r["year"]): {"units": int(r["units"]),
+                                    "schools": int(r["schools"]),
+                                    "cities": int(r["cities"])} for r in rows}
+        years = sorted(by_year, reverse=True)
+        if not years:
+            raise RuntimeError("库中没有可用的「一段 · 本科」年份数据")
+        _CACHE["info"] = {"years": years, "by_year": by_year, "default_year": years[0]}
+    return _CACHE["info"]
 
+
+def default_year() -> int:
+    """最近一年（默认主年份）。"""
+    return _years_info()["default_year"]
+
+
+def _resolve(year: int | str | None) -> tuple[int, dict[str, Any]]:
+    info = _years_info()
+    if year is None or str(year).strip() == "":
+        return info["default_year"], info
+    try:
+        y = int(year)
+    except (TypeError, ValueError):
+        raise ValueError("年份必须是整数") from None
+    if y not in info["by_year"]:
+        avail = info["years"]
+        raise ValueError(f"不支持的年份：{y}（可用 {min(avail)}–{max(avail)}）")
+    return y, info
+
+
+def _load(year: int) -> dict[str, Any]:
+    """某主年份的只读快照：当年单元 + 全部往年同血缘位次（按库文件 mtime 失效）。"""
+    info = _years_info()
+    if _CACHE["sig"] != _sig():
+        clear_cache()
+        info = _years_info()
+    cached = _CACHE["by_year"].get(year)
+    if cached is not None:
+        return cached
+
+    prev_years = [y for y in info["years"] if y < year]
     con = _ro()
     try:
         base = con.execute(
             """SELECT a.program_id, a.school_id, s.name AS school, a.enroll_name AS major,
                       COALESCE(s.city, '') AS city, COALESCE(rq.req_text, '') AS req,
-                      a.min_rank AS r25, a.min_score AS score, a.plan_count AS plan,
+                      a.min_rank AS r_main, a.min_score AS score, a.plan_count AS plan,
                       a.admit_count AS admit, a.lineage_key AS lineage_key
                FROM v_program_line a
                JOIN core_school s ON s.school_id = a.school_id
                LEFT JOIN core_subject_req rq ON rq.req_id = a.subject_req_id
                WHERE a.year = ? AND a.batch = ? AND a.enroll_level = ?""",
-            (YEAR, BATCH, LEVEL)).fetchall()
+            (year, BATCH, LEVEL)).fetchall()
         prev: dict[int, dict[str, int]] = {}
-        for y in PREV_YEARS:
+        for y in prev_years:
             prev[y] = {
                 r["lineage_key"]: int(r["min_rank"])
                 for r in con.execute(
@@ -116,6 +177,9 @@ def _load() -> dict[str, Any]:
     items: list[dict[str, Any]] = []
     for r in base:
         lk = r["lineage_key"]
+        ranks: dict[int, int | None] = {year: r["r_main"]}
+        for y in prev_years:
+            ranks[y] = prev[y].get(lk)
         items.append({
             "program_id": r["program_id"],
             "school_id": r["school_id"],
@@ -123,15 +187,15 @@ def _load() -> dict[str, Any]:
             "major": r["major"],
             "city": _norm_city(r["city"]),
             "req": r["req"] or "",
-            "r25": r["r25"],
-            "r24": prev[2024].get(lk),
-            "r23": prev[2023].get(lk),
+            "ranks": ranks,
             "score": r["score"],
             "plan": r["plan"],
             "admit": r["admit"],
         })
 
     data = {
+        "year": year,
+        "years": [year] + prev_years,
         "items": items,
         "by_program": {it["program_id"]: it for it in items},
         "schools": sorted({it["school"] for it in items}),
@@ -143,12 +207,22 @@ def _load() -> dict[str, Any]:
         "school_count": len({it["school_id"] for it in items}),
         "city_count": len({it["city"] for it in items if it["city"]}),
     }
-    _CACHE.update(sig=sig, data=data)
+    _CACHE["by_year"][year] = data
     return data
 
 
-def _public(it: dict[str, Any]) -> dict[str, Any]:
-    return {k: it[k] for k in _ROW_FIELDS}
+def _public(it: dict[str, Any], years: list[int]) -> dict[str, Any]:
+    return {
+        "program_id": it["program_id"],
+        "school": it["school"],
+        "major": it["major"],
+        "city": it["city"],
+        "req": it["req"],
+        "ranks": {y: it["ranks"].get(y) for y in years},
+        "score": it["score"],
+        "plan": it["plan"],
+        "admit": it["admit"],
+    }
 
 
 def _req_ok(req: str, mode: str) -> bool:
@@ -168,6 +242,7 @@ def _filtered(data: dict[str, Any], *, school: str | None = None,
               rank_hi: int | None = None, score_lo: int | None = None,
               score_hi: int | None = None, plan_min: int | None = None,
               tier: str | None = None, my_rank: int | None = None) -> list[dict[str, Any]]:
+    main = data["year"]
     school = (school or "").strip()
     major = (major or "").strip()
     city = _norm_city(city)
@@ -192,6 +267,7 @@ def _filtered(data: dict[str, Any], *, school: str | None = None,
 
     out = []
     for it in data["items"]:
+        r_main = it["ranks"].get(main)
         if school:
             if school_exact:
                 if it["school"] != school:
@@ -208,9 +284,9 @@ def _filtered(data: dict[str, Any], *, school: str | None = None,
             continue
         if req != "all" and not _req_ok(it["req"], req):
             continue
-        if rank_lo is not None and it["r25"] < rank_lo:
+        if rank_lo is not None and (r_main is None or r_main < rank_lo):
             continue
-        if rank_hi is not None and it["r25"] > rank_hi:
+        if rank_hi is not None and (r_main is None or r_main > rank_hi):
             continue
         if score_lo is not None and (it["score"] is None or it["score"] < score_lo):
             continue
@@ -218,11 +294,11 @@ def _filtered(data: dict[str, Any], *, school: str | None = None,
             continue
         if plan_min is not None and int(plan_min) > 0 and (it["plan"] or 0) < plan_min:
             continue
-        if tier == "冲" and not it["r25"] < base_rank:
+        if tier == "冲" and not (r_main is not None and r_main < base_rank):
             continue
-        if tier == "稳" and not base_rank <= it["r25"] <= stable_hi:
+        if tier == "稳" and not (r_main is not None and base_rank <= r_main <= stable_hi):
             continue
-        if tier == "保" and not it["r25"] > stable_hi:
+        if tier == "保" and not (r_main is not None and r_main > stable_hi):
             continue
         out.append(it)
     return out
@@ -238,8 +314,39 @@ def _median(nums: list[int]) -> int | None:
     return int(round((s[m - 1] + s[m]) / 2))
 
 
-def rows(*, sort: str = "r25", direction: str = "asc",
-         limit: int = PAGE_DEFAULT, offset: int = 0, **filters: Any) -> dict[str, Any]:
+def _sort_value(it: dict[str, Any], sort: str, data: dict[str, Any]) -> Any:
+    if sort == "chg":
+        # 位次变化：主年份与「最早可得的往年」之差的绝对值；没有往年数据则为 None
+        main = data["year"]
+        base = None
+        for y in sorted(data["years"]):
+            if y == main:
+                continue
+            v = it["ranks"].get(y)
+            if v is not None:
+                base = v
+                break
+        m = it["ranks"].get(main)
+        return abs(m - base) if (base is not None and m is not None) else None
+    if sort.startswith("r") and sort[1:].isdigit():
+        return it["ranks"].get(int(sort[1:]))
+    return it[sort]
+
+
+def _check_sort(sort: str, data: dict[str, Any]) -> str:
+    if sort in STATIC_SORTS:
+        return sort
+    if sort.startswith("r") and sort[1:].isdigit():
+        y = int(sort[1:])
+        if y in data["years"]:
+            return sort
+        raise ValueError(f"排序年份 {y} 不在当前对照年份内（{data['years']}）")
+    raise ValueError(f"不支持的排序字段：{sort}")
+
+
+def rows(*, year: int | str | None = None, sort: str | None = None,
+         direction: str = "asc", limit: int = PAGE_DEFAULT, offset: int = 0,
+         **filters: Any) -> dict[str, Any]:
     """按条件取一页明细（单页 ≤ PAGE_MAX），并给出命中集合的统计量。"""
     limit = max(1, min(int(limit or PAGE_DEFAULT), PAGE_MAX))
     offset = int(offset or 0)
@@ -247,24 +354,20 @@ def rows(*, sort: str = "r25", direction: str = "asc",
         offset = 0
     if offset > OFFSET_MAX:
         raise ValueError(f"翻页过深：offset 上限 {OFFSET_MAX}，请用院校/专业/位次等条件缩小范围")
-    if sort not in SORT_KEYS:
-        raise ValueError(f"不支持的排序字段：{sort}")
     desc = str(direction or "asc").lower() in ("desc", "down", "-1")
 
-    data = _load()
+    main, _ = _resolve(year)
+    data = _load(main)
+    sort = _check_sort(sort or f"r{main}", data)
+
     matched = _filtered(data, **filters)
     n = len(matched)
-    ranks = [it["r25"] for it in matched if it["r25"] is not None]
+    ranks = [it["ranks"][main] for it in matched if it["ranks"].get(main) is not None]
     scores = [it["score"] for it in matched if it["score"] is not None]
     plans = [it["plan"] for it in matched if it["plan"] is not None]
 
     def sort_key(it: dict[str, Any]) -> tuple:
-        if sort == "chg":
-            # 位次变化：2025 与「最早可得的往年」之差的绝对值；没有往年数据排最后
-            base = it["r23"] if it["r23"] is not None else it["r24"]
-            v = abs(it["r25"] - base) if base is not None else None
-        else:
-            v = it[sort]
+        v = _sort_value(it, sort, data)
         null_last = v is None
         if desc:
             # None 永远排最后：先按是否为空，再按值降序（字符串取反需另行处理）
@@ -278,7 +381,7 @@ def rows(*, sort: str = "r25", direction: str = "asc",
     ordered = sorted(matched, key=sort_key)
     page = ordered[offset:offset + limit]
     return {
-        "year": YEAR, "batch": BATCH, "level": LEVEL,
+        "year": main, "years": data["years"], "batch": BATCH, "level": LEVEL,
         "total": n, "limit": limit, "offset": offset,
         "sort": sort, "direction": "desc" if desc else "asc",
         "stats": {
@@ -288,18 +391,19 @@ def rows(*, sort: str = "r25", direction: str = "asc",
             "avg_score": round(sum(scores) / len(scores), 1) if scores else None,
             "plan_sum": int(sum(plans)) if plans else 0,
         },
-        "rows": [_public(it) for it in page],
+        "rows": [_public(it, data["years"]) for it in page],
     }
 
 
-def group(*, by: str = "school", limit: int = GROUP_DEFAULT, offset: int = 0,
-          **filters: Any) -> dict[str, Any]:
+def group(*, year: int | str | None = None, by: str = "school",
+          limit: int = GROUP_DEFAULT, offset: int = 0, **filters: Any) -> dict[str, Any]:
     """按院校 / 专业分组汇总（只返回聚合值，最多 GROUP_MAX 组）。"""
     if by not in ("school", "major"):
         raise ValueError("by 只支持 school / major")
     limit = max(1, min(int(limit or GROUP_DEFAULT), GROUP_MAX))
     offset = max(0, int(offset or 0))
-    data = _load()
+    main, _ = _resolve(year)
+    data = _load(main)
     matched = _filtered(data, **filters)
 
     buckets: dict[str, list[dict[str, Any]]] = {}
@@ -308,7 +412,7 @@ def group(*, by: str = "school", limit: int = GROUP_DEFAULT, offset: int = 0,
 
     out = []
     for name, vs in buckets.items():
-        ranks = [v["r25"] for v in vs if v["r25"] is not None]
+        ranks = [v["ranks"][main] for v in vs if v["ranks"].get(main) is not None]
         scores = [v["score"] for v in vs if v["score"] is not None]
         plans = [v["plan"] for v in vs if v["plan"] is not None]
         out.append({
@@ -322,18 +426,20 @@ def group(*, by: str = "school", limit: int = GROUP_DEFAULT, offset: int = 0,
         })
     out.sort(key=lambda x: (x["median_rank"] is None, x["median_rank"] or 0, x["name"]))
     return {
-        "by": by, "total_groups": len(out), "limit": limit, "offset": offset,
+        "year": main, "by": by, "total_groups": len(out), "limit": limit, "offset": offset,
         "total_rows": len(matched), "groups": out[offset:offset + limit],
     }
 
 
-def suggest(field: str, q: str | None, limit: int = SUGGEST_DEFAULT) -> dict[str, Any]:
+def suggest(field: str, q: str | None, limit: int = SUGGEST_DEFAULT,
+            year: int | str | None = None) -> dict[str, Any]:
     """输入联想：只在输入了关键词时返回最多 SUGGEST_MAX 个候选，空输入不返回列表。"""
     q = (q or "").strip()
     limit = max(1, min(int(limit or SUGGEST_DEFAULT), SUGGEST_MAX))
     if not q:
         return {"field": field, "q": "", "items": []}
-    data = _load()
+    main, _ = _resolve(year)
+    data = _load(main)
     pool = {"school": data["schools"], "major": data["majors"], "city": data["cities"]}.get(field)
     if pool is None:
         raise ValueError("field 只支持 school / major / city")
@@ -343,18 +449,26 @@ def suggest(field: str, q: str | None, limit: int = SUGGEST_DEFAULT) -> dict[str
     return {"field": field, "q": q, "items": hits[:limit]}
 
 
-def meta() -> dict[str, Any]:
+def meta(year: int | str | None = None) -> dict[str, Any]:
     """只返回规模数字与口径，不返回任何名称清单。"""
-    data = _load()
+    info = _years_info()
+    y, _ = _resolve(year)
+    cur = info["by_year"][y]
+    prev_avail = [v for v in info["years"] if v < y]
     return {
-        "year": YEAR, "batch": BATCH, "level": LEVEL,
-        "units": data["units"], "schools": data["school_count"], "cities": data["city_count"],
-        "prev_years": list(PREV_YEARS),
+        "year": y,
+        "default_year": info["default_year"],
+        "years": info["years"],
+        "prev_years": prev_avail[:DEFAULT_PREV_COUNT],
+        "prev_available": prev_avail,
+        "by_year": {str(k): dict(v) for k, v in info["by_year"].items()},
+        "batch": BATCH, "level": LEVEL,
+        "units": cur["units"], "schools": cur["schools"], "cities": cur["cities"],
         "page_max": PAGE_MAX, "export_max": EXPORT_MAX, "policy": POLICY,
     }
 
 
-def export(program_ids: list[str]) -> list[dict[str, Any]]:
+def export(program_ids: list[str], year: int | str | None = None) -> list[dict[str, Any]]:
     """按白名单（已选定志愿的 program_id）取数，保持传入顺序；不合法即拒绝。"""
     ids: list[str] = []
     for pid in program_ids or []:
@@ -365,29 +479,40 @@ def export(program_ids: list[str]) -> list[dict[str, Any]]:
         raise ValueError("没有选定任何志愿，无法导出")
     if len(ids) > EXPORT_MAX:
         raise ValueError(f"最多导出 {EXPORT_MAX} 个志愿，当前 {len(ids)} 个")
-    data = _load()
+    main, _ = _resolve(year)
+    data = _load(main)
     by_id = data["by_program"]
     missing = [i for i in ids if i not in by_id]
     if missing:
-        raise ValueError(f"有 {len(missing)} 个志愿不在 2025 一段本科数据中（可能已失效），请从清单删除后重试")
-    return [_public(by_id[i]) for i in ids]
+        raise ValueError(
+            f"有 {len(missing)} 个志愿不在 {main} 年一段本科数据中（可能已失效），请从清单删除后重试")
+    return [_public(by_id[i], data["years"]) for i in ids]
 
 
-CSV_HEAD = ["序号", "2025位次", "2024位次", "2023位次", "最低分", "院校", "专业",
-            "计划数", "录取数", "城市", "选考要求"]
+def csv_head(years: list[int]) -> list[str]:
+    return ["序号"] + [f"{y}位次" for y in years] + [
+        "最低分", "院校", "专业", "计划数", "录取数", "城市", "选考要求"]
 
 
 def _csv_cell(v: Any) -> str:
     return '"' + str("" if v is None else v).replace('"', '""') + '"'
 
 
-def to_csv(items: list[dict[str, Any]]) -> str:
-    """把已选定志愿渲染成带 BOM 的 CSV 文本（Excel 直接打开不乱码）。"""
-    lines = [",".join(CSV_HEAD)]
+def to_csv(items: list[dict[str, Any]], years: list[int] | None = None) -> str:
+    """把已选定志愿渲染成带 BOM 的 CSV 文本（Excel 直接打开不乱码）。
+
+    years 为要导出的位次列（降序）；缺省取第一条记录的全部位次年份。
+    """
+    if not items:
+        raise ValueError("没有可导出的记录")
+    if not years:
+        years = sorted(items[0].get("ranks", {}).keys(), reverse=True)
+    lines = [",".join(csv_head(years))]
     for i, r in enumerate(items, 1):
-        lines.append(",".join(_csv_cell(v) for v in (
-            i, r.get("r25"), r.get("r24"), r.get("r23"), r.get("score"),
-            r.get("school"), r.get("major"), r.get("plan"), r.get("admit"),
-            r.get("city"), r.get("req"),
-        )))
+        ranks = r.get("ranks", {})
+        vals: list[Any] = [i] + [ranks.get(y) for y in years] + [
+            r.get("score"), r.get("school"), r.get("major"), r.get("plan"),
+            r.get("admit"), r.get("city"), r.get("req"),
+        ]
+        lines.append(",".join(_csv_cell(v) for v in vals))
     return "\ufeff" + "\r\n".join(lines) + "\r\n"

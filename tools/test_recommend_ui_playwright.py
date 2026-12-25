@@ -37,7 +37,7 @@ def main() -> int:
         hrefs = page.eval_on_selector_all(
             "header a", "els=>els.map(e=>e.getAttribute('href'))")
         ok("/recommend" in hrefs, "首页有「AI 辅助推荐」入口", str(hrefs))
-        ok("/admit2025" in hrefs, "首页有「2025 查询工作台」入口", str(hrefs))
+        ok("/admit" in hrefs, "首页有「历年录取数据查询」入口", str(hrefs))
 
         print("== 推荐页直选控件 ==")
         page.goto(BASE + "/recommend", wait_until="networkidle")

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>2025 浙江一段本科录取 · 查询工作台</title>
+<title>历年录取数据查询 · 浙江一段本科</title>
 <style>
 :root{--bg:#fff;--fg:#1a1a1a;--mut:#666;--bd:#e0e0e0;--hd:#f5f5f5;--acc:#1a6fb5;--warn:#fff3e0;--na:#999;--card:#fff}
 *{box-sizing:border-box}
@@ -32,7 +32,7 @@ th[data-k]{cursor:pointer}
 th[data-k]:hover{color:var(--acc)}
 th .arrow{color:var(--acc);font-size:10px}
 tr:hover td{background:#fafafa}
-.rank25{font-weight:500;color:var(--acc)}.na{color:var(--na)}
+.rank-main{font-weight:500;color:var(--acc)}.na{color:var(--na)}
 .up{color:#c62828}.down{color:#2e7d32}
 .tier-c{color:#c62828}.tier-w{color:#e65100}.tier-s{color:#2e7d32}
 .btn-add{border:none;background:var(--acc);color:#fff;padding:3px 9px;border-radius:4px;font-size:11px;cursor:pointer}
@@ -54,30 +54,38 @@ tr:hover td{background:#fafafa}
 .ai-ev{margin:6px 0 0 18px;padding:0}
 .ai-ev li{margin:3px 0}
 #aiQ{flex:1;min-width:240px}
+.yearbox{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.yearbox .chk{display:inline-flex;align-items:center;gap:3px;font-size:12px;color:var(--fg)}
+.yearbox .chk input{width:auto}
+.hint{color:var(--mut);font-size:12px}
 </style></head>
 <body>
 <div class="wrap">
-<h1>2025 浙江一段本科录取 · 查询工作台</h1>
-<div class="sub">数据由服务端按条件查询、分页返回（每页最多 50 条），本页不内嵌全量数据；不提供整表或筛选结果导出，导出只针对「我的志愿清单」中已选定的志愿（最多 80 个）。规则与政策类问题可用「AI 辅助回答」选项。</div>
-<div class="note">位次越小越难考。按「我的位次」分档：<b>冲</b> = 2025 位次低于我的位次（更难），<b>稳</b> = 我的位次 ~ 我的位次×1.2，<b>保</b> = 高于我的位次×1.2。跨年位次按同校同专业血缘关联，当年未按该专业招生则显示「—」。</div>
+<h1>历年录取数据查询 · 浙江一段本科</h1>
+<div class="sub">默认以<b>最近一年</b>（<span id="defYear">—</span>）为主年份，同时对照前两年位次；更早年份可在「往年对照」里勾选增加。数据由服务端按条件查询、分页返回（每页最多 50 条），本页不内嵌全量数据；不提供整表或筛选结果导出，导出只针对「我的志愿清单」中已选定的志愿（最多 80 个）。规则与政策类问题可用「AI 辅助回答」选项。</div>
+<div class="note" id="tierNote">位次越小越难考。按「我的位次」分档：<b>冲</b> = 主年份位次低于我的位次（更难），<b>稳</b> = 我的位次 ~ 我的位次×1.2，<b>保</b> = 高于我的位次×1.2。跨年位次按同校同专业血缘关联，当年未按该专业招生则显示「—」。</div>
 
 <div class="panel">
 <div class="qrow">
+<label>主年份 <select id="yearSel"></select></label>
 <label>院校 <input id="school" list="schoolList" placeholder="如：西安交通大学" autocomplete="off"><datalist id="schoolList"></datalist></label>
 <label>专业 <input id="major" list="majorList" placeholder="如：大数据 / 计算机" autocomplete="off"><datalist id="majorList"></datalist></label>
 <label>城市 <input id="city" list="cityList" placeholder="如：杭州" autocomplete="off"><datalist id="cityList"></datalist></label>
 <label>选考要求 <select id="req"><option value="all">全部</option><option value="wlh">物化生可报</option><option value="free">不提/不限科目</option></select></label>
 </div>
 <div class="qrow">
-<label>2025 位次 <input id="lo" type="number" placeholder="最低"> – <input id="hi" type="number" placeholder="最高"></label>
+<label><span id="rankLbl">位次</span> <input id="lo" type="number" placeholder="最低"> – <input id="hi" type="number" placeholder="最高"></label>
 <label>最低分 <input id="slo" type="number" placeholder="最低"> – <input id="shi" type="number" placeholder="最高"></label>
 <label>计划数 ≥ <input id="planMin" type="number" placeholder="0"></label>
 <label>我的位次 <input id="myRank" type="number" value="3000" min="1"></label>
 </div>
+<div class="qrow yearbox">
+<span class="hint">往年对照（默认展示前两年，可继续勾选更早年份）：</span><span id="prevBox"></span>
+</div>
 <div class="qrow">
 <button id="tAll" class="on">全部</button><button id="tC">冲</button><button id="tW">稳</button><button id="tS">保</button>
 <button id="btnReset">重置筛选</button>
-<button id="btnChg" title="按 |2025位次 − 最早往年位次| 从大到小排序">位次变化最大</button>
+<button id="btnChg" title="按 |主年份位次 − 最早可得的往年位次| 从大到小排序">位次变化最大</button>
 <button id="btnExport">导出我的志愿清单 (0)</button>
 </div>
 </div>
@@ -92,18 +100,7 @@ tr:hover td{background:#fafafa}
 </div>
 
 <div class="tblbox" id="detailView">
-<table><thead><tr>
-<th data-k="r25">2025位次 <span class="arrow"></span></th>
-<th>操作</th>
-<th data-k="r24">2024位次 <span class="arrow"></span></th>
-<th data-k="r23">2023位次 <span class="arrow"></span></th>
-<th data-k="score">最低分 <span class="arrow"></span></th>
-<th data-k="school">院校 <span class="arrow"></span></th>
-<th data-k="major">专业 <span class="arrow"></span></th>
-<th data-k="plan">计划 <span class="arrow"></span></th>
-<th data-k="admit">录取 <span class="arrow"></span></th>
-<th>城市</th><th>选考要求</th>
-</tr></thead><tbody id="tb"></tbody></table>
+<table><thead id="thead"></thead><tbody id="tb"></tbody></table>
 <div id="pager" class="pager"></div>
 </div>
 
@@ -131,7 +128,7 @@ tr:hover td{background:#fafafa}
 <button data-q="什么是平行志愿？">什么是平行志愿</button>
 <button data-q="浙江大学计算机专业就业怎么样？">浙江大学计算机就业</button>
 </div>
-<div id="aiAns" class="more">输入问题或点上面的示例提问。AI 回答仅作辅助参考，录取判断以上方查询到的 2025 真实数据与招生章程为准。</div>
+<div id="aiAns" class="more">输入问题或点上面的示例提问。AI 回答仅作辅助参考，录取判断以上方查询到的真实录取数据与招生章程为准。</div>
 </div>
 
 <div class="mybox">
@@ -144,55 +141,85 @@ tr:hover td{background:#fafafa}
 </div>
 
 <script>
-const API='/api/admit2025';
+const API='/api/admit';
 window.addEventListener('error',e=>{try{$('stats').innerHTML='<span class="err">页面脚本错误：'+esc(e.message)+'</span>';}catch(_){}});
-const KEY='zj_my_vol_list';
+const KEY='zj_my_vol_list_v2';
+const OLDKEY='zj_my_vol_list';
 const MKEY='zj_my_rank';
 const $=id=>document.getElementById(id);
 function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function jsq(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\n/g,'\\n');}
 
-let META={units:null};
-const state={school:'',major:'',city:'',req:'all',lo:'',hi:'',slo:'',shi:'',planMin:'',tier:'all',sort:'r25',dir:'asc',offset:0,view:'detail',myRank:3000};
+let META={years:[],default_year:null,by_year:{},prev_available:[],prev_years:[]};
+const state={year:null,prevSel:new Set(),school:'',major:'',city:'',req:'all',lo:'',hi:'',slo:'',shi:'',planMin:'',tier:'all',sort:'',dir:'asc',offset:0,view:'detail',myRank:3000};
 let LAST={total:0,rows:[]};
 let MY=loadMy();
 
 function loadMy(){
  try{
-  const arr=JSON.parse(localStorage.getItem(KEY)||'[]');
-  return Array.isArray(arr)?arr.filter(x=>x&&typeof x==='object'&&x.program_id):[];
- }catch(e){return [];}
+  let obj=JSON.parse(localStorage.getItem(KEY)||'null');
+  if(!obj||typeof obj!=='object'||Array.isArray(obj))obj={};
+  // 旧版清单（数组，行里是 r25/r24/r23）→ 迁到 2025 年
+  try{
+   const old=JSON.parse(localStorage.getItem(OLDKEY)||'null');
+   if(Array.isArray(old)&&old.length&&!obj['2025']){
+    obj['2025']=old.filter(x=>x&&typeof x==='object'&&x.program_id).map(x=>({
+     program_id:x.program_id,school:x.school,major:x.major,city:x.city,req:x.req,
+     ranks:{2025:x.r25==null?null:x.r25,2024:x.r24==null?null:x.r24,2023:x.r23==null?null:x.r23},
+     score:x.score,plan:x.plan,admit:x.admit}));
+   }
+  }catch(e){}
+  return obj;
+ }catch(e){return {};}
 }
 function saveMy(){try{localStorage.setItem(KEY,JSON.stringify(MY));}catch(e){}}
-function inMy(pid){return MY.some(x=>x.program_id===pid);}
+function curList(){const k=String(state.year);if(!MY[k])MY[k]=[];return MY[k];}
+function inMy(pid){return curList().some(x=>x.program_id===pid);}
 function myRank(){const v=parseInt(state.myRank,10);return (isFinite(v)&&v>0)?v:3000;}
-function tierOf(rank){const b=myRank();if(rank<b)return ['冲','tier-c'];if(rank<=Math.round(b*1.2))return ['稳','tier-w'];return ['保','tier-s'];}
+function tierOf(rank){const b=myRank();if(rank==null)return ['—','na'];if(rank<b)return ['冲','tier-c'];if(rank<=Math.round(b*1.2))return ['稳','tier-w'];return ['保','tier-s'];}
+function rankOf(r,y){return (r.ranks&&r.ranks[y]!=null)?r.ranks[y]:null;}
+
+// 某主年份可对照的往年（降序）；默认取最近的前两个
+function prevAvailFor(y){return (META.years||[]).filter(v=>v<y);}
+function defaultPrevFor(y){return prevAvailFor(y).slice(0,(META.prev_years||[]).length||2);}
+// 当前要展示的年份列：主年份 + 勾选的往年（降序）
+function displayYears(){
+ const ys=[state.year];
+ prevAvailFor(state.year).filter(y=>state.prevSel.has(y)).sort((a,b)=>b-a).forEach(y=>ys.push(y));
+ return ys;
+}
 
 function addVol(pid){
  if(inMy(pid))return;
- if(MY.length>=80){alert('最多 80 个志愿');return;}
+ const list=curList();
+ if(list.length>=80){alert('最多 80 个志愿');return;}
  const r=LAST.rows.find(x=>x.program_id===pid);
  if(!r)return;
- MY.push(r);saveMy();renderMy();syncAddButtons();
+ list.push(r);saveMy();renderMy();syncAddButtons();
 }
-function delVol(i){MY.splice(i,1);saveMy();renderMy();syncAddButtons();}
-function clearAll(){if(!confirm('确定清空我的志愿清单？'))return;MY=[];saveMy();renderMy();syncAddButtons();}
+function delVol(i){curList().splice(i,1);saveMy();renderMy();syncAddButtons();}
+function clearAll(){if(!confirm('确定清空 '+state.year+' 年的志愿清单？'))return;MY[String(state.year)]=[];saveMy();renderMy();syncAddButtons();}
 function syncAddButtons(){
  document.querySelectorAll('button.btn-add[data-pid]').forEach(b=>{
   const added=inMy(b.dataset.pid);b.disabled=added;b.textContent=added?'已加':'添加';});
- $('btnExport').textContent='导出我的志愿清单 ('+MY.length+')';
- $('btnExport').disabled=MY.length===0;
+ const n=curList().length;
+ $('btnExport').textContent='导出我的志愿清单 ('+n+')';
+ $('btnExport').disabled=n===0;
 }
 function renderMy(){
- $('myn').textContent=MY.length;
+ const list=curList();
+ $('myn').textContent=list.length;
  const box=$('mylist');
- if(!MY.length){box.innerHTML='<div class="empty">尚未添加志愿。在明细表每行点「添加」选定；清单保存在本机浏览器，刷新不丢失。导出只导出这份清单。</div>';$('mystat').textContent='';syncAddButtons();return;}
+ if(!list.length){box.innerHTML='<div class="empty">'+state.year+' 年尚未添加志愿。在明细表每行点「添加」选定；清单按年份分别保存在本机浏览器，刷新不丢失。导出只导出当前主年份这份清单。</div>';$('mystat').textContent='';syncAddButtons();return;}
+ const ys=displayYears();
  let c=0,w=0,s=0;
- let html='<table class="mytbl"><tr><th>#</th><th>档位</th><th>2025位次</th><th>2024</th><th>2023</th><th>最低分</th><th>院校</th><th>专业</th><th>计划</th><th>操作</th></tr>';
- MY.forEach((r,i)=>{const t=tierOf(r.r25);if(t[0]==='冲')c++;else if(t[0]==='稳')w++;else s++;
-  html+='<tr><td>'+(i+1)+'</td><td class="'+t[1]+'">'+t[0]+'</td><td class="rank25">'+r.r25+'</td><td>'+(r.r24==null?'—':r.r24)+'</td><td>'+(r.r23==null?'—':r.r23)+'</td><td>'+(r.score==null?'—':r.score)+'</td><td>'+esc(r.school)+'</td><td>'+esc(r.major)+'</td><td>'+(r.plan==null?'—':r.plan)+'</td><td><button class="btn-del" onclick="delVol('+i+')">删除</button></td></tr>';});
+ let html='<table class="mytbl"><tr><th>#</th><th>档位</th>'+ys.map(y=>'<th>'+y+'位次</th>').join('')+'<th>最低分</th><th>院校</th><th>专业</th><th>计划</th><th>操作</th></tr>';
+ list.forEach((r,i)=>{const t=tierOf(rankOf(r,state.year));if(t[0]==='冲')c++;else if(t[0]==='稳')w++;else if(t[0]==='保')s++;
+  html+='<tr><td>'+(i+1)+'</td><td class="'+t[1]+'">'+t[0]+'</td>'+ys.map((y,j)=>{
+   const v=rankOf(r,y);return '<td'+(j===0?' class="rank-main"':'')+'>'+(v==null?'—':v)+'</td>';}).join('')+
+   '<td>'+(r.score==null?'—':r.score)+'</td><td>'+esc(r.school)+'</td><td>'+esc(r.major)+'</td><td>'+(r.plan==null?'—':r.plan)+'</td><td><button class="btn-del" onclick="delVol('+i+')">删除</button></td></tr>';});
  box.innerHTML=html+'</table>';
- $('mystat').textContent='冲'+c+' / 稳'+w+' / 保'+s;
+ $('mystat').textContent=state.year+' 年：冲'+c+' / 稳'+w+' / 保'+s;
  syncAddButtons();
 }
 
@@ -216,6 +243,7 @@ function params(){
  if(state.planMin!=='')p.set('plan_min',state.planMin);
  if(state.tier&&state.tier!=='all')p.set('tier',state.tier);
  p.set('my_rank',String(myRank()));
+ p.set('year',String(state.year));
  return p;
 }
 
@@ -232,7 +260,7 @@ async function fetchRows(){
   const r=await fetch(API+'/rows?'+p.toString());
   if(!r.ok){const e=await r.json().catch(()=>({}));showErr(e.detail||('请求失败（'+r.status+'）'));return;}
   d=await r.json();
- }catch(e){showErr('无法连接服务端：请通过 uvicorn webapp.main:app 启动后访问 /admit2025');return;}
+ }catch(e){showErr('无法连接服务端：请通过 uvicorn webapp.main:app 启动后访问 /admit');return;}
  if(seq!==reqSeq)return;
  LAST={total:d.total,rows:d.rows};
  renderStats(d);renderDetail(d);renderPager(d);
@@ -245,7 +273,7 @@ async function fetchGroup(by){
   const r=await fetch(API+'/group?'+p.toString());
   if(!r.ok){const e=await r.json().catch(()=>({}));showErr(e.detail||('请求失败（'+r.status+'）'));return;}
   d=await r.json();
- }catch(e){showErr('无法连接服务端：请通过 uvicorn webapp.main:app 启动后访问 /admit2025');return;}
+ }catch(e){showErr('无法连接服务端：请通过 uvicorn webapp.main:app 启动后访问 /admit');return;}
  if(seq!==reqSeq)return;
  renderStats({total:d.total_rows,stats:null,groupMode:true});
  if(by==='school')renderSchool(d);else renderMajor(d);
@@ -254,8 +282,9 @@ function showErr(msg){$('stats').innerHTML='<span class="err">'+esc(msg)+'</span
 
 function renderStats(d){
  const s=d.stats;
- let h='<span>筛选结果 <b>'+d.total.toLocaleString()+'</b> 条</span>';
- if(META.units)h+='<span>共 '+META.units.toLocaleString()+' 条</span>';
+ const yb=(META.by_year||{})[String(state.year)];
+ let h='<span>'+state.year+' 年筛选结果 <b>'+d.total.toLocaleString()+'</b> 条</span>';
+ if(yb&&yb.units)h+='<span>'+state.year+' 年共 '+yb.units.toLocaleString()+' 条</span>';
  if(s){
   h+='<span>位次中位 <b>'+(s.median_rank==null?'—':s.median_rank.toLocaleString())+'</b></span>';
   h+='<span>位次范围 '+(s.min_rank==null?'—':s.min_rank.toLocaleString()+'–'+s.max_rank.toLocaleString())+'</span>';
@@ -266,15 +295,30 @@ function renderStats(d){
 }
 
 function renderDetail(d){
+ const ys=displayYears();
+ $('thead').innerHTML='<tr>'+
+  '<th data-k="r'+state.year+'">'+state.year+'位次 <span class="arrow"></span></th>'+
+  '<th>操作</th>'+
+  ys.slice(1).map(y=>'<th data-k="r'+y+'">'+y+'位次 <span class="arrow"></span></th>').join('')+
+  '<th data-k="score">最低分 <span class="arrow"></span></th>'+
+  '<th data-k="school">院校 <span class="arrow"></span></th>'+
+  '<th data-k="major">专业 <span class="arrow"></span></th>'+
+  '<th data-k="plan">计划 <span class="arrow"></span></th>'+
+  '<th data-k="admit">录取 <span class="arrow"></span></th>'+
+  '<th>城市</th><th>选考要求</th></tr>';
  $('tb').innerHTML=d.rows.map(r=>{
   const added=inMy(r.program_id);
-  return '<tr><td class="rank25">'+r.r25+'</td>'+
-   '<td><button class="btn-add" data-pid="'+esc(r.program_id)+'" '+(added?'disabled':'onclick="addVol(this.dataset.pid)"')+'>'+(added?'已加':'添加')+'</button></td>'+
-   '<td>'+fmtCell(r.r24,r.r25)+'</td><td>'+fmtCell(r.r23,r.r24)+'</td>'+
-   '<td>'+(r.score==null?'—':r.score)+'</td><td>'+esc(r.school)+'</td><td>'+esc(r.major)+'</td>'+
+  const rm=rankOf(r,state.year);
+  let tds='<td class="rank-main">'+(rm==null?'—':rm)+'</td>'+
+   '<td><button class="btn-add" data-pid="'+esc(r.program_id)+'" '+(added?'disabled':'onclick="addVol(this.dataset.pid)"')+'>'+(added?'已加':'添加')+'</button></td>';
+  for(let i=1;i<ys.length;i++){
+   tds+='<td>'+fmtCell(rankOf(r,ys[i]),rankOf(r,ys[i-1]))+'</td>';
+  }
+  tds+='<td>'+(r.score==null?'—':r.score)+'</td><td>'+esc(r.school)+'</td><td>'+esc(r.major)+'</td>'+
    '<td>'+(r.plan==null?'—':r.plan)+'</td><td>'+(r.admit==null?'—':r.admit)+'</td>'+
-   '<td>'+esc(r.city||'—')+'</td><td>'+esc(r.req||'—')+'</td></tr>';}).join('');
- document.querySelectorAll('#detailView th[data-k]').forEach(th=>{
+   '<td>'+esc(r.city||'—')+'</td><td>'+esc(r.req||'—')+'</td>';
+  return '<tr>'+tds+'</tr>';}).join('');
+ document.querySelectorAll('#thead th[data-k]').forEach(th=>{
   const a=th.querySelector('.arrow');if(a)a.textContent=(th.dataset.k===state.sort?(state.dir==='asc'?'▲':'▼'):'');});
 }
 function renderPager(d){
@@ -342,6 +386,28 @@ function resetAll(){
  setTier('all');
 }
 
+// 往年对照勾选框：默认勾选前两年，更早年份可选
+function renderPrevBox(){
+ const av=prevAvailFor(state.year);
+ $('prevBox').innerHTML=av.map(y=>'<label class="chk"><input type="checkbox" data-y="'+y+'" '+(state.prevSel.has(y)?'checked':'')+'>'+y+'</label>').join('');
+ document.querySelectorAll('#prevBox input[data-y]').forEach(cb=>{
+  cb.onchange=()=>{const y=parseInt(cb.dataset.y,10);if(cb.checked)state.prevSel.add(y);else state.prevSel.delete(y);
+   if(state.view==='detail')renderDetail(LAST);else refresh();
+   renderMy();};
+ });
+}
+function syncYearUI(){
+ $('rankLbl').textContent=state.year+' 位次';
+ $('btnChg').title='按 |'+state.year+'位次 − 最早可得的往年位次| 从大到小排序';
+}
+function onYearChange(y){
+ state.year=y;
+ state.prevSel=new Set(defaultPrevFor(y));
+ state.sort='r'+y;state.dir='asc';state.offset=0;
+ syncYearUI();renderPrevBox();renderMy();
+ refresh();
+}
+
 let sugTimer={};
 function scheduleSuggest(field){
  clearTimeout(sugTimer[field]);
@@ -351,7 +417,7 @@ function scheduleSuggest(field){
   const dl=$(listId);
   if(!q){dl.innerHTML='';return;}
   try{
-   const r=await fetch(API+'/suggest?field='+field+'&q='+encodeURIComponent(q)+'&limit=10');
+   const r=await fetch(API+'/suggest?field='+field+'&q='+encodeURIComponent(q)+'&limit=10&year='+state.year);
    if(!r.ok)return;
    const d=await r.json();
    dl.innerHTML=(d.items||[]).map(v=>'<option value="'+esc(v)+'">').join('');
@@ -360,13 +426,14 @@ function scheduleSuggest(field){
 }
 
 async function exportMy(){
- if(!MY.length){alert('请先在明细表中点「添加」选定志愿，再导出。');return;}
+ const list=curList();
+ if(!list.length){alert('请先在明细表中点「添加」选定志愿，再导出。');return;}
  let r;
- try{r=await fetch(API+'/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({program_ids:MY.map(x=>x.program_id)})});}
+ try{r=await fetch(API+'/export',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({year:state.year,program_ids:list.map(x=>x.program_id),years:displayYears()})});}
  catch(e){alert('无法连接服务端');return;}
  if(!r.ok){let d='导出失败';try{d=(await r.json()).detail||d;}catch(e){}alert(d);return;}
  const blob=await r.blob();
- const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='我的志愿清单.csv';document.body.appendChild(a);a.click();a.remove();
+ const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='我的志愿清单_'+state.year+'.csv';document.body.appendChild(a);a.click();a.remove();
  setTimeout(()=>URL.revokeObjectURL(a.href),1500);
 }
 
@@ -386,15 +453,22 @@ function bind(){
  $('aiBtn').onclick=()=>askAI($('aiQ').value);
  $('aiQ').addEventListener('keydown',e=>{if(e.key==='Enter')askAI($('aiQ').value);});
  document.querySelectorAll('#aiQuick button').forEach(b=>{b.onclick=()=>{$('aiQ').value=b.dataset.q;askAI(b.dataset.q);};});
- document.querySelectorAll('#detailView th[data-k]').forEach(th=>{th.onclick=()=>sortBy(th.dataset.k);});
+ $('thead').addEventListener('click',e=>{const th=e.target.closest('th[data-k]');if(th)sortBy(th.dataset.k);});
 }
 
 (async function init(){
  bind();
  const saved=localStorage.getItem(MKEY);if(saved&&parseInt(saved,10)>0){state.myRank=parseInt(saved,10);$('myRank').value=state.myRank;}
  $('myRank').addEventListener('change',()=>{try{localStorage.setItem(MKEY,String(myRank()));}catch(e){}});
- renderMy();
  try{const r=await fetch(API+'/meta');if(r.ok){META=await r.json();}}catch(e){}
+ const years=META.years||[];
+ state.year=META.default_year||years[0]||null;
+ state.prevSel=new Set(META.prev_years||[]);
+ state.sort='r'+state.year;
+ $('defYear').textContent=(META.default_year==null?'—':META.default_year);
+ $('yearSel').innerHTML=years.map(y=>'<option value="'+y+'"'+(y===state.year?' selected':'')+'>'+y+' 年'+(y===(META.default_year)?'（最近一年）':'')+'</option>').join('');
+ $('yearSel').onchange=()=>onYearChange(parseInt($('yearSel').value,10));
+ syncYearUI();renderPrevBox();renderMy();
  refresh();
 })();
 </script>

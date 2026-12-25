@@ -32,7 +32,8 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
+                               RedirectResponse, Response)
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -136,7 +137,10 @@ class InfoAskRequest(BaseModel):
 
 class AdmitExportRequest(BaseModel):
     """导出「我的志愿清单」：只接受已选定志愿的 program_id 白名单（≤80 个）。"""
+    year: int | None = Field(None, description="主年份；缺省取最近一年")
     program_ids: list[str] = Field(..., min_length=1, max_length=admit_query.EXPORT_MAX)
+    years: list[int] | None = Field(None, max_length=8,
+                                    description="CSV 中要导出的位次列（降序）；缺省取主年份及全部往年")
 
 
 # --------------------------------------------------------------------------
@@ -229,14 +233,16 @@ def info_channels_entries(channel: str = "all", topic: str = "all",
 
 
 # --------------------------------------------------------------------------
-# 2025 一段本科查询工作台（服务端筛选；不向前端下发全量数据）
+# 历年录取数据查询（一段本科，服务端筛选；不向前端下发全量数据）
+#   主年份默认取最近一年（不写死年份），默认展示主年份 + 前两年位次，
+#   更早年份由用户按需勾选；旧地址 /admit2025 302 到 /admit。
 # --------------------------------------------------------------------------
-@app.get("/admit2025", response_class=HTMLResponse)
-def admit2025_page() -> HTMLResponse:
-    """查询工作台页面：纯壳子，数据走 /api/admit2025/*，HTML 里不内嵌全量表。"""
-    page = STATIC / "admit2025.html"
+@app.get("/admit", response_class=HTMLResponse)
+def admit_page() -> HTMLResponse:
+    """查询工作台页面：纯壳子，数据走 /api/admit/*，HTML 里不内嵌全量表。"""
+    page = STATIC / "admit_history.html"
     if not page.exists():
-        return HTMLResponse("<h1>查询工作台未生成：webapp/static/admit2025.html</h1>",
+        return HTMLResponse("<h1>查询页面未生成：webapp/static/admit_history.html</h1>",
                             status_code=500)
     return HTMLResponse(
         page.read_text(encoding="utf-8"),
@@ -244,41 +250,52 @@ def admit2025_page() -> HTMLResponse:
     )
 
 
-@app.get("/api/admit2025/meta")
-def admit2025_meta() -> dict[str, Any]:
+@app.get("/admit2025")
+def admit2025_redirect() -> RedirectResponse:
+    """旧地址（2025 查询工作台）永久跳转到 /admit，旧书签不 404。"""
+    return RedirectResponse("/admit", status_code=302)
+
+
+@app.get("/api/admit/meta")
+def admit_meta(year: int | None = Query(None, description="主年份；缺省取最近一年")):
     """只返回规模数字与口径，不返回任何名称清单。"""
-    return admit_query.meta()
-
-
-@app.get("/api/admit2025/suggest")
-def admit2025_suggest(field: str = "school", q: str = "",
-                      limit: int = Query(admit_query.SUGGEST_DEFAULT, ge=1,
-                                         le=admit_query.SUGGEST_MAX)) -> dict[str, Any]:
-    """输入联想：空输入不返回列表，最多 20 个候选。"""
     try:
-        return admit_query.suggest(field, q, limit=limit)
+        return admit_query.meta(year=year)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.get("/api/admit2025/rows")
-def admit2025_rows(school: str | None = None, major: str | None = None,
-                   city: str | None = None, req: str = "all",
-                   rank_lo: int | None = Query(None, ge=1),
-                   rank_hi: int | None = Query(None, ge=1),
-                   score_lo: int | None = Query(None, ge=0, le=750),
-                   score_hi: int | None = Query(None, ge=0, le=750),
-                   plan_min: int | None = Query(None, ge=0, le=1000),
-                   tier: str | None = None,
-                   my_rank: int = Query(admit_query.DEFAULT_MY_RANK, ge=1, le=500000),
-                   sort: str = "r25", dir: str = "asc",
-                   limit: int = Query(admit_query.PAGE_DEFAULT, ge=1,
-                                      le=admit_query.PAGE_MAX),
-                   offset: int = Query(0, ge=0)) -> dict[str, Any]:
+@app.get("/api/admit/suggest")
+def admit_suggest(field: str = "school", q: str = "",
+                  limit: int = Query(admit_query.SUGGEST_DEFAULT, ge=1,
+                                     le=admit_query.SUGGEST_MAX),
+                  year: int | None = Query(None, description="主年份；缺省取最近一年")) -> dict[str, Any]:
+    """输入联想：空输入不返回列表，最多 20 个候选。"""
+    try:
+        return admit_query.suggest(field, q, limit=limit, year=year)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/api/admit/rows")
+def admit_rows(school: str | None = None, major: str | None = None,
+               city: str | None = None, req: str = "all",
+               rank_lo: int | None = Query(None, ge=1),
+               rank_hi: int | None = Query(None, ge=1),
+               score_lo: int | None = Query(None, ge=0, le=750),
+               score_hi: int | None = Query(None, ge=0, le=750),
+               plan_min: int | None = Query(None, ge=0, le=1000),
+               tier: str | None = None,
+               my_rank: int = Query(admit_query.DEFAULT_MY_RANK, ge=1, le=500000),
+               year: int | None = Query(None, description="主年份；缺省取最近一年"),
+               sort: str | None = None, dir: str = "asc",
+               limit: int = Query(admit_query.PAGE_DEFAULT, ge=1,
+                                  le=admit_query.PAGE_MAX),
+               offset: int = Query(0, ge=0)) -> dict[str, Any]:
     """按条件取一页明细（单页 ≤50 条）+ 命中集合统计。"""
     try:
         return admit_query.rows(
-            school=school, major=major, city=city, req=req,
+            year=year, school=school, major=major, city=city, req=req,
             rank_lo=rank_lo, rank_hi=rank_hi, score_lo=score_lo, score_hi=score_hi,
             plan_min=plan_min, tier=tier, my_rank=my_rank,
             sort=sort, direction=dir, limit=limit, offset=offset)
@@ -286,24 +303,25 @@ def admit2025_rows(school: str | None = None, major: str | None = None,
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.get("/api/admit2025/group")
-def admit2025_group(by: str = "school", school: str | None = None,
-                    major: str | None = None, city: str | None = None,
-                    req: str = "all",
-                    rank_lo: int | None = Query(None, ge=1),
-                    rank_hi: int | None = Query(None, ge=1),
-                    score_lo: int | None = Query(None, ge=0, le=750),
-                    score_hi: int | None = Query(None, ge=0, le=750),
-                    plan_min: int | None = Query(None, ge=0, le=1000),
-                    tier: str | None = None,
-                    my_rank: int = Query(admit_query.DEFAULT_MY_RANK, ge=1, le=500000),
-                    limit: int = Query(admit_query.GROUP_DEFAULT, ge=1,
-                                       le=admit_query.GROUP_MAX),
-                    offset: int = Query(0, ge=0)) -> dict[str, Any]:
+@app.get("/api/admit/group")
+def admit_group(by: str = "school", school: str | None = None,
+                major: str | None = None, city: str | None = None,
+                req: str = "all",
+                rank_lo: int | None = Query(None, ge=1),
+                rank_hi: int | None = Query(None, ge=1),
+                score_lo: int | None = Query(None, ge=0, le=750),
+                score_hi: int | None = Query(None, ge=0, le=750),
+                plan_min: int | None = Query(None, ge=0, le=1000),
+                tier: str | None = None,
+                my_rank: int = Query(admit_query.DEFAULT_MY_RANK, ge=1, le=500000),
+                year: int | None = Query(None, description="主年份；缺省取最近一年"),
+                limit: int = Query(admit_query.GROUP_DEFAULT, ge=1,
+                                   le=admit_query.GROUP_MAX),
+                offset: int = Query(0, ge=0)) -> dict[str, Any]:
     """按院校 / 专业汇总（只返回聚合值，最多 100 组）。"""
     try:
         return admit_query.group(
-            by=by, school=school, major=major, city=city, req=req,
+            year=year, by=by, school=school, major=major, city=city, req=req,
             rank_lo=rank_lo, rank_hi=rank_hi, score_lo=score_lo, score_hi=score_hi,
             plan_min=plan_min, tier=tier, my_rank=my_rank,
             limit=limit, offset=offset)
@@ -311,17 +329,24 @@ def admit2025_group(by: str = "school", school: str | None = None,
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-@app.post("/api/admit2025/export")
-def admit2025_export(req: AdmitExportRequest) -> Response:
+@app.post("/api/admit/export")
+def admit_export(req: AdmitExportRequest) -> Response:
     """只导出「我的志愿清单」里已选定的志愿（≤80 个）；不存在导出全表的接口。"""
     try:
-        items = admit_query.export(req.program_ids)
+        items = admit_query.export(req.program_ids, year=req.year)
+        years = req.years
+        if years is not None:
+            allowed = sorted(items[0].get("ranks", {}).keys(), reverse=True) if items else []
+            bad = [y for y in years if y not in allowed]
+            if bad:
+                raise ValueError(f"导出列年份不在该主年份的对照范围内：{bad}")
+            years = sorted(set(years), reverse=True)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     headers = _attachment("我的志愿清单", "csv")
     headers["Cache-Control"] = "no-store"
     return Response(
-        content=admit_query.to_csv(items).encode("utf-8"),
+        content=admit_query.to_csv(items, years).encode("utf-8"),
         media_type="text/csv; charset=utf-8",
         headers=headers,
     )
