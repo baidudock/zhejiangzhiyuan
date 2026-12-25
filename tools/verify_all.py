@@ -25,6 +25,11 @@
   * 本地定时任务（自备 data/gaokao.db 活库）：跑 --tier core（L0+L1+L2+L3 核心），
     产出 verify_all_latest.json 供 /verify 界面查询。
 
+三层护栏（2026-12-25 增补）：
+  * 本地周末全量终检（每周日 09:00）：跑 --tier full 到独立报告
+    data/audit/verify_full_weekly.json（不覆盖每日 core 的 verify_all_latest.json），
+    覆盖全部 test_*.py 与 L4 UI；UI 依赖端口未起由 service_skip 统一归 SKIP_ENV。
+
 用法：
     python tools/verify_all.py --tier ci        # CI 纯逻辑门禁（不依赖活库）
     python tools/verify_all.py --tier core      # 活库快速门禁（默认，约 10-12 分钟）
@@ -38,6 +43,7 @@ import argparse
 import hashlib
 import json
 import re
+import socket
 import sqlite3
 import subprocess
 import sys
@@ -87,6 +93,30 @@ SERVICE_TESTS = {
     "test_compare_ui.py": 8848,
     "test_recommend_ui_playwright.py": 8766,
 }
+
+
+def _port_open(port: int, host: str = "127.0.0.1", timeout: float = 0.5) -> bool:
+    """探测本地端口是否在监听（只做 TCP connect，不发送任何数据）。"""
+    try:
+        with socket.create_connection((host, port), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def service_skip(name: str, probe=_port_open) -> str:
+    """SERVICE_TESTS 的依赖端口未监听时返回跳过说明；否则返回空串。
+
+    设计意图（文件头第 3 条）：依赖外部 uvicorn 的端到端测试，服务未起归 SKIP_ENV
+    而非 FAIL。此前只靠测试脚本自己打印「服务未启动」并退出 2 来识别，
+    但 test_recommend_ui_playwright.py 未起服务时会抛 ConnectionRefused traceback（rc=1），
+    被误判为硬失败。改为门禁层统一预探测端口，两个 UI 测试一致对待；
+    服务已起时照常真跑，真失败仍判 FAIL（不放松）。
+    """
+    port = SERVICE_TESTS.get(name)
+    if port and not probe(port):
+        return f"依赖外部服务未启动（端口 {port} 未监听，环境跳过，非数据错误）"
+    return ""
 # 纯逻辑测试：CI validate.yml 的 9 项，不依赖活库（L0 之后最先跑）
 CI_LOGIC_TESTS = [
     "test_employment_gate_regression.py",
@@ -259,8 +289,15 @@ def main(argv: list[str] | None = None) -> int:
     plan = build_plan(args.tier)
     for name, tier, group, cmd in plan:
         t0 = time.monotonic()
-        status, detail, out = _run(cmd)
-        detail["elapsed_s"] = round(time.monotonic() - t0, 2)
+        skip_note = service_skip(name)
+        if skip_note:
+            detail = {"rc": 0, "fail_count_reported": 0, "pass_count_reported": 0,
+                      "fail_detail_lines": 0, "note": skip_note,
+                      "elapsed_s": round(time.monotonic() - t0, 2)}
+            status, out = "SKIP_ENV", ""
+        else:
+            status, detail, out = _run(cmd)
+            detail["elapsed_s"] = round(time.monotonic() - t0, 2)
         if status == "SOFT_FAIL" and name in SOFT_FAIL_WAIVERS:
             detail["waiver"] = SOFT_FAIL_WAIVERS[name]
             status = "PASS_WAIVED"

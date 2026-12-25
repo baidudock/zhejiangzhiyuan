@@ -70,6 +70,21 @@ def main() -> int:
     st, _ = V._parse_output("Traceback: unexpected error", 3)
     check("rc=3 非服务类判 FAIL", st == "FAIL", st)
 
+    # ---- 1b. 服务端口预探测：未监听统一归 SKIP_ENV（不误判 FAIL） ----
+    check("service_skip 端口未开返回跳过说明",
+          bool(V.service_skip("test_compare_ui.py", probe=lambda p: False)))
+    check("service_skip 端口已开返回空串",
+          V.service_skip("test_compare_ui.py", probe=lambda p: True) == "")
+    check("service_skip 非服务测试返回空串",
+          V.service_skip("test_recommend.py", probe=lambda p: False) == "")
+    check("service_skip 覆盖 8766 推荐 UI 测试",
+          "8766" in V.service_skip("test_recommend_ui_playwright.py",
+                                   probe=lambda p: False))
+    check("SERVICE_TESTS 端口表未变",
+          V.SERVICE_TESTS == {"test_compare_ui.py": 8848,
+                              "test_recommend_ui_playwright.py": 8766},
+          str(V.SERVICE_TESTS))
+
     # ---- 2. SOFT_FAIL_WAIVERS 默认空 ----
     check("软失败豁免白名单默认空", V.SOFT_FAIL_WAIVERS == {},
           str(V.SOFT_FAIL_WAIVERS))
