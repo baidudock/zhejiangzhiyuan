@@ -49,12 +49,16 @@ GROUP_DEFAULT = 30
 GROUP_MAX = 100
 SUGGEST_DEFAULT = 10
 SUGGEST_MAX = 20
+VALUES_DEFAULT = 30        # 列筛选下拉：一次最多取多少个去重值
+VALUES_MAX = 50
 EXPORT_MAX = 80
+MAX_IN_VALUES = 200        # 单列多选最多 200 个取值
 DEFAULT_MY_RANK = 3000
 STABLE_BAND = 1.2          # 稳 = 我的位次 ~ 我的位次×1.2；保 = 高于该上限
 
 REQ_MODES = ("all", "wlh", "free")
 TIERS = ("冲", "稳", "保")
+VALUE_FIELDS = ("school", "major", "city", "req")
 
 # 非年份列的排序字段；年份列排序键为 "r<年份>"（如 r2026）
 STATIC_SORTS = ("chg", "score", "plan", "admit", "school", "major")
@@ -63,8 +67,8 @@ POLICY = (
     "数据由服务端按条件查询、分页返回，页面不内嵌全量数据；"
     "主年份默认取最近一年，可切换其他年份；默认展示主年份与前两年位次，"
     "更早年份可按需勾选增加；"
-    "单页最多 50 条、汇总最多 100 组；不提供整表或筛选结果全量导出，"
-    "导出仅针对「我的志愿清单」中已选定的志愿（最多 80 个）。"
+    "单页最多 50 条、汇总最多 100 组、列筛选下拉每次最多 50 个取值；"
+    "不提供整表或筛选结果全量导出，导出仅针对「我的志愿清单」中已选定的志愿（最多 80 个）。"
 )
 
 _CACHE: dict[str, Any] = {"sig": None, "info": None, "by_year": {}}
@@ -236,12 +240,49 @@ def _req_ok(req: str, mode: str) -> bool:
     return True
 
 
+def _clean_in(values: Any, label: str) -> set[str]:
+    """列筛选的多选值：去空去重，最多 MAX_IN_VALUES 个。"""
+    if values is None:
+        return set()
+    if isinstance(values, str):
+        values = [values]
+    out: set[str] = set()
+    for v in values:
+        s = str(v).strip()
+        if s:
+            out.add(s)
+    if len(out) > MAX_IN_VALUES:
+        raise ValueError(f"{label} 筛选最多 {MAX_IN_VALUES} 个取值，当前 {len(out)} 个")
+    return out
+
+
+def _range(lo: Any, hi: Any, label: str) -> tuple[int | None, int | None]:
+    lo = None if lo in (None, "") else int(lo)
+    hi = None if hi in (None, "") else int(hi)
+    if lo is not None and hi is not None and lo > hi:
+        raise ValueError(f"{label}区间下限不能大于上限")
+    return lo, hi
+
+
 def _filtered(data: dict[str, Any], *, school: str | None = None,
               major: str | None = None, city: str | None = None,
               req: str | None = None, rank_lo: int | None = None,
               rank_hi: int | None = None, score_lo: int | None = None,
               score_hi: int | None = None, plan_min: int | None = None,
-              tier: str | None = None, my_rank: int | None = None) -> list[dict[str, Any]]:
+              tier: str | None = None, my_rank: int | None = None,
+              school_in: Any = None, major_in: Any = None,
+              city_in: Any = None, req_in: Any = None,
+              rank_year: int | str | None = None,
+              rank_range: Any = None,
+              plan_lo: int | None = None, plan_hi: int | None = None,
+              admit_lo: int | None = None, admit_hi: int | None = None,
+              ) -> list[dict[str, Any]]:
+    """所有筛选条件按「列内 OR、列间 AND」组合（与 Excel 自动筛选一致）。
+
+    - school/major 为文本包含（完整名精确）；school_in/major_in/city_in/req_in 为多选精确；
+    - rank_lo/rank_hi 默认作用在主年份位次上，rank_year 可指定某一往年列；
+    - plan_min 为「计划数 ≥」的旧参数，等价于 plan_lo。
+    """
     main = data["year"]
     school = (school or "").strip()
     major = (major or "").strip()
@@ -249,9 +290,43 @@ def _filtered(data: dict[str, Any], *, school: str | None = None,
     req = (req or "all").strip()
     if req not in REQ_MODES:
         raise ValueError("选考要求只支持 all / wlh / free")
-    for lo, hi, label in ((rank_lo, rank_hi, "位次"), (score_lo, score_hi, "分数")):
-        if lo is not None and hi is not None and lo > hi:
-            raise ValueError(f"{label}区间下限不能大于上限")
+    rank_lo, rank_hi = _range(rank_lo, rank_hi, "位次")
+    score_lo, score_hi = _range(score_lo, score_hi, "分数")
+    if plan_min not in (None, "") and plan_lo in (None, ""):
+        plan_lo = int(plan_min)
+    plan_lo, plan_hi = _range(plan_lo, plan_hi, "计划数")
+    admit_lo, admit_hi = _range(admit_lo, admit_hi, "录取数")
+    if rank_year in (None, ""):
+        ry = main
+    else:
+        try:
+            ry = int(rank_year)
+        except (TypeError, ValueError):
+            raise ValueError("rank_year 必须是整数") from None
+        if ry not in data["years"]:
+            raise ValueError(f"位次筛选年份 {ry} 不在当前对照年份内（{data['years']}）")
+    school_set = _clean_in(school_in, "院校")
+    major_set = _clean_in(major_in, "专业")
+    city_set = {_norm_city(v) for v in _clean_in(city_in, "城市")}
+    req_set = _clean_in(req_in, "选考要求")
+    # 位次列区间筛选：可重复，格式「年份:下限:上限」（任一端可留空），可同时筛多个年份列
+    rr: dict[int, tuple[int | None, int | None]] = {}
+    if rank_range not in (None, ""):
+        specs = [rank_range] if isinstance(rank_range, str) else list(rank_range)
+        for spec in specs:
+            parts = str(spec).split(":")
+            if len(parts) != 3:
+                raise ValueError("rank_range 格式应为「年份:下限:上限」，如 2026:100:500")
+            try:
+                yy = int(parts[0])
+            except ValueError:
+                raise ValueError(f"rank_range 年份不合法：{spec}") from None
+            if yy not in data["years"]:
+                raise ValueError(f"位次筛选年份 {yy} 不在当前对照年份内（{data['years']}）")
+            rlo, rhi = _range(parts[1].strip() or None, parts[2].strip() or None, f"{yy} 位次")
+            if rlo is None and rhi is None:
+                continue
+            rr[yy] = (rlo, rhi)
     tier = (tier or "").strip()
     if tier in ("", "all"):
         tier = ""
@@ -284,15 +359,41 @@ def _filtered(data: dict[str, Any], *, school: str | None = None,
             continue
         if req != "all" and not _req_ok(it["req"], req):
             continue
-        if rank_lo is not None and (r_main is None or r_main < rank_lo):
+        if school_set and it["school"] not in school_set:
             continue
-        if rank_hi is not None and (r_main is None or r_main > rank_hi):
+        if major_set and it["major"] not in major_set:
+            continue
+        if city_set and it["city"] not in city_set:
+            continue
+        if req_set and (it["req"] or "") not in req_set:
+            continue
+        if rank_lo is not None or rank_hi is not None:
+            rv = it["ranks"].get(ry)
+            if rv is None:
+                continue
+            if rank_lo is not None and rv < rank_lo:
+                continue
+            if rank_hi is not None and rv > rank_hi:
+                continue
+        bad_rank = False
+        for yy, (rlo, rhi) in rr.items():
+            rv = it["ranks"].get(yy)
+            if rv is None or (rlo is not None and rv < rlo) or (rhi is not None and rv > rhi):
+                bad_rank = True
+                break
+        if bad_rank:
             continue
         if score_lo is not None and (it["score"] is None or it["score"] < score_lo):
             continue
         if score_hi is not None and (it["score"] is None or it["score"] > score_hi):
             continue
-        if plan_min is not None and int(plan_min) > 0 and (it["plan"] or 0) < plan_min:
+        if plan_lo is not None and (it["plan"] is None or it["plan"] < plan_lo):
+            continue
+        if plan_hi is not None and (it["plan"] is None or it["plan"] > plan_hi):
+            continue
+        if admit_lo is not None and (it["admit"] is None or it["admit"] < admit_lo):
+            continue
+        if admit_hi is not None and (it["admit"] is None or it["admit"] > admit_hi):
             continue
         if tier == "冲" and not (r_main is not None and r_main < base_rank):
             continue
@@ -449,6 +550,40 @@ def suggest(field: str, q: str | None, limit: int = SUGGEST_DEFAULT,
     return {"field": field, "q": q, "items": hits[:limit]}
 
 
+def values(field: str, q: str | None = None, year: int | str | None = None,
+           limit: int = VALUES_DEFAULT, **filters: Any) -> dict[str, Any]:
+    """列筛选下拉的去重取值（Excel 式勾选列表）：返回 value + 命中条数，最多 VALUES_MAX 个。
+
+    - 只返回聚合后的取值与计数，不返回整表；一次最多 50 个，可输入关键词 q 缩小；
+    - filters 为当前其它列的筛选条件，所以下拉里看到的计数就是「在当前筛选结果中」的条数
+      （与 Excel 自动筛选一致；调用方应去掉本列自身的筛选条件）。
+    """
+    if field not in VALUE_FIELDS:
+        raise ValueError("field 只支持 school / major / city / req")
+    limit = max(1, min(int(limit or VALUES_DEFAULT), VALUES_MAX))
+    q = (q or "").strip()
+    main, _ = _resolve(year)
+    data = _load(main)
+    matched = _filtered(data, **filters)
+    qn = _norm_city(q) if field == "city" else q
+    counts: dict[str, int] = {}
+    for it in matched:
+        v = it.get(field) or ""
+        if not v:
+            continue
+        if qn and qn not in v:
+            continue
+        counts[v] = counts.get(v, 0) + 1
+    ordered = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    items = [{"value": v, "n": n} for v, n in ordered[:limit]]
+    return {
+        "field": field, "year": main, "q": q,
+        "total": len(counts), "shown": len(items), "limit": limit,
+        "truncated": len(counts) > len(items),
+        "items": items,
+    }
+
+
 def meta(year: int | str | None = None) -> dict[str, Any]:
     """只返回规模数字与口径，不返回任何名称清单。"""
     info = _years_info()
@@ -464,7 +599,8 @@ def meta(year: int | str | None = None) -> dict[str, Any]:
         "by_year": {str(k): dict(v) for k, v in info["by_year"].items()},
         "batch": BATCH, "level": LEVEL,
         "units": cur["units"], "schools": cur["schools"], "cities": cur["cities"],
-        "page_max": PAGE_MAX, "export_max": EXPORT_MAX, "policy": POLICY,
+        "page_max": PAGE_MAX, "export_max": EXPORT_MAX,
+        "values_max": VALUES_MAX, "policy": POLICY,
     }
 
 

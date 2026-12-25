@@ -58,12 +58,44 @@ tr:hover td{background:#fafafa}
 .yearbox .chk{display:inline-flex;align-items:center;gap:3px;font-size:12px;color:var(--fg)}
 .yearbox .chk input{width:auto}
 .hint{color:var(--mut);font-size:12px}
+
+/* 列筛选（Excel 式） */
+.fxbtn{border:none;background:transparent;padding:0 3px;margin-left:3px;color:var(--na);font-size:11px;line-height:1;cursor:pointer;vertical-align:middle}
+.fxbtn:hover{color:var(--acc)}
+.fxbtn.on{color:var(--acc);font-weight:700}
+th.fxon{background:#e8f1fa}
+.fx-pop{position:fixed;z-index:50;width:310px;background:var(--bg);border:1px solid var(--bd);border-radius:8px;
+  box-shadow:0 6px 24px rgba(0,0,0,.16);padding:10px;font-size:12px;display:none}
+.fx-hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.fx-hd b{font-size:13px}
+.fx-x{border:none;background:transparent;font-size:15px;line-height:1;padding:2px 5px;color:var(--mut)}
+.fx-q{width:100%;margin-bottom:6px}
+.fx-list{max-height:240px;overflow:auto;border:1px solid var(--bd);border-radius:6px;padding:4px}
+.fx-item{display:flex;align-items:center;gap:6px;padding:3px 4px;border-radius:4px;cursor:pointer;color:var(--fg);font-size:12px}
+.fx-item:hover{background:var(--hd)}
+.fx-item input{width:auto}
+.fx-val{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.fx-cnt{color:var(--na);font-size:11px}
+.fx-hint{color:var(--mut);font-size:11px;margin-top:6px;line-height:1.5}
+.fx-ft{display:flex;gap:6px;justify-content:flex-end;margin-top:8px;flex-wrap:wrap}
+.fx-ft button{padding:4px 10px;font-size:12px}
+.fx-ft .fx-clear{margin-right:auto}
+.fx-numrow{display:flex;gap:6px;align-items:center;margin-bottom:6px}
+.fx-numrow input{flex:1;min-width:0}
+.fx-numrow select{flex:1}
+.chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{display:inline-flex;align-items:center;gap:4px;background:#e8f1fa;color:#12507f;border:1px solid #bcd7ee;
+  border-radius:12px;padding:2px 4px 2px 9px;font-size:12px;max-width:340px}
+.chip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chip button{border:none;background:transparent;color:#12507f;padding:0 4px;font-size:13px;line-height:1;cursor:pointer}
+.chip button:hover{color:#c62828}
+.chip-clear{border:1px dashed var(--bd);background:transparent;color:var(--mut);font-size:12px;padding:2px 8px;border-radius:12px}
 </style></head>
 <body>
 <div class="wrap">
 <h1>历年录取数据查询 · 浙江一段本科</h1>
-<div class="sub">默认以<b>最近一年</b>（<span id="defYear">—</span>）为主年份，同时对照前两年位次；更早年份可在「往年对照」里勾选增加。数据由服务端按条件查询、分页返回（每页最多 50 条），本页不内嵌全量数据；不提供整表或筛选结果导出，导出只针对「我的志愿清单」中已选定的志愿（最多 80 个）。规则与政策类问题可用「AI 辅助回答」选项。</div>
-<div class="note" id="tierNote">位次越小越难考。按「我的位次」分档：<b>冲</b> = 主年份位次低于我的位次（更难），<b>稳</b> = 我的位次 ~ 我的位次×1.2，<b>保</b> = 高于我的位次×1.2。跨年位次按同校同专业血缘关联，当年未按该专业招生则显示「—」。</div>
+<div class="sub">默认以<b>最近一年</b>（<span id="defYear">—</span>）为主年份，同时对照前两年位次；更早年份可在「往年对照」里勾选增加。数据由服务端按条件查询、分页返回（每页最多 50 条），本页不内嵌全量数据；不提供整表或筛选结果导出，导出只针对「我的志愿清单」中已选定的志愿（最多 80 个）。表头每列都有「▾」筛选（同 Excel 自动筛选：列内多选/数值条件，列间同时满足），规则与政策类问题可用「AI 辅助回答」选项。</div>
+<div class="note" id="tierNote">位次越小越难考。按「我的位次」分档：<b>冲</b> = 主年份位次低于我的位次（更难），<b>稳</b> = 我的位次 ~ 我的位次×1.2，<b>保</b> = 高于我的位次×1.2。跨年位次按同校同专业血缘关联，当年未按该专业招生则显示「—」，带「—」的行不参与该列筛选。</div>
 
 <div class="panel">
 <div class="qrow">
@@ -73,20 +105,18 @@ tr:hover td{background:#fafafa}
 <label>城市 <input id="city" list="cityList" placeholder="如：杭州" autocomplete="off"><datalist id="cityList"></datalist></label>
 <label>选考要求 <select id="req"><option value="all">全部</option><option value="wlh">物化生可报</option><option value="free">不提/不限科目</option></select></label>
 </div>
-<div class="qrow">
-<label><span id="rankLbl">位次</span> <input id="lo" type="number" placeholder="最低"> – <input id="hi" type="number" placeholder="最高"></label>
-<label>最低分 <input id="slo" type="number" placeholder="最低"> – <input id="shi" type="number" placeholder="最高"></label>
-<label>计划数 ≥ <input id="planMin" type="number" placeholder="0"></label>
-<label>我的位次 <input id="myRank" type="number" value="3000" min="1"></label>
-</div>
 <div class="qrow yearbox">
 <span class="hint">往年对照（默认展示前两年，可继续勾选更早年份）：</span><span id="prevBox"></span>
 </div>
 <div class="qrow">
+<label>我的位次 <input id="myRank" type="number" value="3000" min="1"></label>
 <button id="tAll" class="on">全部</button><button id="tC">冲</button><button id="tW">稳</button><button id="tS">保</button>
 <button id="btnReset">重置筛选</button>
 <button id="btnChg" title="按 |主年份位次 − 最早可得的往年位次| 从大到小排序">位次变化最大</button>
 <button id="btnExport">导出我的志愿清单 (0)</button>
+</div>
+<div class="qrow" id="fxChipRow" style="display:none">
+<span class="hint">列筛选：</span><span class="chips" id="fxChips"></span>
 </div>
 </div>
 
@@ -140,6 +170,8 @@ tr:hover td{background:#fafafa}
 </div>
 </div>
 
+<div class="fx-pop" id="fxPop"></div>
+
 <script>
 const API='/api/admit';
 window.addEventListener('error',e=>{try{$('stats').innerHTML='<span class="err">页面脚本错误：'+esc(e.message)+'</span>';}catch(_){}});
@@ -151,7 +183,11 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;',
 function jsq(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\n/g,'\\n');}
 
 let META={years:[],default_year:null,by_year:{},prev_available:[],prev_years:[]};
-const state={year:null,prevSel:new Set(),school:'',major:'',city:'',req:'all',lo:'',hi:'',slo:'',shi:'',planMin:'',tier:'all',sort:'',dir:'asc',offset:0,view:'detail',myRank:3000};
+const state={year:null,prevSel:new Set(),school:'',major:'',city:'',req:'all',tier:'all',sort:'',dir:'asc',offset:0,view:'detail',myRank:3000};
+// Excel 式列筛选：多选列 + 数值列（位次按年份分开）
+const FX={school:new Set(),major:new Set(),city:new Set(),req:new Set(),ranks:{},score:{lo:'',hi:''},plan:{lo:'',hi:''},admit:{lo:'',hi:''}};
+const FX_LABEL={school:'院校',major:'专业',city:'城市',req:'选考要求'};
+const FX_IN={school:'school_in',major:'major_in',city:'city_in',req:'req_in'};
 let LAST={total:0,rows:[]};
 let MY=loadMy();
 
@@ -230,21 +266,65 @@ function fmtCell(v,base){
  if(d>0)return v+' <span class="up">+'+d+'</span>';
  return v+' <span class="down">'+d+'</span>';
 }
+
+// ---------- 列筛选：参数拼装 ----------
+function rangeActive(r){return r&&(r.lo!==''||r.hi!=='');}
 function params(){
  const p=new URLSearchParams();
  if(state.school)p.set('school',state.school);
  if(state.major)p.set('major',state.major);
  if(state.city)p.set('city',state.city);
  if(state.req&&state.req!=='all')p.set('req',state.req);
- if(state.lo!=='')p.set('rank_lo',state.lo);
- if(state.hi!=='')p.set('rank_hi',state.hi);
- if(state.slo!=='')p.set('score_lo',state.slo);
- if(state.shi!=='')p.set('score_hi',state.shi);
- if(state.planMin!=='')p.set('plan_min',state.planMin);
  if(state.tier&&state.tier!=='all')p.set('tier',state.tier);
  p.set('my_rank',String(myRank()));
  p.set('year',String(state.year));
+ ['school','major','city','req'].forEach(f=>{FX[f].forEach(v=>p.append(FX_IN[f],v));});
+ Object.keys(FX.ranks).forEach(y=>{const r=FX.ranks[y];if(rangeActive(r))p.append('rank_range',y+':'+r.lo+':'+r.hi);});
+ if(rangeActive(FX.score)){if(FX.score.lo!=='')p.set('score_lo',FX.score.lo);if(FX.score.hi!=='')p.set('score_hi',FX.score.hi);}
+ if(rangeActive(FX.plan)){if(FX.plan.lo!=='')p.set('plan_lo',FX.plan.lo);if(FX.plan.hi!=='')p.set('plan_hi',FX.plan.hi);}
+ if(rangeActive(FX.admit)){if(FX.admit.lo!=='')p.set('admit_lo',FX.admit.lo);if(FX.admit.hi!=='')p.set('admit_hi',FX.admit.hi);}
  return p;
+}
+function rangeText(r){if(r.lo!==''&&r.hi!=='')return (r.lo===r.hi?'='+r.lo:r.lo+'–'+r.hi);if(r.lo!=='')return '≥'+r.lo;return '≤'+r.hi;}
+function fxCount(){
+ let n=0;['school','major','city','req'].forEach(f=>{if(FX[f].size)n++;});
+ Object.keys(FX.ranks).forEach(y=>{if(rangeActive(FX.ranks[y]))n++;});
+ if(rangeActive(FX.score))n++;if(rangeActive(FX.plan))n++;if(rangeActive(FX.admit))n++;
+ return n;
+}
+function renderChips(){
+ const list=[];
+ ['school','major','city','req'].forEach(f=>{if(FX[f].size){const arr=[...FX[f]];
+  list.push({k:f,text:FX_LABEL[f]+'：'+(arr.length<=2?arr.join('、'):arr[0]+' 等 '+arr.length+' 项')});}});
+ Object.keys(FX.ranks).sort().reverse().forEach(y=>{if(rangeActive(FX.ranks[y]))list.push({k:'rank:'+y,text:y+'位次：'+rangeText(FX.ranks[y])});});
+ if(rangeActive(FX.score))list.push({k:'score',text:'最低分：'+rangeText(FX.score)});
+ if(rangeActive(FX.plan))list.push({k:'plan',text:'计划数：'+rangeText(FX.plan)});
+ if(rangeActive(FX.admit))list.push({k:'admit',text:'录取数：'+rangeText(FX.admit)});
+ if(!list.length){$('fxChipRow').style.display='none';$('fxChips').innerHTML='';return;}
+ $('fxChipRow').style.display='';
+ $('fxChips').innerHTML=list.map(x=>'<span class="chip"><span title="'+esc(x.text)+'">'+esc(x.text)+'</span><button data-ck="'+esc(x.k)+'" title="移除该筛选">×</button></span>').join('')
+  +'<button class="chip-clear" id="fxClearAll">清除全部列筛选</button>';
+ $('fxChips').querySelectorAll('button[data-ck]').forEach(b=>{b.onclick=()=>{removeFx(b.dataset.ck);afterFxChange();};});
+ $('fxClearAll').onclick=()=>{clearFx();afterFxChange();};
+}
+function removeFx(k){
+ if(k.indexOf('rank:')===0){delete FX.ranks[k.slice(5)];return;}
+ if(k==='score'||k==='plan'||k==='admit'){FX[k]={lo:'',hi:''};return;}
+ FX[k]=new Set();
+}
+function clearFx(){
+ ['school','major','city','req'].forEach(f=>{FX[f]=new Set();});
+ FX.ranks={};FX.score={lo:'',hi:''};FX.plan={lo:'',hi:''};FX.admit={lo:'',hi:''};
+}
+function afterFxChange(){
+ state.offset=0;renderChips();
+ if(state.view==='detail')refresh();else refresh();
+}
+function colActive(fx){
+ if(!fx)return false;
+ if(fx.t==='cat')return FX[fx.field].size>0;
+ if(fx.col==='rank')return rangeActive(FX.ranks[fx.year]);
+ return rangeActive(FX[fx.col]);
 }
 
 let reqSeq=0;
@@ -294,18 +374,34 @@ function renderStats(d){
  $('stats').innerHTML=h;
 }
 
+// 列定义：表头 + 该列的筛选类型
+function columns(){
+ const ys=displayYears();
+ const cols=[{k:'r'+state.year,label:state.year+'位次',fx:{t:'num',col:'rank',year:state.year}}];
+ cols.push({k:null,label:'操作',fx:null});
+ ys.slice(1).forEach(y=>cols.push({k:'r'+y,label:y+'位次',fx:{t:'num',col:'rank',year:y}}));
+ cols.push({k:'score',label:'最低分',fx:{t:'num',col:'score'}});
+ cols.push({k:'school',label:'院校',fx:{t:'cat',field:'school'}});
+ cols.push({k:'major',label:'专业',fx:{t:'cat',field:'major'}});
+ cols.push({k:'plan',label:'计划',fx:{t:'num',col:'plan'}});
+ cols.push({k:'admit',label:'录取',fx:{t:'num',col:'admit'}});
+ cols.push({k:null,label:'城市',fx:{t:'cat',field:'city'}});
+ cols.push({k:null,label:'选考要求',fx:{t:'cat',field:'req'}});
+ return cols;
+}
 function renderDetail(d){
  const ys=displayYears();
- $('thead').innerHTML='<tr>'+
-  '<th data-k="r'+state.year+'">'+state.year+'位次 <span class="arrow"></span></th>'+
-  '<th>操作</th>'+
-  ys.slice(1).map(y=>'<th data-k="r'+y+'">'+y+'位次 <span class="arrow"></span></th>').join('')+
-  '<th data-k="score">最低分 <span class="arrow"></span></th>'+
-  '<th data-k="school">院校 <span class="arrow"></span></th>'+
-  '<th data-k="major">专业 <span class="arrow"></span></th>'+
-  '<th data-k="plan">计划 <span class="arrow"></span></th>'+
-  '<th data-k="admit">录取 <span class="arrow"></span></th>'+
-  '<th>城市</th><th>选考要求</th></tr>';
+ $('thead').innerHTML='<tr>'+columns().map(c=>{
+  const on=colActive(c.fx)?' fxon':'';
+  const kattr=c.k?' data-k="'+c.k+'"':'';
+  const arrow=c.k?' <span class="arrow"></span>':'';
+  let btn='';
+  if(c.fx){
+   const da=c.fx.t==='cat'?('data-t="cat" data-field="'+c.fx.field+'"'):('data-t="num" data-col="'+c.fx.col+'"'+(c.fx.year?(' data-year="'+c.fx.year+'"'):''));
+   btn='<button class="fxbtn'+(colActive(c.fx)?' on':'')+'" '+da+' title="筛选">▾</button>';
+  }
+  return '<th'+kattr+' class="'+on.trim()+'">'+c.label+arrow+btn+'</th>';
+ }).join('')+'</tr>';
  $('tb').innerHTML=d.rows.map(r=>{
   const added=inMy(r.program_id);
   const rm=rankOf(r,state.year);
@@ -340,6 +436,129 @@ function renderSchool(d){
 function renderMajor(d){
  $('tbMajor').innerHTML=d.groups.map(g=>'<tr><td><span class="clickable" onclick="drillMajor(\''+jsq(g.name)+'\')">'+esc(g.name)+'</span></td><td>'+g.n+'</td><td>'+(g.min_rank==null?'—':g.min_rank+' – '+g.max_rank)+'</td><td>'+(g.median_rank==null?'—':g.median_rank)+'</td><td>'+(g.avg_score==null?'—':g.avg_score)+'</td><td>'+g.plan_sum+'</td><td><button onclick="drillMajor(\''+jsq(g.name)+'\')">查看明细</button></td></tr>').join('');
  $('noteMajor').textContent=d.total_groups>d.limit?('共 '+d.total_groups+' 个专业，仅显示前 '+d.limit+' 个，请用院校/专业/位次等条件缩小范围。'):'';
+}
+
+// ---------- 列筛选：弹层 ----------
+let fxTmp=null;       // 弹层内的临时选择（点「确定」才生效）
+let fxCtx=null;       // 当前弹层上下文
+let fxSeq=0;
+function closeFx(){$('fxPop').style.display='none';fxCtx=null;fxTmp=null;}
+function openFxPop(btn){
+ const pop=$('fxPop');
+ const t=btn.dataset.t;
+ if(t==='cat'){
+  const field=btn.dataset.field;
+  fxTmp=new Set(FX[field]);
+  fxCtx={t:'cat',field:field,q:''};
+  pop.innerHTML='<div class="fx-hd"><b>'+FX_LABEL[field]+'</b><button class="fx-x" title="关闭">×</button></div>'+
+   '<div class="fx-body"><input class="fx-q" placeholder="搜索'+FX_LABEL[field]+'（输入关键词缩小范围）" autocomplete="off">'+
+   '<div class="fx-list" id="fxList">加载中…</div><div class="fx-hint" id="fxHint"></div></div>'+
+   '<div class="fx-ft"><button class="fx-all">全选当前</button><button class="fx-clear">清空</button><button class="fx-apply on">确定</button></div>';
+  pop.querySelector('.fx-q').addEventListener('input',e=>{fxCtx.q=e.target.value.trim();loadFxValues();});
+  pop.querySelector('.fx-all').onclick=()=>{const items=pop.querySelectorAll('#fxList input[data-v]');items.forEach(i=>{fxTmp.add(i.dataset.v);});renderFxList(lastFxItems);};
+  pop.querySelector('.fx-clear').onclick=()=>{fxTmp.clear();renderFxList(lastFxItems);};
+  pop.querySelector('.fx-apply').onclick=()=>{FX[field]=new Set(fxTmp);closeFx();afterFxChange();};
+ }else{
+  const col=btn.dataset.col;const year=btn.dataset.year?parseInt(btn.dataset.year,10):null;
+  const cur=col==='rank'?(FX.ranks[year]||{lo:'',hi:''}):FX[col];
+  fxCtx={t:'num',col:col,year:year};
+  const title=col==='rank'?(year+'位次'):col==='score'?'最低分':col==='plan'?'计划数':'录取数';
+  let op='any';
+  if(rangeActive(cur)){op=(cur.lo!==''&&cur.hi!=='')?(cur.lo===cur.hi?'eq':'between'):(cur.lo!==''?'ge':'le');}
+  pop.innerHTML='<div class="fx-hd"><b>'+title+' · 数值筛选</b><button class="fx-x" title="关闭">×</button></div>'+
+   '<div class="fx-body"><div class="fx-numrow"><select class="fx-op">'+
+   '<option value="any">不限</option><option value="eq">等于</option><option value="ge">大于等于</option>'+
+   '<option value="le">小于等于</option><option value="gt">大于</option><option value="lt">小于</option><option value="between">介于</option>'+
+   '</select></div><div class="fx-numrow" id="fxNumRow"></div><div class="fx-hint">带「—」的空值不参与该列筛选。</div></div>'+
+   '<div class="fx-ft"><button class="fx-clear">清空</button><button class="fx-apply on">确定</button></div>';
+  const sel=pop.querySelector('.fx-op');sel.value=op;
+  const row=$('fxNumRow');
+  function drawInputs(){
+   const v=sel.value;
+   if(v==='any'){row.innerHTML='<span class="hint">不限制</span>';return;}
+   if(v==='between'){
+    row.innerHTML='<input type="number" id="fxA" placeholder="下限" value="'+esc(cur.lo)+'"><span class="hint">–</span><input type="number" id="fxB" placeholder="上限" value="'+esc(cur.hi)+'">';
+   }else{
+    const dv=v==='le'||v==='lt'?cur.hi:cur.lo;
+    row.innerHTML='<input type="number" id="fxA" placeholder="输入数值" value="'+esc(dv)+'">';
+   }
+  }
+  sel.onchange=drawInputs;drawInputs();
+  pop.querySelector('.fx-clear').onclick=()=>{applyNum(col,year,{lo:'',hi:''});};
+  pop.querySelector('.fx-apply').onclick=()=>{
+   const v=sel.value;
+   if(v==='any'){applyNum(col,year,{lo:'',hi:''});return;}
+   const num=id=>{const el=$(id);if(!el)return null;const s=String(el.value).trim();if(s==='')return null;const n=parseInt(s,10);return isFinite(n)?n:NaN;};
+   let a=num('fxA');const b=(v==='between')?num('fxB'):null;
+   if(v==='between'){
+    if(a==null||b==null){alert('「介于」需要同时填写下限和上限');return;}
+    if(a>b){alert('下限不能大于上限');return;}
+    applyNum(col,year,{lo:String(a),hi:String(b)});return;
+   }
+   if(a==null){alert('请输入数值');return;}
+   if(a<0){alert('数值不能为负');return;}
+   if(v==='eq')applyNum(col,year,{lo:String(a),hi:String(a)});
+   else if(v==='ge')applyNum(col,year,{lo:String(a),hi:''});
+   else if(v==='gt')applyNum(col,year,{lo:String(a+1),hi:''});
+   else if(v==='le')applyNum(col,year,{lo:'',hi:String(a)});
+   else if(v==='lt')applyNum(col,year,{lo:'',hi:String(a-1)});
+  };
+ }
+ pop.querySelector('.fx-x').onclick=closeFx;
+ pop.style.display='block';
+ const r=btn.getBoundingClientRect();
+ const w=pop.offsetWidth||310;
+ pop.style.left=Math.max(8,Math.min(window.innerWidth-w-8,r.left-8))+'px';
+ pop.style.top=Math.min(window.innerHeight-80,r.bottom+6)+'px';
+ if(t==='cat'){loadFxValues();const q=pop.querySelector('.fx-q');if(q)q.focus();}
+}
+function applyNum(col,year,rng){
+ if(col==='rank'){
+  if(rangeActive(rng))FX.ranks[year]={lo:rng.lo,hi:rng.hi};else delete FX.ranks[year];
+ }else{
+  FX[col]=rangeActive(rng)?{lo:rng.lo,hi:rng.hi}:{lo:'',hi:''};
+ }
+ closeFx();afterFxChange();
+}
+let lastFxItems=[];
+async function loadFxValues(){
+ if(!fxCtx||fxCtx.t!=='cat')return;
+ const seq=++fxSeq;const field=fxCtx.field;
+ const p=params();
+ // 本列自身的多选不参与（Excel：下拉里的值来自「其它列筛选后的结果」）
+ const own=FX_IN[field];
+ if(own)p.delete(own);
+ p.set('field',field);p.set('limit',String(META.values_max||50));
+ if(fxCtx.q)p.set('q',fxCtx.q);else p.delete('q');
+ let d;
+ try{
+  const r=await fetch(API+'/values?'+p.toString());
+  if(!r.ok){$('fxList').innerHTML='<span class="err">加载失败（'+r.status+'）</span>';return;}
+  d=await r.json();
+ }catch(e){if($('fxList'))$('fxList').innerHTML='<span class="err">无法连接服务端</span>';return;}
+ if(seq!==fxSeq||!fxCtx)return;
+ lastFxItems=d.items||[];
+ renderFxList(lastFxItems,d);
+}
+function renderFxList(items,d){
+ if(!$('fxList'))return;
+ if(!items||!items.length){$('fxList').innerHTML='<div class="hint" style="padding:6px">没有匹配的值</div>';}
+ else{
+  $('fxList').innerHTML=items.map(it=>'<label class="fx-item"><input type="checkbox" data-v="'+esc(it.value)+'" '+(fxTmp.has(it.value)?'checked':'')+'><span class="fx-val" title="'+esc(it.value)+'">'+esc(it.value||'（空）')+'</span><span class="fx-cnt">'+it.n+'</span></label>').join('');
+  $('fxList').querySelectorAll('input[data-v]').forEach(cb=>{cb.onchange=()=>{if(cb.checked)fxTmp.add(cb.dataset.v);else fxTmp.delete(cb.dataset.v);updateFxHint(d);};});
+ }
+ if(d)fxCtx.last=d;
+ updateFxHint(d);
+}
+function updateFxHint(d){
+ const h=$('fxHint');if(!h)return;
+ const last=d||(fxCtx&&fxCtx.last)||{};
+ let s='';
+ if(last.total!=null){
+  s+='当前结果中共 '+last.total+' 个不同取值'+(last.truncated?('，显示前 '+last.shown+' 个（最多 '+(last.limit||50)+' 个）'):'')+'；';
+ }
+ s+='已选 '+fxTmp.size+' 项';
+ h.textContent=s;
 }
 
 async function askAI(q){
@@ -382,7 +601,7 @@ function sortBy(k){if(state.sort===k)state.dir=state.dir==='asc'?'desc':'asc';el
 function resetAll(){
  ['school','major','city'].forEach(k=>{state[k]='';$(k).value='';});
  state.req='all';$('req').value='all';
- ['lo','hi','slo','shi','planMin'].forEach(k=>{state[k]='';$(k).value='';});
+ clearFx();renderChips();
  setTier('all');
 }
 
@@ -397,13 +616,13 @@ function renderPrevBox(){
  });
 }
 function syncYearUI(){
- $('rankLbl').textContent=state.year+' 位次';
  $('btnChg').title='按 |'+state.year+'位次 − 最早可得的往年位次| 从大到小排序';
 }
 function onYearChange(y){
  state.year=y;
  state.prevSel=new Set(defaultPrevFor(y));
  state.sort='r'+y;state.dir='asc';state.offset=0;
+ clearFx();renderChips();
  syncYearUI();renderPrevBox();renderMy();
  refresh();
 }
@@ -441,8 +660,6 @@ function bind(){
  [['school','school'],['major','major'],['city','city']].forEach(([id,k])=>{
   $(id).addEventListener('input',()=>{state[k]=$(id).value.trim();scheduleSuggest(id);schedule();});});
  $('req').addEventListener('change',()=>{state.req=$('req').value;state.offset=0;refresh();});
- [['lo','lo'],['hi','hi'],['slo','slo'],['shi','shi'],['planMin','planMin']].forEach(([id,k])=>{
-  $(id).addEventListener('input',()=>{state[k]=$(id).value.trim();schedule();});});
  $('myRank').addEventListener('input',()=>{state.myRank=$('myRank').value.trim();renderMy();schedule();});
  $('tAll').onclick=()=>setTier('all');$('tC').onclick=()=>setTier('冲');$('tW').onclick=()=>setTier('稳');$('tS').onclick=()=>setTier('保');
  $('btnReset').onclick=resetAll;
@@ -453,7 +670,18 @@ function bind(){
  $('aiBtn').onclick=()=>askAI($('aiQ').value);
  $('aiQ').addEventListener('keydown',e=>{if(e.key==='Enter')askAI($('aiQ').value);});
  document.querySelectorAll('#aiQuick button').forEach(b=>{b.onclick=()=>{$('aiQ').value=b.dataset.q;askAI(b.dataset.q);};});
- $('thead').addEventListener('click',e=>{const th=e.target.closest('th[data-k]');if(th)sortBy(th.dataset.k);});
+ $('thead').addEventListener('click',e=>{
+  const b=e.target.closest('.fxbtn');
+  if(b){e.stopPropagation();openFxPop(b);return;}
+  const th=e.target.closest('th[data-k]');
+  if(th)sortBy(th.dataset.k);
+ });
+ document.addEventListener('mousedown',e=>{
+  if($('fxPop').style.display!=='block')return;
+  if(e.target.closest('#fxPop')||e.target.closest('.fxbtn'))return;
+  closeFx();
+ });
+ document.addEventListener('keydown',e=>{if(e.key==='Escape')closeFx();});
 }
 
 (async function init(){

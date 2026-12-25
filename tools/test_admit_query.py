@@ -6,6 +6,8 @@
      更早年份随 rows 一并返回但由前端决定是否展示列；
   2. 任何接口都不返回全量（单页 ≤50、offset 有上限、聚合 ≤100、联想 ≤20 且空输入不返回）；
   3. 筛选口径：院校精确优先、专业包含、城市去「市」、物化生可报、冲稳保分档、排序；
+     Excel 式列筛选：values 去重取值（≤50、带计数、反映其它列筛选）、列内多选 OR、
+     列间 AND、位次列区间（rank_range 可多列）、计划/录取区间；
   4. 导出只接受 program_id 白名单（≤80），按年份取数，非法/缺失/跨年即 400，CSV 带 BOM；
   5. 页面不再内嵌全量数据（无 PAYLOAD、体积 < 60KB、走 /api/admit/*），旧地址 /admit2025 302；
   6. 路由清单里不存在「导出全表 / 导出筛选结果」类接口。
@@ -52,7 +54,7 @@ def main_test() -> None:
     ok(meta["page_max"] == 50 and meta["export_max"] == 80, "meta 声明单页 ≤50、导出 ≤80")
     ok(set(meta.keys()) == {"year", "default_year", "years", "prev_years", "prev_available",
                             "by_year", "batch", "level", "units", "schools", "cities",
-                            "page_max", "export_max", "policy"},
+                            "page_max", "export_max", "values_max", "policy"},
        "meta 只返回规模与口径，不含任何名称清单")
 
     m25 = A.meta(2025)
@@ -83,7 +85,7 @@ def main_test() -> None:
     else:
         ok(False, "offset 超过上限未拒绝")
     try:
-        main.admit_rows(offset=A.OFFSET_MAX + 1, limit=30, my_rank=3000)
+        main.admit_rows(f=main.AdmitFilterParams(), offset=A.OFFSET_MAX + 1, limit=30)
     except HTTPException as exc:
         ok(exc.status_code == 400, "路由对过深翻页返回 400")
     else:
@@ -125,6 +127,65 @@ def main_test() -> None:
             ok(True, f"非法/越界排序字段被拒绝：{bad}")
         else:
             ok(False, f"非法排序字段未拒绝：{bad}")
+
+    # ---- Excel 式列筛选：去重取值 + 多选 + 数值条件 ----
+    v = A.values("school", limit=5)
+    ok(v["total"] == 1027 and v["shown"] == 5 and v["truncated"] is True
+       and v["items"][0] == {"value": "海南大学", "n": 70},
+       "values：院校 1,027 个取值，按命中条数降序，最多返回 limit 个")
+    ok(len(A.values("school", limit=999)["items"]) == A.VALUES_MAX == 50,
+       "values：limit 超限被压到 50（一次最多 50 个取值）")
+    ok(A.values("major")["total"] == 2890 and A.values("city")["total"] == 223
+       and A.values("req")["total"] == 21,
+       "values：专业 2,890 / 城市 223 / 选考要求 21 个取值")
+    ok(A.values("school", "西安交通")["items"] == [
+        {"value": "西安交通大学", "n": 34},
+        {"value": "西安交通大学城市学院", "n": 7},
+        {"value": "西安交通工程学院", "n": 5}],
+       "values：关键词缩小范围并带计数")
+    ok(A.values("major", city="杭州")["total"] == 407,
+       "values：计数反映其它列筛选后的结果（城市=杭州 → 407 个专业）")
+    ok(A.values("city", "杭")["items"] == [{"value": "杭州", "n": 800}],
+       "values：城市关键词去「市」后缀")
+    for bad in ("bad", ""):
+        try:
+            A.values(bad)
+        except ValueError:
+            ok(True, f"values 拒绝非法 field：{bad!r}")
+        else:
+            ok(False, f"values 未拒绝非法 field：{bad!r}")
+
+    ok(A.rows(school_in=["西安交通大学", "北京大学"])["total"] == 37
+       and A.rows(school_in=["西安交通大学"])["total"] == 34,
+       "列内多选（院校 OR）：西交+北大 37 条")
+    ok(A.rows(school_in=["西安交通大学"], city_in=["西安"])["total"] == 34,
+       "列间 AND：院校多选 + 城市多选同时满足")
+    ok(A.rows(req_in=["不提科目要求"])["total"] == 4619,
+       "选考要求可按原文多选（不提科目要求 4,619 条）")
+    ok(A.rows(rank_range=["2025:100:500"])["total"] == 17
+       and all(100 <= x["ranks"][2025] <= 500 for x in A.rows(rank_range=["2025:100:500"], limit=50)["rows"]),
+       "往年位次列区间筛选：2025 位次 100–500 共 17 条且逐行满足")
+    ok(A.rows(rank_range=["2026:1:100", "2025:1:100"])["total"] == 3,
+       "多个位次列区间同时生效（2026 ≤100 且 2025 ≤100 → 3 条）")
+    ok(A.rows(rank_range=["2026:1000:"])["total"] == 16331 and A.rows(rank_range=["2026::500"])["total"] == 31,
+       "位次区间可只填一端（≥1000 / ≤500）")
+    ok(A.rows(plan_lo=5)["total"] == 4730 and A.rows(plan_lo=2, plan_hi=3)["total"] == 8000,
+       "计划数区间筛选（≥5 → 4,730；2–3 → 8,000）")
+    ok(A.rows(admit_lo=1)["total"] == 0 and A.rows(year=2025, admit_lo=1)["total"] == 15340,
+       "录取数筛选：2026 该列为空 → 0 条；2025 → 15,340 条")
+    for bad, label in ((["bad"], "格式"), (["2019:1:5"], "越界年份"), (["2026:500:100"], "下限>上限")):
+        try:
+            A.rows(rank_range=bad)
+        except ValueError:
+            ok(True, f"rank_range 拒绝：{label}")
+        else:
+            ok(False, f"rank_range 未拒绝：{label}")
+    try:
+        A.rows(school_in=[str(i) for i in range(201)])
+    except ValueError:
+        ok(True, "单列多选超过 200 个被拒绝")
+    else:
+        ok(False, "单列多选超过 200 个未拒绝")
 
     ok(A.suggest("school", "")["items"] == [], "联想：空输入不返回任何列表")
     sg = A.suggest("school", "西安交通")
@@ -187,6 +248,21 @@ def main_test() -> None:
     ok(r4c.status_code == 400, "导出列年份越界返回 400")
     r5 = client.post("/api/admit/export", json={"program_ids": ["bogus"]})
     ok(r5.status_code == 400, "导出接口对非法 program_id 返回 400")
+    rv = client.get("/api/admit/values", params={"field": "school", "limit": 5})
+    ok(rv.status_code == 200 and rv.json()["total"] == 1027 and len(rv.json()["items"]) == 5,
+       "GET /api/admit/values 返回去重取值与计数（最多 50 个）")
+    rvb = client.get("/api/admit/values", params={"field": "bad"})
+    ok(rvb.status_code == 400, "values 非法 field 返回 400")
+    rvs = client.get("/api/admit/values", params=[("field", "major"), ("city", "杭州"), ("limit", 3)])
+    ok(rvs.status_code == 200 and rvs.json()["total"] == 407 and len(rvs.json()["items"]) == 3,
+       "values 支持携带其它列筛选条件")
+    rmi = client.get("/api/admit/rows", params=[("school_in", "西安交通大学"),
+                                                ("school_in", "北京大学")])
+    ok(rmi.status_code == 200 and rmi.json()["total"] == 37, "rows 支持重复参数多选（school_in）")
+    rrr = client.get("/api/admit/rows", params=[("rank_range", "2025:100:500")])
+    ok(rrr.status_code == 200 and rrr.json()["total"] == 17, "rows 支持 rank_range 往年位次筛选")
+    rrb = client.get("/api/admit/rows", params=[("rank_range", "bad")])
+    ok(rrb.status_code == 400, "rank_range 格式错误返回 400")
     r6 = client.get("/admit")
     ok(r6.status_code == 200 and "历年录取数据查询" in r6.text, "GET /admit 页面可访问")
     r7 = client.get("/admit2025", follow_redirects=False)
@@ -197,8 +273,8 @@ def main_test() -> None:
     admit_routes = sorted(p for p in routes if p.startswith("/api/admit"))
     ok(admit_routes == ["/api/admit/export", "/api/admit/group",
                         "/api/admit/meta", "/api/admit/rows",
-                        "/api/admit/suggest"],
-       "查询接口只有 meta/suggest/rows/group/export 五个，无导出全表接口")
+                        "/api/admit/suggest", "/api/admit/values"],
+       "查询接口只有 meta/suggest/values/rows/group/export 六个，无导出全表接口")
     ok(not any(p.startswith("/api/admit2025") for p in routes),
        "旧 /api/admit2025/* 已下线（不留重复面）")
     ok("GET" not in [m for rt in main.app.routes
@@ -215,7 +291,8 @@ def main_test() -> None:
     for token in ("const API='/api/admit'", "API+'/rows?", "API+'/group?",
                   "API+'/suggest?", "API+'/export'", "导出我的志愿清单", "我的志愿清单",
                   "不提供整表或筛选结果导出", "历年录取数据查询",
-                  'id="yearSel"', 'id="prevBox"', "prev_available", "默认以<b>最近一年</b>"):
+                  'id="yearSel"', 'id="prevBox"', "prev_available", "默认以<b>最近一年</b>",
+                  'id="fxPop"', "fxbtn", "rank_range", "API+'/values?", "列筛选"):
         ok(token in html, f"页面包含 {token}")
     ok("导出 CSV" not in html.replace("导出 CSV 文本", ""), "页面不再有「导出 CSV」整表按钮")
     ok('id="btnChg"' in html and "位次变化最大" in html, "页面保留「位次变化最大」排序按钮")

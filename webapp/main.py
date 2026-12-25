@@ -31,7 +31,7 @@ import urllib.parse
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.responses import (FileResponse, HTMLResponse, JSONResponse,
                                RedirectResponse, Response)
 from fastapi.staticfiles import StaticFiles
@@ -141,6 +141,53 @@ class AdmitExportRequest(BaseModel):
     program_ids: list[str] = Field(..., min_length=1, max_length=admit_query.EXPORT_MAX)
     years: list[int] | None = Field(None, max_length=8,
                                     description="CSV 中要导出的位次列（降序）；缺省取主年份及全部往年")
+
+
+class AdmitFilterParams:
+    """查询工作台的筛选参数（rows / group / values 共用，列内 OR、列间 AND）。
+
+    - 文本包含：school / major（完整名精确优先）；城市去「市」后缀；
+    - 列筛选多选（精确）：school_in / major_in / city_in / req_in；
+    - 数值区间（闭区间）：rank_lo/rank_hi（默认主年份位次，rank_year 可指定往年列）、
+      score_lo/score_hi、plan_lo/plan_hi（plan_min 为旧参数等价 plan_lo）、admit_lo/admit_hi；
+    - req 模式 all / wlh / free；tier 冲 / 稳 / 保（按主年份位次与 my_rank 分档）。
+    """
+
+    def __init__(
+        self,
+        school: str | None = None, major: str | None = None,
+        city: str | None = None, req: str = "all",
+        rank_lo: int | None = Query(None, ge=1),
+        rank_hi: int | None = Query(None, ge=1),
+        score_lo: int | None = Query(None, ge=0, le=750),
+        score_hi: int | None = Query(None, ge=0, le=750),
+        plan_min: int | None = Query(None, ge=0, le=1000),
+        plan_lo: int | None = Query(None, ge=0, le=1000),
+        plan_hi: int | None = Query(None, ge=0, le=1000),
+        admit_lo: int | None = Query(None, ge=0, le=1000),
+        admit_hi: int | None = Query(None, ge=0, le=1000),
+        tier: str | None = None,
+        my_rank: int = Query(admit_query.DEFAULT_MY_RANK, ge=1, le=500000),
+        year: int | None = Query(None, description="主年份；缺省取最近一年"),
+        rank_year: int | None = Query(None, description="位次筛选作用的年份列；缺省为主年份"),
+        rank_range: list[str] | None = Query(None, description="位次列区间筛选，可重复：年份:下限:上限"),
+        school_in: list[str] | None = Query(None, description="院校多选（精确）"),
+        major_in: list[str] | None = Query(None, description="专业多选（精确）"),
+        city_in: list[str] | None = Query(None, description="城市多选（精确）"),
+        req_in: list[str] | None = Query(None, description="选考要求多选（精确）"),
+    ) -> None:
+        self.kwargs = dict(
+            school=school, major=major, city=city, req=req,
+            rank_lo=rank_lo, rank_hi=rank_hi, score_lo=score_lo, score_hi=score_hi,
+            plan_min=plan_min, plan_lo=plan_lo, plan_hi=plan_hi,
+            admit_lo=admit_lo, admit_hi=admit_hi,
+            tier=tier, my_rank=my_rank, year=year, rank_year=rank_year,
+            rank_range=rank_range,
+            school_in=school_in, major_in=major_in, city_in=city_in, req_in=req_in,
+        )
+
+    def as_dict(self) -> dict[str, Any]:
+        return dict(self.kwargs)
 
 
 # --------------------------------------------------------------------------
@@ -277,54 +324,41 @@ def admit_suggest(field: str = "school", q: str = "",
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+@app.get("/api/admit/values")
+def admit_values(f: AdmitFilterParams = Depends(), field: str = "school",
+                 q: str = "",
+                 limit: int = Query(admit_query.VALUES_DEFAULT, ge=1,
+                                    le=admit_query.VALUES_MAX)) -> dict[str, Any]:
+    """列筛选下拉的去重取值（value + 计数，最多 50 个）；filters 为当前其它列的筛选条件。"""
+    try:
+        return admit_query.values(field, q, limit=limit, **f.as_dict())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
 @app.get("/api/admit/rows")
-def admit_rows(school: str | None = None, major: str | None = None,
-               city: str | None = None, req: str = "all",
-               rank_lo: int | None = Query(None, ge=1),
-               rank_hi: int | None = Query(None, ge=1),
-               score_lo: int | None = Query(None, ge=0, le=750),
-               score_hi: int | None = Query(None, ge=0, le=750),
-               plan_min: int | None = Query(None, ge=0, le=1000),
-               tier: str | None = None,
-               my_rank: int = Query(admit_query.DEFAULT_MY_RANK, ge=1, le=500000),
-               year: int | None = Query(None, description="主年份；缺省取最近一年"),
-               sort: str | None = None, dir: str = "asc",
+def admit_rows(f: AdmitFilterParams = Depends(), sort: str | None = None,
+               dir: str = "asc",
                limit: int = Query(admit_query.PAGE_DEFAULT, ge=1,
                                   le=admit_query.PAGE_MAX),
                offset: int = Query(0, ge=0)) -> dict[str, Any]:
     """按条件取一页明细（单页 ≤50 条）+ 命中集合统计。"""
     try:
         return admit_query.rows(
-            year=year, school=school, major=major, city=city, req=req,
-            rank_lo=rank_lo, rank_hi=rank_hi, score_lo=score_lo, score_hi=score_hi,
-            plan_min=plan_min, tier=tier, my_rank=my_rank,
-            sort=sort, direction=dir, limit=limit, offset=offset)
+            **f.as_dict(), sort=sort, direction=dir, limit=limit, offset=offset)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @app.get("/api/admit/group")
-def admit_group(by: str = "school", school: str | None = None,
-                major: str | None = None, city: str | None = None,
-                req: str = "all",
-                rank_lo: int | None = Query(None, ge=1),
-                rank_hi: int | None = Query(None, ge=1),
-                score_lo: int | None = Query(None, ge=0, le=750),
-                score_hi: int | None = Query(None, ge=0, le=750),
-                plan_min: int | None = Query(None, ge=0, le=1000),
-                tier: str | None = None,
-                my_rank: int = Query(admit_query.DEFAULT_MY_RANK, ge=1, le=500000),
-                year: int | None = Query(None, description="主年份；缺省取最近一年"),
+def admit_group(f: AdmitFilterParams = Depends(), by: str = "school",
                 limit: int = Query(admit_query.GROUP_DEFAULT, ge=1,
                                    le=admit_query.GROUP_MAX),
                 offset: int = Query(0, ge=0)) -> dict[str, Any]:
     """按院校 / 专业汇总（只返回聚合值，最多 100 组）。"""
     try:
         return admit_query.group(
-            year=year, by=by, school=school, major=major, city=city, req=req,
-            rank_lo=rank_lo, rank_hi=rank_hi, score_lo=score_lo, score_hi=score_hi,
-            plan_min=plan_min, tier=tier, my_rank=my_rank,
-            limit=limit, offset=offset)
+            **f.as_dict(), by=by, limit=limit, offset=offset)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
