@@ -41,8 +41,10 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT))
 
 from db_snapshot import create as create_snapshot  # noqa: E402
+from etl import city_province  # noqa: E402
 
 DB = ROOT / "data" / "gaokao.db"
 ROLLBACK = ROOT / "data" / "registry" / "school_location_backfill.json"
@@ -64,8 +66,10 @@ def city_ok(city: str | None) -> bool:
 
 
 def plan(con: sqlite3.Connection, year: int) -> dict[str, Any]:
+    has_std = "province_std" in {r[1] for r in con.execute("PRAGMA table_info(core_school)")}
+    std_col = "s.province_std" if has_std else "NULL"
     rows = list(con.execute(
-        """SELECT s.school_id, s.name, s.province, s.city
+        f"""SELECT s.school_id, s.name, s.province, s.city, {std_col} AS prov_std
              FROM core_school s
             WHERE EXISTS (SELECT 1 FROM core_program p
                            WHERE p.school_id = s.school_id AND p.year = ?)
@@ -77,13 +81,19 @@ def plan(con: sqlite3.Connection, year: int) -> dict[str, Any]:
     todo: list[dict[str, Any]] = []
     no_city: list[dict[str, Any]] = []
     bad_city: list[dict[str, Any]] = []
-    for sid, name, prov, city in rows:
+    for sid, name, prov, city, prov_std in rows:
         if not city_ok(city):
             (bad_city if city else no_city).append(
                 {"school_id": sid, "name": name, "city": city})
             continue
+        # school_location.province 口径是省份短名（如「北京」「浙江」），不能直接抄
+        # core_school.province（后者多数存城市全称「北京市」「杭州市」，曾污染 423 行）。
+        # 优先对齐 province_std（办学省，如哈工大威海→山东），再按 city 反查兜底。
+        prov_short = (city_province.to_province(prov_std)
+                      or city_province.to_province(city)
+                      or city_province.to_province(prov))
         todo.append({"school_id": sid, "name": name,
-                     "province": prov, "city": city.strip()})
+                     "province": prov_short, "city": city.strip()})
 
     marks = ",".join("?" * len(todo)) if todo else None
     impact = 0

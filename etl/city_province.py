@@ -128,3 +128,16 @@ def to_province(name: str | None) -> str | None:
             if raw.startswith(k):
                 return CITY_PROVINCE[k]
     return None
+
+
+def starts_with_city_of(prov: str, text_after: str) -> bool:
+    """判断某文本是否以省份 `prov`（短名，如「浙江」「宁夏」）下辖城市名开头。
+
+    用途：`extract_location` 匹配**无后缀裸省名**（如「宁夏银川市」「校址浙江杭州」）时，
+    要求后面紧跟该省城市名（如「银川」「杭州」），从根上避免把「贺兰山西路」「菱湖南路」
+    等路名里的省份字串误抽为省份。只查静态表，长城市名优先，不做模糊猜测。
+    """
+    if not prov or not text_after:
+        return False
+    cities = sorted(_BY_PROVINCE.get(prov, ()), key=len, reverse=True)
+    return any(text_after.startswith(c) for c in cities)

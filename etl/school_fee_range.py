@@ -225,6 +225,70 @@ PROVINCES = (
     "甘肃", "青海", "宁夏", "新疆", "香港", "澳门", "台湾",
 )
 _MUNICIPALITY = {"北京", "天津", "上海", "重庆"}
+_PROV_FULL_RX_SUFFIX = (
+    r"(?:壮族自治区|回族自治区|维吾尔自治区|特别行政区|自治区|省|市)"
+)
+# 裸省名前的合法边界（开头、地址标签、序号点或标点/介词），防止从路名/校名中段起切省份
+_PROV_BARE_PREFIX = re.compile(
+    r"(?:校址|地址|办学地点|办学地址|学校地址|通讯地址|联系地址|注册地址|所在省|"
+    r"[:：，,．.（(「【、;；－—]|位于|坐落于|地处|本部|校区|中国)$"
+)
+# 直辖市裸省必须后接本市区县名（排除「北京航空航天大学」这类校名前缀里的「北京」）
+_MUNI_DISTRICTS = {
+    "北京": ("东城", "西城", "朝阳", "丰台", "石景山", "海淀", "门头沟", "房山",
+             "通州", "顺义", "昌平", "大兴", "怀柔", "平谷", "密云", "延庆"),
+    "天津": ("和平", "河东", "河西", "南开", "红桥", "滨海", "东丽", "西青",
+             "津南", "北辰", "武清", "宝坻", "宁河", "静海", "蓟州"),
+    "上海": ("黄浦", "徐汇", "长宁", "静安", "普陀", "虹口", "杨浦", "闵行",
+             "宝山", "嘉定", "浦东", "金山", "松江", "青浦", "奉贤", "崇明"),
+    "重庆": ("渝中", "江北", "南岸", "九龙坡", "沙坪坝", "大渡口", "渝北",
+             "巴南", "北碚", "涪陵", "万州", "长寿", "江津", "合川"),
+}
+# 港澳台裸省后紧跟这些字，多为路名（如「香港路」「澳门路」），不当省份
+_PROV_ROAD_NEXT = frozenset("路街道巷桥弄")
+
+
+def _match_province(compact: str) -> tuple[str | None, int]:
+    """在已去空格/联系方式的文本里定位省份，返回 (省份短名, 省份片段结束位置)。
+
+    规则（2026-12-26 修复路名/校名前缀误抽）：
+      1. 强候选：省短名 + 行政区后缀（如「河北省」「北京市」「宁夏回族自治区」）；
+      2. 弱候选：无后缀裸省名，但必须位于地址开头/标签/分隔符之后，且
+         - 普通省：紧跟该省下辖城市名（如「宁夏银川」「校址浙江杭州」），或
+         - 直辖市/港澳台：下一字不是路名用字（排除「北京路」「上海路」）；
+      3. 全部候选统一按「出现位置最靠前」优先，同位置带后缀全称优先、匹配更长者优先。
+         原实现按省份字符串长度循环 find()，既会把「贺兰山西路」里的「山西」当省，
+         也会把「北京航空航天大学…校址浙江杭州」里的校名「北京」当省。
+    """
+    from etl import city_province  # 延迟导入避免顶层循环依赖；纯静态表无副作用
+
+    candidates: list[tuple[int, int, str, bool]] = []
+    for p in PROVINCES:
+        for m in re.finditer(re.escape(p) + _PROV_FULL_RX_SUFFIX, compact):
+            candidates.append((m.start(), m.end(), p, True))
+        for m in re.finditer(re.escape(p), compact):
+            i, e = m.start(), m.end()
+            rest = compact[e:]
+            if i > 60:
+                continue
+            if i > 0 and not _PROV_BARE_PREFIX.search(compact[max(0, i - 16):i]):
+                continue
+            if p in _MUNICIPALITY:
+                if not any(rest.startswith(d) for d in _MUNI_DISTRICTS[p]):
+                    continue
+                candidates.append((i, e, p, False))
+            elif p in ("香港", "澳门", "台湾"):
+                if rest and rest[0] in _PROV_ROAD_NEXT:
+                    continue
+                candidates.append((i, e, p, False))
+            elif city_province.starts_with_city_of(p, rest):
+                candidates.append((i, e, p, False))
+
+    if not candidates:
+        return None, 0
+    candidates.sort(key=lambda t: (t[0], not t[3], -(t[1] - t[0])))
+    _, end, prov, _ = candidates[0]
+    return prov, end
 
 _CITY = re.compile(r"([\u4e00-\u9fa5]{2,6}?市)")
 _CAMPUS = re.compile(r"([\u4e00-\u9fa5]{2,10}?校区)")
@@ -784,22 +848,9 @@ def extract_location(raw: str) -> tuple[str | None, str | None, str | None, str]
     #   市名会变成「省石家庄市」——实测 205 条这样污染。
     compact = re.sub(r"\s+", "", txt)
 
-    province = None
-    prov_end = 0
-    # ★ 优先匹配「省名 + 行政区后缀」，而不是裸省名。
-    #   「河北农业大学（河北省保定市）」里第一个「河北」是校名，
-    #   用它定位会把后面的「河北省保定市」整个当成市名（实测 205 → 112 的主要来源）。
-    for p in sorted(PROVINCES, key=len, reverse=True):
-        m = re.search(re.escape(p) + r"(?:省|市|自治区|特别行政区|壮族自治区|回族自治区|维吾尔自治区)", compact)
-        if m:
-            province, prov_end = p, m.end()
-            break
-    if province is None:
-        for p in sorted(PROVINCES, key=len, reverse=True):
-            i = compact.find(p)
-            if i >= 0:
-                province, prov_end = p, i + len(p)
-                break
+    # ★ 省份定位统一交给 _match_province：带后缀全称与「位置+城市校验」裸省同台按位置竞争，
+    #   杜绝路名（贺兰山西路→山西）与校名前缀（北京航空航天大学…校址浙江→北京）误抽。
+    province, prov_end = _match_province(compact)
 
     city = None
     if province in _MUNICIPALITY:
