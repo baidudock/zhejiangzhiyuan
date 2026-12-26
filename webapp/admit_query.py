@@ -63,7 +63,7 @@ STABLE_BAND = 1.2          # 稳 = 我的位次 ~ 我的位次×1.2；保 = 高�
 
 REQ_MODES = ("all", "wlh", "free")
 TIERS = ("冲", "稳", "保")
-VALUE_FIELDS = ("school", "major", "city", "province", "req")
+VALUE_FIELDS = ("school", "major", "city", "province", "region", "req")
 
 # 非年份列的排序字段；年份列排序键为 "r<年份>"（如 r2026）
 STATIC_SORTS = ("chg", "score", "plan", "admit", "school", "major")
@@ -186,6 +186,7 @@ def _load(year: int) -> dict[str, Any]:
 
     items: list[dict[str, Any]] = []
     for r in base:
+        prov = geo_region.province_for(r["school_id"], r["moe_code"])
         lk = r["lineage_key"]
         ranks: dict[int, int | None] = {year: r["r_main"]}
         for y in prev_years:
@@ -196,7 +197,8 @@ def _load(year: int) -> dict[str, Any]:
             "school": r["school"],
             "major": r["major"],
             # 注意：core_school.province 存的是城市名，省份须由 moe_code 区划码映射（见 geo_region）
-            "province": geo_region.province_for(r["school_id"], r["moe_code"]),
+            "province": prov,
+            "region": geo_region.region_for_province(prov),
             "city": _norm_city(r["city"]),
             "req": r["req"] or "",
             "ranks": ranks,
@@ -213,6 +215,7 @@ def _load(year: int) -> dict[str, Any]:
         "schools": sorted({it["school"] for it in items}),
         "majors": sorted({it["major"] for it in items}),
         "provinces": sorted({it["province"] for it in items if it["province"]}),
+        "regions": [r for r in geo_region.REGIONS if any(it["region"] == r for it in items)],
         "cities": sorted({it["city"] for it in items if it["city"]}),
         "school_set": {it["school"] for it in items},
         "major_set": {it["major"] for it in items},
@@ -230,6 +233,7 @@ def _public(it: dict[str, Any], years: list[int]) -> dict[str, Any]:
         "school": it["school"],
         "major": it["major"],
         "province": it["province"],
+        "region": it["region"],
         "city": it["city"],
         "req": it["req"],
         "ranks": {y: it["ranks"].get(y) for y in years},
@@ -275,14 +279,15 @@ def _range(lo: Any, hi: Any, label: str) -> tuple[int | None, int | None]:
 
 
 def _filtered(data: dict[str, Any], *, school: str | None = None,
-              major: str | None = None, city: str | None = None,
-              province: str | None = None,
+              major: str | None = None,               city: str | None = None,
+              province: str | None = None, region: str | None = None,
               req: str | None = None, rank_lo: int | None = None,
               rank_hi: int | None = None, score_lo: int | None = None,
               score_hi: int | None = None, plan_min: int | None = None,
               tier: str | None = None, my_rank: int | None = None,
               school_in: Any = None, major_in: Any = None,
-              city_in: Any = None, province_in: Any = None, req_in: Any = None,
+              city_in: Any = None, province_in: Any = None, region_in: Any = None,
+              req_in: Any = None,
               rank_year: int | str | None = None,
               rank_range: Any = None,
               plan_lo: int | None = None, plan_hi: int | None = None,
@@ -299,6 +304,7 @@ def _filtered(data: dict[str, Any], *, school: str | None = None,
     major = (major or "").strip()
     city = _norm_city(city)
     province = geo_region.norm_province(province)
+    region = geo_region.norm_region(region)
     req = (req or "all").strip()
     if req not in REQ_MODES:
         raise ValueError("选考要求只支持 all / wlh / free")
@@ -321,6 +327,7 @@ def _filtered(data: dict[str, Any], *, school: str | None = None,
     major_set = _clean_in(major_in, "专业")
     city_set = {_norm_city(v) for v in _clean_in(city_in, "城市")}
     prov_set = {geo_region.norm_province(v) for v in _clean_in(province_in, "省份")}
+    reg_set = {geo_region.norm_region(v) for v in _clean_in(region_in, "大区")}
     req_set = _clean_in(req_in, "选考要求")
     prov_exact = bool(province) and province in geo_region.ALL_PROVINCE_SET
     # 位次列区间筛选：可重复，格式「年份:下限:上限」（任一端可留空），可同时筛多个年份列
@@ -377,6 +384,8 @@ def _filtered(data: dict[str, Any], *, school: str | None = None,
                     continue
             elif province not in it["province"]:
                 continue
+        if region and it["region"] != region:
+            continue
         if req != "all" and not _req_ok(it["req"], req):
             continue
         if school_set and it["school"] not in school_set:
@@ -386,6 +395,8 @@ def _filtered(data: dict[str, Any], *, school: str | None = None,
         if city_set and it["city"] not in city_set:
             continue
         if prov_set and it["province"] not in prov_set:
+            continue
+        if reg_set and it["region"] not in reg_set:
             continue
         if req_set and (it["req"] or "") not in req_set:
             continue
@@ -520,9 +531,9 @@ def rows(*, year: int | str | None = None, sort: str | None = None,
 
 def group(*, year: int | str | None = None, by: str = "school",
           limit: int = GROUP_DEFAULT, offset: int = 0, **filters: Any) -> dict[str, Any]:
-    """按院校 / 专业分组汇总（只返回聚合值，最多 GROUP_MAX 组）。"""
-    if by not in ("school", "major"):
-        raise ValueError("by 只支持 school / major")
+    """按院校 / 专业 / 省份 / 大区分组汇总（只返回聚合值，最多 GROUP_MAX 组）。"""
+    if by not in ("school", "major", "province", "region"):
+        raise ValueError("by 只支持 school / major / province / region")
     limit = max(1, min(int(limit or GROUP_DEFAULT), GROUP_MAX))
     offset = max(0, int(offset or 0))
     main, _ = _resolve(year)
@@ -563,10 +574,10 @@ def suggest(field: str, q: str | None, limit: int = SUGGEST_DEFAULT,
         return {"field": field, "q": "", "items": []}
     main, _ = _resolve(year)
     data = _load(main)
-    pool = {"school": data["schools"], "major": data["majors"],
-            "city": data["cities"], "province": data["provinces"]}.get(field)
+    pool = {"school": data["schools"], "major": data["majors"], "city": data["cities"],
+            "province": data["provinces"], "region": list(data["regions"])}.get(field)
     if pool is None:
-        raise ValueError("field 只支持 school / major / city / province")
+        raise ValueError("field 只支持 " + " / ".join(("school", "major", "city", "province", "region")))
     qn = _norm_city(q) if field == "city" else q
     hits = [v for v in pool if qn in v]
     hits.sort(key=lambda v: (0 if v.startswith(qn) else 1, len(v), v))
@@ -650,7 +661,7 @@ def export(program_ids: list[str], year: int | str | None = None) -> list[dict[s
 
 def csv_head(years: list[int]) -> list[str]:
     return ["序号"] + [f"{y}位次" for y in years] + [
-        "最低分", "院校", "专业", "计划数", "录取数", "省份", "城市", "选考要求"]
+        "最低分", "院校", "专业", "计划数", "录取数", "省份", "大区", "城市", "选考要求"]
 
 
 def _csv_cell(v: Any) -> str:
@@ -671,7 +682,7 @@ def to_csv(items: list[dict[str, Any]], years: list[int] | None = None) -> str:
         ranks = r.get("ranks", {})
         vals: list[Any] = [i] + [ranks.get(y) for y in years] + [
             r.get("score"), r.get("school"), r.get("major"), r.get("plan"),
-            r.get("admit"), r.get("province"), r.get("city"), r.get("req"),
+            r.get("admit"), r.get("province"), r.get("region"), r.get("city"), r.get("req"),
         ]
         lines.append(",".join(_csv_cell(v) for v in vals))
     return "\ufeff" + "\r\n".join(lines) + "\r\n"

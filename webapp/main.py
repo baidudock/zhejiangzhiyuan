@@ -156,7 +156,8 @@ class AdmitFilterParams:
     def __init__(
         self,
         school: str | None = None, major: str | None = None,
-        city: str | None = None, province: str | None = None, req: str = "all",
+        city: str | None = None, province: str | None = None, region: str | None = None,
+        req: str = "all",
         rank_lo: int | None = Query(None, ge=1),
         rank_hi: int | None = Query(None, ge=1),
         score_lo: int | None = Query(None, ge=0, le=750),
@@ -175,17 +176,18 @@ class AdmitFilterParams:
         major_in: list[str] | None = Query(None, description="专业多选（精确）"),
         city_in: list[str] | None = Query(None, description="城市多选（精确）"),
         province_in: list[str] | None = Query(None, description="省份多选（精确，支持浙江省/西藏等短名）"),
+        region_in: list[str] | None = Query(None, description="大区多选（华东/西南等）"),
         req_in: list[str] | None = Query(None, description="选考要求多选（精确）"),
     ) -> None:
         self.kwargs = dict(
-            school=school, major=major, city=city, province=province, req=req,
+            school=school, major=major, city=city, province=province, region=region, req=req,
             rank_lo=rank_lo, rank_hi=rank_hi, score_lo=score_lo, score_hi=score_hi,
             plan_min=plan_min, plan_lo=plan_lo, plan_hi=plan_hi,
             admit_lo=admit_lo, admit_hi=admit_hi,
             tier=tier, my_rank=my_rank, year=year, rank_year=rank_year,
             rank_range=rank_range,
             school_in=school_in, major_in=major_in, city_in=city_in, province_in=province_in,
-            req_in=req_in,
+            region_in=region_in, req_in=req_in,
         )
 
     def as_dict(self) -> dict[str, Any]:

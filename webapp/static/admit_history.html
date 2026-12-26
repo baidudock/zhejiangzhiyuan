@@ -102,6 +102,7 @@ th.fxon{background:#e8f1fa}
 <label>主年份 <select id="yearSel"></select></label>
 <label>院校 <input id="school" list="schoolList" placeholder="如：西安交通大学" autocomplete="off"><datalist id="schoolList"></datalist></label>
 <label>专业 <input id="major" list="majorList" placeholder="如：大数据 / 计算机" autocomplete="off"><datalist id="majorList"></datalist></label>
+<label>大区 <select id="region" title="院校所在地理大区（华东/华北/华南/华中/西南/西北/东北，境外办学单列）"></select></label>
 <label>省份 <select id="province" title="院校所在省份（按教育部院校代码区划码映射；特殊校区按办学地单列）"></select></label>
 <label>城市 <input id="city" list="cityList" placeholder="如：杭州" autocomplete="off"><datalist id="cityList"></datalist></label>
 <label>选考要求 <select id="req"><option value="all">全部</option><option value="wlh">物化生可报</option><option value="free">不提/不限科目</option></select></label>
@@ -127,6 +128,8 @@ th.fxon{background:#e8f1fa}
 <button id="vDetail" class="on">明细表</button>
 <button id="vSchool">按院校汇总</button>
 <button id="vMajor">按专业汇总</button>
+<button id="vProvince">按省份汇总</button>
+<button id="vRegion">按大区汇总</button>
 <button id="vAi">AI 辅助回答</button>
 </div>
 
@@ -145,6 +148,18 @@ th.fxon{background:#e8f1fa}
 <table><thead><tr><th>专业</th><th>院校数</th><th>位次范围</th><th>位次中位</th><th>平均分</th><th>计划合计</th><th>操作</th></tr></thead>
 <tbody id="tbMajor"></tbody></table>
 <div id="noteMajor" class="more"></div>
+</div>
+
+<div id="provinceView" class="tblbox" style="display:none">
+<table><thead><tr><th>省份</th><th>专业数</th><th>位次范围</th><th>位次中位</th><th>平均分</th><th>计划合计</th><th>操作</th></tr></thead>
+<tbody id="tbProvince"></tbody></table>
+<div id="noteProvince" class="more"></div>
+</div>
+
+<div id="regionView" class="tblbox" style="display:none">
+<table><thead><tr><th>大区</th><th>专业数</th><th>位次范围</th><th>位次中位</th><th>平均分</th><th>计划合计</th><th>操作</th></tr></thead>
+<tbody id="tbRegion"></tbody></table>
+<div id="noteRegion" class="more"></div>
 </div>
 
 <div id="aiView" class="mybox" style="display:none">
@@ -186,12 +201,13 @@ function jsq(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'
 let META={years:[],default_year:null,by_year:{},prev_available:[],prev_years:[]};
 // 标准省级行政区参考字典（行政区划常识常量，非招生数据），按 GB/T 2260 代码顺序
 const PROV_LIST=['北京市','天津市','河北省','山西省','内蒙古自治区','辽宁省','吉林省','黑龙江省','上海市','江苏省','浙江省','安徽省','福建省','江西省','山东省','河南省','湖北省','湖南省','广东省','广西壮族自治区','海南省','重庆市','四川省','贵州省','云南省','西藏自治区','陕西省','甘肃省','青海省','宁夏回族自治区','新疆维吾尔自治区','香港特别行政区','澳门特别行政区','台湾省','境外'];
-const state={year:null,prevSel:new Set(),school:'',major:'',province:'',city:'',req:'all',tier:'all',sort:'',dir:'asc',offset:0,view:'detail',myRank:3000};
+const REGION_LIST=['华北','东北','华东','华中','华南','西南','西北','境外'];
+const state={year:null,prevSel:new Set(),school:'',major:'',province:'',region:'',city:'',req:'all',tier:'all',sort:'',dir:'asc',offset:0,view:'detail',myRank:3000};
 // Excel 式列筛选：多选列 + 数值列（位次按年份分开）
-const FX={school:new Set(),major:new Set(),city:new Set(),province:new Set(),req:new Set(),ranks:{},score:{lo:'',hi:''},plan:{lo:'',hi:''},admit:{lo:'',hi:''}};
-const FX_LABEL={school:'院校',major:'专业',city:'城市',province:'省份',req:'选考要求'};
-const FX_IN={school:'school_in',major:'major_in',city:'city_in',province:'province_in',req:'req_in'};
-const CAT_FIELDS=['school','major','city','province','req'];
+const FX={school:new Set(),major:new Set(),city:new Set(),province:new Set(),region:new Set(),req:new Set(),ranks:{},score:{lo:'',hi:''},plan:{lo:'',hi:''},admit:{lo:'',hi:''}};
+const FX_LABEL={school:'院校',major:'专业',city:'城市',province:'省份',region:'大区',req:'选考要求'};
+const FX_IN={school:'school_in',major:'major_in',city:'city_in',province:'province_in',region:'region_in',req:'req_in'};
+const CAT_FIELDS=['school','major','city','province','region','req'];
 let LAST={total:0,rows:[]};
 let MY=loadMy();
 
@@ -279,6 +295,7 @@ function params(){
  if(state.major)p.set('major',state.major);
  if(state.city)p.set('city',state.city);
  if(state.province)p.set('province',state.province);
+ if(state.region)p.set('region',state.region);
  if(state.req&&state.req!=='all')p.set('req',state.req);
  if(state.tier&&state.tier!=='all')p.set('tier',state.tier);
  p.set('my_rank',String(myRank()));
@@ -361,7 +378,7 @@ async function fetchGroup(by){
  }catch(e){showErr('无法连接服务端：请通过 uvicorn webapp.main:app 启动后访问 /admit');return;}
  if(seq!==reqSeq)return;
  renderStats({total:d.total_rows,stats:null,groupMode:true});
- if(by==='school')renderSchool(d);else renderMajor(d);
+ renderGroupTable(by,d);
 }
 function showErr(msg){$('stats').innerHTML='<span class="err">'+esc(msg)+'</span>';}
 
@@ -391,6 +408,7 @@ function columns(){
  cols.push({k:'plan',label:'计划',fx:{t:'num',col:'plan'}});
  cols.push({k:'admit',label:'录取',fx:{t:'num',col:'admit'}});
  cols.push({k:null,label:'省份',fx:{t:'cat',field:'province'}});
+ cols.push({k:null,label:'大区',fx:{t:'cat',field:'region'}});
  cols.push({k:null,label:'城市',fx:{t:'cat',field:'city'}});
  cols.push({k:null,label:'选考要求',fx:{t:'cat',field:'req'}});
  return cols;
@@ -418,7 +436,7 @@ function renderDetail(d){
   }
   tds+='<td>'+(r.score==null?'—':r.score)+'</td><td>'+esc(r.school)+'</td><td>'+esc(r.major)+'</td>'+
    '<td>'+(r.plan==null?'—':r.plan)+'</td><td>'+(r.admit==null?'—':r.admit)+'</td>'+
-   '<td>'+esc(r.province||'—')+'</td><td>'+esc(r.city||'—')+'</td><td>'+esc(r.req||'—')+'</td>';
+   '<td>'+esc(r.province||'—')+'</td><td>'+esc(r.region||'—')+'</td><td>'+esc(r.city||'—')+'</td><td>'+esc(r.req||'—')+'</td>';
   return '<tr>'+tds+'</tr>';}).join('');
  document.querySelectorAll('#thead th[data-k]').forEach(th=>{
   const a=th.querySelector('.arrow');if(a)a.textContent=(th.dataset.k===state.sort?(state.dir==='asc'?'▲':'▼'):'');});
@@ -435,13 +453,20 @@ function renderPager(d){
 }
 function drillSchool(name){state.school=name;state.major='';state.offset=0;setView('detail',true);$('school').value=name;$('major').value='';}
 function drillMajor(name){state.major=name;state.school='';state.offset=0;setView('detail',true);$('major').value=name;$('school').value='';}
-function renderSchool(d){
- $('tbSchool').innerHTML=d.groups.map(g=>'<tr><td><span class="clickable" onclick="drillSchool(\''+jsq(g.name)+'\')">'+esc(g.name)+'</span></td><td>'+g.n+'</td><td>'+(g.min_rank==null?'—':g.min_rank+' – '+g.max_rank)+'</td><td>'+(g.median_rank==null?'—':g.median_rank)+'</td><td>'+(g.avg_score==null?'—':g.avg_score)+'</td><td>'+g.plan_sum+'</td><td><button onclick="drillSchool(\''+jsq(g.name)+'\')">查看明细</button></td></tr>').join('');
- $('noteSchool').textContent=d.total_groups>d.limit?('共 '+d.total_groups+' 所院校，仅显示前 '+d.limit+' 所，请用院校/专业/位次等条件缩小范围。'):'';
+function drillGeo(by,name){
+ if(by==='province'){state.province=name;$('province').value=name;}
+ else if(by==='region'){state.region=name;$('region').value=name;}
+ state.offset=0;setView('detail',true);
 }
-function renderMajor(d){
- $('tbMajor').innerHTML=d.groups.map(g=>'<tr><td><span class="clickable" onclick="drillMajor(\''+jsq(g.name)+'\')">'+esc(g.name)+'</span></td><td>'+g.n+'</td><td>'+(g.min_rank==null?'—':g.min_rank+' – '+g.max_rank)+'</td><td>'+(g.median_rank==null?'—':g.median_rank)+'</td><td>'+(g.avg_score==null?'—':g.avg_score)+'</td><td>'+g.plan_sum+'</td><td><button onclick="drillMajor(\''+jsq(g.name)+'\')">查看明细</button></td></tr>').join('');
- $('noteMajor').textContent=d.total_groups>d.limit?('共 '+d.total_groups+' 个专业，仅显示前 '+d.limit+' 个，请用院校/专业/位次等条件缩小范围。'):'';
+function renderGroupTable(by,d){
+ const cap=by.charAt(0).toUpperCase()+by.slice(1);
+ const unit={school:'所院校',major:'个专业',province:'个省份',region:'个大区'}[by]||'组';
+ const drillFn=by==='school'?'drillSchool':by==='major'?'drillMajor':null;
+ $('tb'+cap).innerHTML=d.groups.map(g=>{
+  const arg='\''+jsq(g.name)+'\'';
+  const fn=drillFn?(drillFn+'('+arg+')'):('drillGeo(\''+by+'\','+arg+')');
+  return '<tr><td><span class="clickable" onclick="'+fn+'">'+esc(g.name)+'</span></td><td>'+g.n+'</td><td>'+(g.min_rank==null?'—':g.min_rank+' – '+g.max_rank)+'</td><td>'+(g.median_rank==null?'—':g.median_rank)+'</td><td>'+(g.avg_score==null?'—':g.avg_score)+'</td><td>'+g.plan_sum+'</td><td><button onclick="'+fn+'">查看明细</button></td></tr>';}).join('');
+ $('note'+cap).textContent=d.total_groups>d.limit?('共 '+d.total_groups+' '+unit+'，仅显示前 '+d.limit+' '+unit+'，请用院校/省份/专业/位次等条件缩小范围。'):'';
 }
 
 // ---------- 列筛选：弹层 ----------
@@ -599,13 +624,13 @@ function setTier(t){state.tier=t;state.offset=0;
  ['all','冲','稳','保'].forEach(x=>{const b=$(x==='all'?'tAll':x==='冲'?'tC':x==='稳'?'tW':'tS');b.classList.toggle('on',x===t);});
  refresh();}
 function setView(v,silent){state.view=v;state.offset=0;
- ['detail','school','major'].forEach(x=>{$(x+'View').style.display=x===v?'':'none';$('v'+x.charAt(0).toUpperCase()+x.slice(1)).classList.toggle('on',x===v);});
+ ['detail','school','major','province','region'].forEach(x=>{$(x+'View').style.display=x===v?'':'none';$('v'+x.charAt(0).toUpperCase()+x.slice(1)).classList.toggle('on',x===v);});
  $('aiView').style.display=v==='ai'?'':'none';$('vAi').classList.toggle('on',v==='ai');
  if(v==='ai')return;
  refresh();}
 function sortBy(k){if(state.sort===k)state.dir=state.dir==='asc'?'desc':'asc';else{state.sort=k;state.dir='asc';}state.offset=0;fetchRows();}
 function resetAll(){
- ['school','major','province','city'].forEach(k=>{state[k]='';$(k).value='';});
+ ['school','major','province','region','city'].forEach(k=>{state[k]='';$(k).value='';});
  state.req='all';$('req').value='all';
  clearFx();renderChips();
  setTier('all');
@@ -665,6 +690,7 @@ async function exportMy(){
 function bind(){
  [['school','school'],['major','major'],['city','city']].forEach(([id,k])=>{
   $(id).addEventListener('input',()=>{state[k]=$(id).value.trim();scheduleSuggest(id);schedule();});});
+ $('region').addEventListener('change',()=>{state.region=$('region').value;state.offset=0;refresh();});
  $('province').addEventListener('change',()=>{state.province=$('province').value;state.offset=0;refresh();});
  $('req').addEventListener('change',()=>{state.req=$('req').value;state.offset=0;refresh();});
  $('myRank').addEventListener('input',()=>{state.myRank=$('myRank').value.trim();renderMy();schedule();});
@@ -673,7 +699,7 @@ function bind(){
  $('btnChg').onclick=()=>{state.sort='chg';state.dir='desc';state.offset=0;if(state.view!=='detail')setView('detail');else fetchRows();};
  $('btnExport').onclick=exportMy;
  $('btnClear').onclick=clearAll;
- $('vDetail').onclick=()=>setView('detail');$('vSchool').onclick=()=>setView('school');$('vMajor').onclick=()=>setView('major');$('vAi').onclick=()=>setView('ai');
+ $('vDetail').onclick=()=>setView('detail');$('vSchool').onclick=()=>setView('school');$('vMajor').onclick=()=>setView('major');$('vProvince').onclick=()=>setView('province');$('vRegion').onclick=()=>setView('region');$('vAi').onclick=()=>setView('ai');
  $('aiBtn').onclick=()=>askAI($('aiQ').value);
  $('aiQ').addEventListener('keydown',e=>{if(e.key==='Enter')askAI($('aiQ').value);});
  document.querySelectorAll('#aiQuick button').forEach(b=>{b.onclick=()=>{$('aiQ').value=b.dataset.q;askAI(b.dataset.q);};});
@@ -702,6 +728,7 @@ function bind(){
  state.sort='r'+state.year;
  $('defYear').textContent=(META.default_year==null?'—':META.default_year);
  $('province').innerHTML='<option value="">全部省份</option>'+PROV_LIST.map(p=>'<option value="'+esc(p)+'">'+esc(p)+'</option>').join('');
+ $('region').innerHTML='<option value="">全部大区</option>'+REGION_LIST.map(r=>'<option value="'+esc(r)+'">'+esc(r)+'</option>').join('');
  $('yearSel').innerHTML=years.map(y=>'<option value="'+y+'"'+(y===state.year?' selected':'')+'>'+y+' 年'+(y===(META.default_year)?'（最近一年）':'')+'</option>').join('');
  $('yearSel').onchange=()=>onYearChange(parseInt($('yearSel').value,10));
  syncYearUI();renderPrevBox();renderMy();

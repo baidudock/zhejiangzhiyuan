@@ -322,6 +322,45 @@ def main_test() -> None:
     ok('id="province"' in html_prov and "PROV_LIST" in html_prov and "西藏自治区" in html_prov
        and "field:'province'" in html_prov and "label:'省份'" in html_prov,
        "页面含省份下拉（含西藏自治区）、省份列及表头列筛选入口")
+
+    # ---- 大区（region）与省份/大区汇总视图 ----
+    ok(G.region_for_province("浙江省") == "华东" and G.region_for_province("西藏自治区") == "西南"
+       and G.region_for_province("北京市") == "华北" and G.region_for_province("境外") == "境外"
+       and G.norm_region("西南地区") == "西南",
+       "省份→大区映射：浙江→华东、西藏→西南、北京→华北、境外单列")
+    vr = A.values("region", limit=50)
+    ok(vr["total"] <= len(G.REGIONS) and not vr["truncated"]
+       and all(v["value"] in G.REGIONS for v in vr["items"]),
+       "values('region') 全部为标准大区且一次返回完整")
+    sum_by_reg = sum(A.rows(year=2025, region_in=[r])["total"] for r in G.REGIONS)
+    ok(sum_by_reg == A.rows(year=2025)["total"],
+       "大区筛选互斥且完备：2025 各大区之和等于一段本科全量")
+    xinan_ps = list(G.REGION_PROVINCES["西南"])
+    ok(A.rows(year=2025, region="西南")["total"] == A.rows(year=2025, province_in=xinan_ps)["total"]
+       and A.rows(year=2025, region="西南", province="西藏自治区")["total"] == xz25["total"],
+       "大区与省份交叉一致：西南五省之和 = 西南大区，西南∩西藏 = 西藏")
+    gr = A.group(year=2025, by="region", limit=100)
+    ok(gr["total_groups"] <= len(G.REGIONS)
+       and sum(g["n"] for g in gr["groups"]) == gr["total_rows"],
+       "group(by='region') 大区聚合行数守恒")
+    gp = A.group(year=2025, by="province", limit=100)
+    ok(gp["total_groups"] <= 35 and sum(g["n"] for g in gp["groups"]) == gp["total_rows"],
+       "group(by='province') 省份聚合行数守恒")
+    ok("大区" in A.csv_head([2025]) and ex[0].get("region")
+       and "大区" in A.to_csv(ex).split("\r\n")[0],
+       "CSV 已选导出同时包含「大区」列")
+    rr1 = client.get("/api/admit/rows", params={"year": 2025, "region": "西南地区"})
+    ok(rr1.status_code == 200 and rr1.json()["total"] == A.rows(year=2025, region="西南")["total"]
+       and all(x["region"] == "西南" for x in rr1.json()["rows"]),
+       "GET /api/admit/rows?region=西南地区 路由与「地区」后缀归一正常")
+    rr2 = client.get("/api/admit/group", params={"year": 2025, "by": "region"})
+    ok(rr2.status_code == 200 and rr2.json()["by"] == "region" and rr2.json()["groups"],
+       "GET /api/admit/group?by=region 路由正常")
+    ok('id="region"' in html_prov and "REGION_LIST" in html_prov
+       and "field:'region'" in html_prov and "label:'大区'" in html_prov
+       and 'id="vProvince"' in html_prov and 'id="vRegion"' in html_prov
+       and 'id="provinceView"' in html_prov and 'id="regionView"' in html_prov,
+       "页面含大区下拉、大区列筛选与按省份/按大区汇总标签页")
     rmi = client.get("/api/admit/rows", params=[("school_in", "西安交通大学"),
                                                 ("school_in", "北京大学")])
     ok(rmi.status_code == 200 and rmi.json()["total"] == 37, "rows 支持重复参数多选（school_in）")

@@ -109,3 +109,32 @@ def province_for(school_id: str | None, moe_code: str | None = None) -> str:
     if by_code:
         return by_code
     return UNKNOWN_PROVINCE
+
+
+# 七大地理分区（大区）；港澳台按通行归属并入华南/华东，境外办学单列「境外」
+REGION_PROVINCES: dict[str, tuple[str, ...]] = {
+    "华北": ("北京市", "天津市", "河北省", "山西省", "内蒙古自治区"),
+    "东北": ("辽宁省", "吉林省", "黑龙江省"),
+    "华东": ("上海市", "江苏省", "浙江省", "安徽省", "福建省", "江西省", "山东省", "台湾省"),
+    "华中": ("河南省", "湖北省", "湖南省"),
+    "华南": ("广东省", "广西壮族自治区", "海南省", "香港特别行政区", "澳门特别行政区"),
+    "西南": ("重庆市", "四川省", "贵州省", "云南省", "西藏自治区"),
+    "西北": ("陕西省", "甘肃省", "青海省", "宁夏回族自治区", "新疆维吾尔自治区"),
+}
+REGIONS: tuple[str, ...] = tuple(REGION_PROVINCES.keys()) + ("境外",)
+REGION_BY_PROVINCE: dict[str, str] = {
+    p: r for r, ps in REGION_PROVINCES.items() for p in ps
+}
+REGION_BY_PROVINCE[OVERSEAS_PROVINCE] = "境外"
+
+
+def norm_region(value: str | None) -> str:
+    """支持「西南」与「西南地区」等价输入。"""
+    v = (value or "").strip()
+    if v.endswith("地区") and v[:-2] in REGION_BY_PROVINCE.values():
+        return v[:-2]
+    return v
+
+
+def region_for_province(prov: str | None) -> str:
+    return REGION_BY_PROVINCE.get(prov or "", "")
