@@ -23,6 +23,7 @@ from fastapi.testclient import TestClient
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "webapp"))
 import admit_query as A  # noqa: E402
+import geo_region as G  # noqa: E402
 import main  # noqa: E402
 
 PAGE = ROOT / "webapp" / "static" / "admit_history.html"
@@ -256,6 +257,71 @@ def main_test() -> None:
     rvs = client.get("/api/admit/values", params=[("field", "major"), ("city", "杭州"), ("limit", 3)])
     ok(rvs.status_code == 200 and rvs.json()["total"] == 407 and len(rvs.json()["items"]) == 3,
        "values 支持携带其它列筛选条件")
+
+    # ---- 省份（province）筛选：映射纯函数 + 集成不变量 + 路由 + 导出 ----
+    ok(G.province_from_code("4133010335") == "浙江省"
+       and G.province_from_code("4154010694") == "西藏自治区"
+       and G.province_from_code("bad") is None,
+       "moe_code 第 3–4 位区划码映射省份：浙江 33 / 西藏 54")
+    ok(G.norm_province("浙江") == "浙江省" and G.norm_province("西藏") == "西藏自治区"
+       and G.norm_province("广西") == "广西壮族自治区",
+       "省份短名归一：浙江 / 西藏 / 广西")
+    ok(G.province_for("SX00040", None) == "广东省"
+       and G.province_for("SX00023", None) == "江苏省"
+       and G.province_for("SX00012", None) == "河北省"
+       and G.province_for("SX00029", None) == "境外"
+       and G.province_for("S4133010335", "4133010335") == "浙江省"
+       and G.province_for("UNKNOWN", None) == "未标注",
+       "SX 特殊校区按办学地归省（哈工大深圳→广东、人大苏州→江苏、华电保定→河北、马来分校→境外）")
+
+    vp = A.values("province", limit=50)
+    ok(vp["total"] >= 25 and vp["truncated"] is False
+       and all(v["value"] in G.ALL_PROVINCE_SET for v in vp["items"]),
+       "values('province') 全部为标准省名且不超过 50 个上限（单页完整返回）")
+
+    zj25 = A.rows(year=2025, province="浙江省", limit=50)
+    zj25_short = A.rows(year=2025, province="浙江", limit=50)
+    ok(zj25["total"] == zj25_short["total"] > 0
+       and all(x["province"] == "浙江省" for x in zj25["rows"]),
+       "按省份筛选浙江省（与短名「浙江」等价），返回行省份全为浙江省")
+
+    xz25 = A.rows(year=2025, province="西藏自治区", limit=50)
+    xz25_short = A.rows(year=2025, province="西藏", limit=50)
+    ok(xz25["total"] == xz25_short["total"] > 0
+       and all(x["province"] == "西藏自治区" and x["school"] == "西藏大学" for x in xz25["rows"]),
+       "按省份筛选西藏（短名等价）：查出的全部为西藏大学")
+
+    ok(A.rows(year=2025, province="未标注")["total"] == 0
+       and A.rows(province="未标注")["total"] == 0,
+       "2025/2026 一段本科院校省份 100% 归一，无「未标注」漏网")
+
+    or_total = A.rows(year=2025, province_in=["浙江省", "西藏自治区"])["total"]
+    ok(or_total == zj25["total"] + xz25["total"],
+       "省份多选 province_in 列内 OR：浙江 + 西藏 = 两省各自之和")
+
+    vcp = A.values("province", city="拉萨")
+    ok(vcp["total"] == 1 and vcp["items"][0]["value"] == "西藏自治区",
+       "values('province') 与其它列联动：城市=拉萨时省份取值只有西藏自治区")
+
+    ok("省份" in A.csv_head([2025]) and ex and ex[0].get("province")
+       and "省份" in A.to_csv(ex).split("\r\n")[0],
+       "导出白名单记录带 province 字段，CSV 表头含「省份」")
+
+    rp1 = client.get("/api/admit/rows", params={"year": 2025, "province": "西藏"})
+    ok(rp1.status_code == 200 and rp1.json()["total"] == xz25["total"]
+       and all(x["province"] == "西藏自治区" for x in rp1.json()["rows"]),
+       "GET /api/admit/rows?province=西藏 路由与参数映射正常")
+    rp2 = client.get("/api/admit/rows", params=[
+        ("year", 2025), ("province_in", "浙江省"), ("province_in", "西藏自治区")])
+    ok(rp2.status_code == 200 and rp2.json()["total"] == or_total,
+       "GET /api/admit/rows 支持重复 province_in 多选")
+    rp3 = client.get("/api/admit/values", params={"field": "province", "limit": 50})
+    ok(rp3.status_code == 200 and rp3.json()["total"] == vp["total"],
+       "GET /api/admit/values?field=province 路由正常")
+    html_prov = PAGE.read_text(encoding="utf-8")
+    ok('id="province"' in html_prov and "PROV_LIST" in html_prov and "西藏自治区" in html_prov
+       and "field:'province'" in html_prov and "label:'省份'" in html_prov,
+       "页面含省份下拉（含西藏自治区）、省份列及表头列筛选入口")
     rmi = client.get("/api/admit/rows", params=[("school_in", "西安交通大学"),
                                                 ("school_in", "北京大学")])
     ok(rmi.status_code == 200 and rmi.json()["total"] == 37, "rows 支持重复参数多选（school_in）")

@@ -94,7 +94,7 @@ th.fxon{background:#e8f1fa}
 <body>
 <div class="wrap">
 <h1>历年录取数据查询 · 浙江一段本科</h1>
-<div class="sub">默认以<b>最近一年</b>（<span id="defYear">—</span>）为主年份，同时对照前两年位次；更早年份可在「往年对照」里勾选增加。数据由服务端按条件查询、分页返回（每页最多 50 条），本页不内嵌全量数据；不提供整表或筛选结果导出，导出只针对「我的志愿清单」中已选定的志愿（最多 80 个）。表头每列都有「▾」筛选（同 Excel 自动筛选：列内多选/数值条件，列间同时满足），规则与政策类问题可用「AI 辅助回答」选项。</div>
+<div class="sub">默认以<b>最近一年</b>（<span id="defYear">—</span>）为主年份，同时对照前两年位次；更早年份可在「往年对照」里勾选增加。数据由服务端按条件查询、分页返回（每页最多 50 条），本页不内嵌全量数据；不提供整表或筛选结果导出，导出只针对「我的志愿清单」中已选定的志愿（最多 80 个）。表头每列都有「▾」筛选（同 Excel 自动筛选：列内多选/数值条件，列间同时满足），规则与政策类问题可用「AI 辅助回答」选项。「省份」指院校所在省份（按教育部院校代码区划码映射，特殊校区按实际办学地单列，如哈工大深圳归广东省、人大苏州校区归江苏省；海外分校单列「境外」），与招生省份（均为浙江）区分。</div>
 <div class="note" id="tierNote">位次越小越难考。按「我的位次」分档：<b>冲</b> = 主年份位次低于我的位次（更难），<b>稳</b> = 我的位次 ~ 我的位次×1.2，<b>保</b> = 高于我的位次×1.2。跨年位次按同校同专业血缘关联，当年未按该专业招生则显示「—」，带「—」的行不参与该列筛选。</div>
 
 <div class="panel">
@@ -102,6 +102,7 @@ th.fxon{background:#e8f1fa}
 <label>主年份 <select id="yearSel"></select></label>
 <label>院校 <input id="school" list="schoolList" placeholder="如：西安交通大学" autocomplete="off"><datalist id="schoolList"></datalist></label>
 <label>专业 <input id="major" list="majorList" placeholder="如：大数据 / 计算机" autocomplete="off"><datalist id="majorList"></datalist></label>
+<label>省份 <select id="province" title="院校所在省份（按教育部院校代码区划码映射；特殊校区按办学地单列）"></select></label>
 <label>城市 <input id="city" list="cityList" placeholder="如：杭州" autocomplete="off"><datalist id="cityList"></datalist></label>
 <label>选考要求 <select id="req"><option value="all">全部</option><option value="wlh">物化生可报</option><option value="free">不提/不限科目</option></select></label>
 </div>
@@ -183,11 +184,14 @@ function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;',
 function jsq(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\n/g,'\\n');}
 
 let META={years:[],default_year:null,by_year:{},prev_available:[],prev_years:[]};
-const state={year:null,prevSel:new Set(),school:'',major:'',city:'',req:'all',tier:'all',sort:'',dir:'asc',offset:0,view:'detail',myRank:3000};
+// 标准省级行政区参考字典（行政区划常识常量，非招生数据），按 GB/T 2260 代码顺序
+const PROV_LIST=['北京市','天津市','河北省','山西省','内蒙古自治区','辽宁省','吉林省','黑龙江省','上海市','江苏省','浙江省','安徽省','福建省','江西省','山东省','河南省','湖北省','湖南省','广东省','广西壮族自治区','海南省','重庆市','四川省','贵州省','云南省','西藏自治区','陕西省','甘肃省','青海省','宁夏回族自治区','新疆维吾尔自治区','香港特别行政区','澳门特别行政区','台湾省','境外'];
+const state={year:null,prevSel:new Set(),school:'',major:'',province:'',city:'',req:'all',tier:'all',sort:'',dir:'asc',offset:0,view:'detail',myRank:3000};
 // Excel 式列筛选：多选列 + 数值列（位次按年份分开）
-const FX={school:new Set(),major:new Set(),city:new Set(),req:new Set(),ranks:{},score:{lo:'',hi:''},plan:{lo:'',hi:''},admit:{lo:'',hi:''}};
-const FX_LABEL={school:'院校',major:'专业',city:'城市',req:'选考要求'};
-const FX_IN={school:'school_in',major:'major_in',city:'city_in',req:'req_in'};
+const FX={school:new Set(),major:new Set(),city:new Set(),province:new Set(),req:new Set(),ranks:{},score:{lo:'',hi:''},plan:{lo:'',hi:''},admit:{lo:'',hi:''}};
+const FX_LABEL={school:'院校',major:'专业',city:'城市',province:'省份',req:'选考要求'};
+const FX_IN={school:'school_in',major:'major_in',city:'city_in',province:'province_in',req:'req_in'};
+const CAT_FIELDS=['school','major','city','province','req'];
 let LAST={total:0,rows:[]};
 let MY=loadMy();
 
@@ -274,11 +278,12 @@ function params(){
  if(state.school)p.set('school',state.school);
  if(state.major)p.set('major',state.major);
  if(state.city)p.set('city',state.city);
+ if(state.province)p.set('province',state.province);
  if(state.req&&state.req!=='all')p.set('req',state.req);
  if(state.tier&&state.tier!=='all')p.set('tier',state.tier);
  p.set('my_rank',String(myRank()));
  p.set('year',String(state.year));
- ['school','major','city','req'].forEach(f=>{FX[f].forEach(v=>p.append(FX_IN[f],v));});
+ CAT_FIELDS.forEach(f=>{FX[f].forEach(v=>p.append(FX_IN[f],v));});
  Object.keys(FX.ranks).forEach(y=>{const r=FX.ranks[y];if(rangeActive(r))p.append('rank_range',y+':'+r.lo+':'+r.hi);});
  if(rangeActive(FX.score)){if(FX.score.lo!=='')p.set('score_lo',FX.score.lo);if(FX.score.hi!=='')p.set('score_hi',FX.score.hi);}
  if(rangeActive(FX.plan)){if(FX.plan.lo!=='')p.set('plan_lo',FX.plan.lo);if(FX.plan.hi!=='')p.set('plan_hi',FX.plan.hi);}
@@ -287,14 +292,14 @@ function params(){
 }
 function rangeText(r){if(r.lo!==''&&r.hi!=='')return (r.lo===r.hi?'='+r.lo:r.lo+'–'+r.hi);if(r.lo!=='')return '≥'+r.lo;return '≤'+r.hi;}
 function fxCount(){
- let n=0;['school','major','city','req'].forEach(f=>{if(FX[f].size)n++;});
+ let n=0;CAT_FIELDS.forEach(f=>{if(FX[f].size)n++;});
  Object.keys(FX.ranks).forEach(y=>{if(rangeActive(FX.ranks[y]))n++;});
  if(rangeActive(FX.score))n++;if(rangeActive(FX.plan))n++;if(rangeActive(FX.admit))n++;
  return n;
 }
 function renderChips(){
  const list=[];
- ['school','major','city','req'].forEach(f=>{if(FX[f].size){const arr=[...FX[f]];
+ CAT_FIELDS.forEach(f=>{if(FX[f].size){const arr=[...FX[f]];
   list.push({k:f,text:FX_LABEL[f]+'：'+(arr.length<=2?arr.join('、'):arr[0]+' 等 '+arr.length+' 项')});}});
  Object.keys(FX.ranks).sort().reverse().forEach(y=>{if(rangeActive(FX.ranks[y]))list.push({k:'rank:'+y,text:y+'位次：'+rangeText(FX.ranks[y])});});
  if(rangeActive(FX.score))list.push({k:'score',text:'最低分：'+rangeText(FX.score)});
@@ -313,7 +318,7 @@ function removeFx(k){
  FX[k]=new Set();
 }
 function clearFx(){
- ['school','major','city','req'].forEach(f=>{FX[f]=new Set();});
+ CAT_FIELDS.forEach(f=>{FX[f]=new Set();});
  FX.ranks={};FX.score={lo:'',hi:''};FX.plan={lo:'',hi:''};FX.admit={lo:'',hi:''};
 }
 function afterFxChange(){
@@ -385,6 +390,7 @@ function columns(){
  cols.push({k:'major',label:'专业',fx:{t:'cat',field:'major'}});
  cols.push({k:'plan',label:'计划',fx:{t:'num',col:'plan'}});
  cols.push({k:'admit',label:'录取',fx:{t:'num',col:'admit'}});
+ cols.push({k:null,label:'省份',fx:{t:'cat',field:'province'}});
  cols.push({k:null,label:'城市',fx:{t:'cat',field:'city'}});
  cols.push({k:null,label:'选考要求',fx:{t:'cat',field:'req'}});
  return cols;
@@ -412,7 +418,7 @@ function renderDetail(d){
   }
   tds+='<td>'+(r.score==null?'—':r.score)+'</td><td>'+esc(r.school)+'</td><td>'+esc(r.major)+'</td>'+
    '<td>'+(r.plan==null?'—':r.plan)+'</td><td>'+(r.admit==null?'—':r.admit)+'</td>'+
-   '<td>'+esc(r.city||'—')+'</td><td>'+esc(r.req||'—')+'</td>';
+   '<td>'+esc(r.province||'—')+'</td><td>'+esc(r.city||'—')+'</td><td>'+esc(r.req||'—')+'</td>';
   return '<tr>'+tds+'</tr>';}).join('');
  document.querySelectorAll('#thead th[data-k]').forEach(th=>{
   const a=th.querySelector('.arrow');if(a)a.textContent=(th.dataset.k===state.sort?(state.dir==='asc'?'▲':'▼'):'');});
@@ -599,7 +605,7 @@ function setView(v,silent){state.view=v;state.offset=0;
  refresh();}
 function sortBy(k){if(state.sort===k)state.dir=state.dir==='asc'?'desc':'asc';else{state.sort=k;state.dir='asc';}state.offset=0;fetchRows();}
 function resetAll(){
- ['school','major','city'].forEach(k=>{state[k]='';$(k).value='';});
+ ['school','major','province','city'].forEach(k=>{state[k]='';$(k).value='';});
  state.req='all';$('req').value='all';
  clearFx();renderChips();
  setTier('all');
@@ -659,6 +665,7 @@ async function exportMy(){
 function bind(){
  [['school','school'],['major','major'],['city','city']].forEach(([id,k])=>{
   $(id).addEventListener('input',()=>{state[k]=$(id).value.trim();scheduleSuggest(id);schedule();});});
+ $('province').addEventListener('change',()=>{state.province=$('province').value;state.offset=0;refresh();});
  $('req').addEventListener('change',()=>{state.req=$('req').value;state.offset=0;refresh();});
  $('myRank').addEventListener('input',()=>{state.myRank=$('myRank').value.trim();renderMy();schedule();});
  $('tAll').onclick=()=>setTier('all');$('tC').onclick=()=>setTier('冲');$('tW').onclick=()=>setTier('稳');$('tS').onclick=()=>setTier('保');
@@ -694,6 +701,7 @@ function bind(){
  state.prevSel=new Set(META.prev_years||[]);
  state.sort='r'+state.year;
  $('defYear').textContent=(META.default_year==null?'—':META.default_year);
+ $('province').innerHTML='<option value="">全部省份</option>'+PROV_LIST.map(p=>'<option value="'+esc(p)+'">'+esc(p)+'</option>').join('');
  $('yearSel').innerHTML=years.map(y=>'<option value="'+y+'"'+(y===state.year?' selected':'')+'>'+y+' 年'+(y===(META.default_year)?'（最近一年）':'')+'</option>').join('');
  $('yearSel').onchange=()=>onYearChange(parseInt($('yearSel').value,10));
  syncYearUI();renderPrevBox();renderMy();
