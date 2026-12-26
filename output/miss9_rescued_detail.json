@@ -1,0 +1,252 @@
+{
+  "8": {
+    "rank": 1625,
+    "score26": 1658,
+    "A": {
+      "no": 2,
+      "school": "上海财经大学",
+      "major": "人工智能",
+      "tier": "保",
+      "src": "S0原约束稳保(放宽3.5上限)",
+      "waste_rank": 6723,
+      "waste_score": -6777,
+      "act_score26": 8435,
+      "act_rank26": 8348,
+      "pred": 9038
+    },
+    "B": {
+      "no": 2,
+      "school": "上海财经大学",
+      "major": "人工智能",
+      "tier": "保",
+      "src": "S0原约束稳保(放宽3.5上限)",
+      "waste_rank": 6723,
+      "waste_score": -6777,
+      "act_score26": 8435,
+      "act_rank26": 8348,
+      "pred": 9038
+    },
+    "supp_n": 563
+  },
+  "10": {
+    "rank": 1925,
+    "score26": 2031,
+    "A": {
+      "no": 3,
+      "school": "杭州电子科技大学",
+      "major": "计算机科学与技术(卓越学院)",
+      "tier": "保",
+      "src": "S0原约束稳保(放宽3.5上限)",
+      "waste_rank": 9888,
+      "waste_score": -10102,
+      "act_score26": 12133,
+      "act_rank26": 11813,
+      "pred": 12396
+    },
+    "B": {
+      "no": 3,
+      "school": "杭州电子科技大学",
+      "major": "计算机科学与技术(卓越学院)",
+      "tier": "保",
+      "src": "S0原约束稳保(放宽3.5上限)",
+      "waste_rank": 9888,
+      "waste_score": -10102,
+      "act_score26": 12133,
+      "act_rank26": 11813,
+      "pred": 12396
+    },
+    "supp_n": 2463
+  },
+  "80": {
+    "rank": 108500,
+    "score26": 108524,
+    "A": {
+      "no": 17,
+      "school": "台州学院",
+      "major": "网络空间安全",
+      "tier": "稳",
+      "src": "S1放宽地域到全国",
+      "waste_rank": 884,
+      "waste_score": -1239,
+      "act_score26": 109763,
+      "act_rank26": 109384,
+      "pred": 116497
+    },
+    "B": {
+      "no": 17,
+      "school": "台州学院",
+      "major": "网络空间安全",
+      "tier": "稳",
+      "src": "S1放宽地域到全国",
+      "waste_rank": 884,
+      "waste_score": -1239,
+      "act_score26": 109763,
+      "act_rank26": 109384,
+      "pred": 116497
+    },
+    "supp_n": 212
+  },
+  "88": {
+    "rank": 136250,
+    "score26": 136399,
+    "A": {
+      "no": 60,
+      "school": "鞍山师范学院",
+      "major": "计算机科学与技术",
+      "tier": "稳",
+      "src": "S1放宽地域到全国",
+      "waste_rank": 3201,
+      "waste_score": -3764,
+      "act_score26": 140163,
+      "act_rank26": 139451,
+      "pred": 144826
+    },
+    "B": {
+      "no": 41,
+      "school": "鞍山师范学院",
+      "major": "计算机科学与技术",
+      "tier": "稳",
+      "src": "S1放宽地域到全国",
+      "waste_rank": 3201,
+      "waste_score": -3764,
+      "act_score26": 140163,
+      "act_rank26": 139451,
+      "pred": 144826
+    },
+    "supp_n": 150
+  },
+  "89": {
+    "rank": 139750,
+    "score26": 140163,
+    "A": {
+      "no": 64,
+      "school": "兰州石化职业技术大学",
+      "major": "人工智能工程技术",
+      "tier": "稳",
+      "src": "S1放宽地域到全国",
+      "waste_rank": 6206,
+      "waste_score": -6406,
+      "act_score26": 146569,
+      "act_rank26": 145956,
+      "pred": 148436
+    },
+    "B": {
+      "no": 41,
+      "school": "兰州石化职业技术大学",
+      "major": "人工智能工程技术",
+      "tier": "稳",
+      "src": "S1放宽地域到全国",
+      "waste_rank": 6206,
+      "waste_score": -6406,
+      "act_score26": 146569,
+      "act_rank26": 145956,
+      "pred": 148436
+    },
+    "supp_n": 373
+  },
+  "90": {
+    "rank": 143250,
+    "score26": 144037,
+    "A": {
+      "no": 60,
+      "school": "哈尔滨学院",
+      "major": "软件工程",
+      "tier": "稳",
+      "src": "S1放宽地域到全国",
+      "waste_rank": 1641,
+      "waste_score": -1289,
+      "act_score26": 145326,
+      "act_rank26": 144891,
+      "pred": 152109
+    },
+    "B": {
+      "no": 41,
+      "school": "哈尔滨学院",
+      "major": "软件工程",
+      "tier": "稳",
+      "src": "S1放宽地域到全国",
+      "waste_rank": 1641,
+      "waste_score": -1289,
+      "act_score26": 145326,
+      "act_rank26": 144891,
+      "pred": 152109
+    },
+    "supp_n": 315
+  },
+  "98": {
+    "rank": 174250,
+    "score26": 174661,
+    "A": null,
+    "B": {
+      "no": 57,
+      "school": "西安财经大学行知学院",
+      "major": "数据科学与大数据技术",
+      "tier": "稳",
+      "src": "S3放宽到民办本科",
+      "waste_rank": 1949,
+      "waste_score": -2312,
+      "act_score26": 176973,
+      "act_rank26": 176199,
+      "pred": 185273
+    },
+    "supp_n": 24
+  },
+  "99": {
+    "rank": 178150,
+    "score26": 179213,
+    "A": {
+      "no": 63,
+      "school": "湖南涉外经济学院",
+      "major": "人工智能",
+      "tier": "稳",
+      "src": "S3放宽到民办本科",
+      "waste_rank": 4429,
+      "waste_score": -4448,
+      "act_score26": 183661,
+      "act_rank26": 182579,
+      "pred": 193741
+    },
+    "B": {
+      "no": 63,
+      "school": "湖南涉外经济学院",
+      "major": "人工智能",
+      "tier": "稳",
+      "src": "S3放宽到民办本科",
+      "waste_rank": 4429,
+      "waste_score": -4448,
+      "act_score26": 183661,
+      "act_rank26": 182579,
+      "pred": 193741
+    },
+    "supp_n": 13
+  },
+  "100": {
+    "rank": 182050,
+    "score26": 182517,
+    "A": {
+      "no": 8,
+      "school": "湖南涉外经济学院",
+      "major": "人工智能",
+      "tier": "稳",
+      "src": "S3放宽到民办本科",
+      "waste_rank": 529,
+      "waste_score": -1144,
+      "act_score26": 183661,
+      "act_rank26": 182579,
+      "pred": 193741
+    },
+    "B": {
+      "no": 8,
+      "school": "湖南涉外经济学院",
+      "major": "人工智能",
+      "tier": "稳",
+      "src": "S3放宽到民办本科",
+      "waste_rank": 529,
+      "waste_score": -1144,
+      "act_score26": 183661,
+      "act_rank26": 182579,
+      "pred": 193741
+    },
+    "supp_n": 6
+  }
+}
