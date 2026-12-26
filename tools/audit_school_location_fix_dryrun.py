@@ -29,7 +29,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "etl"))
 sys.path.insert(0, str(ROOT / "tools"))
 
-from etl.school_fee_range import extract_location  # noqa: E402
+from etl.school_fee_range import extract_location, _MUNICIPALITY  # noqa: E402
 from etl import city_province  # noqa: E402
 from school_location_backfill import MARK  # noqa: E402
 
@@ -101,8 +101,27 @@ def build_plan(con: sqlite3.Connection) -> dict:
         item["old_matches_std"] = old_matches_std
         item["new_matches_std"] = new_matches_std
         if improves_prov and (not item["note_like_raw"]):
-            item["reason"] = "错省纠正为正省" if np_ is not None and p != truth_short else (
+            # 省份兜底（仅对已判定为 A 类高置信修复的少数行补全，不扩大 A 类范围）：
+            #   ① 按新抽出的城市反查（镇江市→江苏）；② 仍无则用院校归属省 province_std 短名兜底
+            #   （部分单省院校地址原文没写省名，如「河东区真理道27号」）。
+            prov_fallback = ""
+            if np_ is None and nc:
+                cand = city_province.to_province(nc)
+                if cand and (not truth or cand == truth):
+                    np_, prov_fallback = cand, "city"
+            if np_ is None and truth:
+                np_, prov_fallback = truth, "prov_std"
+            if np_ in _MUNICIPALITY and not nc:
+                nc = np_  # 直辖市「市即省」，与 extract_location 既有口径一致
+            base = "错省纠正为正省" if np_ is not None and p != truth_short else (
                 "清除路名/矛盾污染省" if np_ is None else "补全省份")
+            if prov_fallback == "city":
+                base += "（按城市反查补全）"
+            elif prov_fallback == "prov_std":
+                base += "（按院校归属省兜底）"
+            item.update({"new_province": np_, "new_city": nc,
+                         "new_matches_std": (np_ == truth) if truth else True,
+                         "province_fallback": prov_fallback, "reason": base})
             cat_a_high.append(item)
         else:
             item["reason"] = "人工说明类 raw 自动抽取不给省（建议保留人工原值）" if item["note_like_raw"] else "城市或边缘裸省差异，需人工复核"
@@ -121,7 +140,7 @@ def build_plan(con: sqlite3.Connection) -> dict:
     }
 
 
-def to_markdown(plan: dict, db_hash: str) -> str:
+def to_markdown(plan: dict, db_hash: str, note: str = "") -> str:
     a_high = plan["cat_a_high"]
     a_rev = plan["cat_a_review"]
     b = plan["cat_b"]
@@ -141,7 +160,8 @@ def to_markdown(plan: dict, db_hash: str) -> str:
         "",
         f"- 生成时间：{plan['generated_at']}",
         f"- 主库 SHA-256（运行前后不变）：`{db_hash}`",
-        f"- `school_location` 总行数：**{plan['total_rows']:,}**；**本次仅出清单，未写库**。",
+        f"- `school_location` 总行数：**{plan['total_rows']:,}**；**本清单为只读生成，未直接写库**。",
+        *([f"- 落地状态：{note}"] if note else []),
         "",
         "## 结论摘要",
         "",
@@ -175,6 +195,7 @@ def main() -> int:
     ap = argparse.ArgumentParser(description="school_location 省份污染修复只读 dry-run 清单")
     ap.add_argument("--db", default=str(DB))
     ap.add_argument("--out-dir", default=None, help="报告输出目录（不给则只打印摘要）")
+    ap.add_argument("--note", default="", help="报告头部的落地状态说明（可选）")
     args = ap.parse_args()
 
     db_path = Path(args.db).resolve()
@@ -188,7 +209,7 @@ def main() -> int:
     assert before == after, "只读审计期间主库文件哈希变化！"
 
     plan["db_sha256"] = before
-    md = to_markdown(plan, before)
+    md = to_markdown(plan, before, args.note)
     print(f"A 类高置信修复: {len(plan['cat_a_high'])} 行；"
           f"B 类 backfill 省份短名化: {len(plan['cat_b'])} 行；"
           f"C 类复核/保留人工值: {len(plan['cat_a_review'])} 行；DB sha256 未变={before == after}")

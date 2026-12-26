@@ -298,6 +298,45 @@ _PROV_SUFFIX = re.compile(r"^(?:省|市|自治区|特别行政区|壮族自治�
 # 省份与市之间还可能夹着自治州/示范区：「吉林省延边朝鲜族自治州延吉市」
 # 「山西省综合改革示范区太原市」——不剥掉，市名会带上前缀。
 _BETWEEN = re.compile(r"^[\u4e00-\u9fa5]{2,10}?(?:自治州|自治县|地区|示范区|新区|开发区)")
+# 市名首字若为这些介词/趋向字且余下是已知城市（如「由上海市对口帮扶」），属正文叙述而非办学地址
+_CITY_PARTICLES = frozenset("由在自于从赴至到往离距")
+# `_BETWEEN` 切掉自治州/地区后，下一段开头可能残留「州」「地区」（如「州库尔勒市」「地区漠河市」）
+_CITY_ADMIN_LEAD = re.compile(r"^(?:地区|自治州|州|盟|旗)")
+_KNOWN_MUNI_CITY = frozenset(p + "市" for p in _MUNICIPALITY)
+
+
+def _looks_like_city(name: str) -> bool:
+    """判断字符串是否像合法城市名（只查静态表，不做模糊猜测）。"""
+    if not name or len(name) < 2:
+        return False
+    if name in _KNOWN_MUNI_CITY:
+        return True
+    from etl import city_province
+    return bool(city_province.to_province(name))
+
+
+def _clean_city(city: str | None) -> str | None:
+    """清理城市名夹带的省份前缀（「新疆伊宁市」→「伊宁市」）与行政区残留（「州库尔勒市」→「库尔勒市」）。"""
+    if not city:
+        return city
+    for p in sorted(PROVINCES, key=len, reverse=True):
+        if city.startswith(p) and len(city) - len(p) >= 3 and not (p in _MUNICIPALITY and city == p + "市"):
+            city = city[len(p):]
+            break
+    m = _CITY_ADMIN_LEAD.match(city)
+    if m and len(city) - m.end() >= 3:
+        city = city[m.end():]
+    return city
+
+
+def _search_city(text: str) -> str | None:
+    for m in _CITY.finditer(text):
+        g = m.group(1)
+        # 「由上海市全方位对口帮扶」这类正文：首字为介词且余下是已知城市 → 放弃，不把正文当办学城市
+        if len(g) >= 3 and g[0] in _CITY_PARTICLES and _looks_like_city(g[1:]):
+            return None
+        return _clean_city(g)
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -853,8 +892,8 @@ def extract_location(raw: str) -> tuple[str | None, str | None, str | None, str]
     province, prov_end = _match_province(compact)
 
     city = None
-    if province in _MUNICIPALITY:
-        # 直辖市：市即省（「北京市海淀区…」→ 北京/北京）
+    if province in _MUNICIPALITY or province in ("香港", "澳门"):
+        # 直辖市/港澳：市即省（「北京市海淀区…」→ 北京/北京）
         city = province
     elif province:
         # ★ 只在**省份之后**找市，并先切掉「省/自治区」后缀。
@@ -862,16 +901,15 @@ def extract_location(raw: str) -> tuple[str | None, str | None, str | None, str]
         tail = _PROV_SUFFIX.sub("", compact[prov_end:])
         # ★ 只在匹配段**不含「市」**时才剥：否则「大连市金普新区」会把
         #   市名连同新区一起剥掉，城市直接丢失（实测 2,115 → 1,953）。
+        between_city = None
         mb = _BETWEEN.match(tail)
         if mb and "市" not in mb.group(0):
             tail = tail[mb.end():]
-        m = _CITY.search(tail)
-        if m:
-            city = m.group(1)
+            if mb.group(0).endswith(("地区", "自治州")):
+                between_city = mb.group(0)
+        city = _search_city(tail) or between_city
     else:
-        m = _CITY.search(compact)
-        if m:
-            city = m.group(1)
+        city = _search_city(compact)
 
     # 市名里不该出现行政区划词 —— 出现说明定位还是偏了（「省石家庄市」），
     # 宁可留空也不写错。

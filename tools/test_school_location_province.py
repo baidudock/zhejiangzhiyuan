@@ -25,6 +25,8 @@ sys.path.insert(0, str(ROOT / "etl"))
 from etl.school_fee_range import extract_location  # noqa: E402
 from etl import city_province  # noqa: E402
 import school_location_backfill as backfill  # noqa: E402
+import school_location_province_fix_apply as fix_apply  # noqa: E402
+from audit_school_location_fix_dryrun import build_plan  # noqa: E402
 
 PASS = 0
 FAIL = 0
@@ -116,6 +118,65 @@ def main() -> int:
        and provs.get("S3") == "西藏" and provs.get("S4") == "山东",
        f"school_location_backfill 省份短名化且 province_std 办学省优先：{provs}")
     con.close()
+
+    # 8. 城市抽取清洗：自治州/地区残留、正文「由上海市」误匹配、省名前缀、港澳市即省
+    p, c, _, _ = extract_location(
+        "金河 校区：新疆巴音郭楞蒙古自治州库尔勒经济技术开发区金河路360号 "
+        "鸿雁 校区： 新疆巴音郭楞蒙古自治州 库尔勒市鸿雁新区 北京 路89号")
+    ok(p == "新疆" and c == "库尔勒市", f"自治州后城市不残留「州」：{p}/{c}（期望 新疆/库尔勒市）")
+    p, c, _, _ = extract_location(
+        "新疆喀什地区莎车县浦东大道38号 （八）学院基本概况：喀什理工职业技术学院是经自治区人民政府批复、"
+        "教育部备案，由 上海 市全方位对口帮扶援建的公办全日制普通高")
+    ok(p == "新疆" and c == "喀什地区", f"正文「由上海市」不当城市，用地区兜底：{p}/{c}（期望 新疆/喀什地区）")
+    p, c, _, _ = extract_location("新疆伊宁市解放西路448号 邮编：835000")
+    ok(c == "伊宁市", f"城市不夹带省名前缀：city={c!r}（期望 伊宁市）")
+    p, c, _, _ = extract_location("校名含「香港」：香港珠海学院位于中国香港")
+    ok(p == "香港" and c == "香港", f"港澳「市即省」：{p}/{c}（期望 香港/香港）")
+
+    # 9. 定向写库脚本：只动 A+B、C 类原样；旧值不匹配（并发改动）拒绝更新
+    def mini_db():
+        c2 = sqlite3.connect(":memory:")
+        c2.executescript(
+            """
+            CREATE TABLE core_school (school_id TEXT PRIMARY KEY, name TEXT, province_std TEXT);
+            CREATE TABLE school_location (school_id TEXT, year INTEGER, province TEXT, city TEXT,
+                                          campus_name TEXT, raw TEXT, PRIMARY KEY (school_id, year));
+            INSERT INTO core_school VALUES ('SA', '天津测试校', '天津市');
+            INSERT INTO core_school VALUES ('SB', '北京测试校', '北京市');
+            INSERT INTO core_school VALUES ('SC', '浙江人工核定校', '浙江省');
+            INSERT INTO school_location VALUES
+              ('SA', 2026, '河北', NULL, NULL,
+               '学院共有5个校区：河东区真理道27号(主校区）、 河北 区幸福道39号'),
+              ('SB', 2026, '北京市', '北京市', NULL, '校级校址（教育部学校标识码名录，未区分校区）'),
+              ('SC', 2026, '浙江', '金华市', NULL, '校名含「浙江」「金华职业技术学院教学点」；同校 SX00004 已录金华市');
+            """
+        )
+        return c2
+
+    c2 = mini_db()
+    plan2 = build_plan(c2)
+    ok(len(plan2["cat_a_high"]) == 1 and len(plan2["cat_b"]) == 1 and len(plan2["cat_a_review"]) == 1,
+       f"迷你库计划分类：A={len(plan2['cat_a_high'])} B={len(plan2['cat_b'])} C={len(plan2['cat_a_review'])}")
+    c2.execute("BEGIN IMMEDIATE")
+    bad2 = fix_apply.apply(c2, plan2)
+    c2.commit()
+    rows2 = {r[0]: (r[1], r[2]) for r in c2.execute("SELECT school_id, province, city FROM school_location")}
+    ok(not bad2 and rows2["SA"] == ("天津", "天津") and rows2["SB"] == ("北京", "北京市")
+       and rows2["SC"] == ("浙江", "金华市"),
+       f"定向 UPDATE 只改 A+B、C 类原样：{rows2}")
+    ok(not fix_apply.non_short_province_rows(c2), "写后省份全部为短名")
+    c2.close()
+
+    c3 = mini_db()
+    plan3 = build_plan(c3)
+    c3.execute("UPDATE school_location SET province='山西' WHERE school_id='SA'")  # 模拟并发改动
+    c3.commit()
+    c3.execute("BEGIN IMMEDIATE")
+    bad3 = fix_apply.apply(c3, plan3)
+    c3.rollback()
+    ok(bool(bad3) and c3.execute("SELECT province FROM school_location WHERE school_id='SB'").fetchone()[0] == '北京市',
+       f"旧值不匹配拒绝更新并整体回滚：{bad3[:1]}")
+    c3.close()
 
     print(f"\nPASS {PASS} / FAIL {FAIL}")
     return 0 if FAIL == 0 else 1
