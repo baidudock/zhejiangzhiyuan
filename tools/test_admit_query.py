@@ -315,6 +315,19 @@ def main_test() -> None:
         ("year", 2025), ("province_in", "浙江省"), ("province_in", "西藏自治区")])
     ok(rp2.status_code == 200 and rp2.json()["total"] == or_total,
        "GET /api/admit/rows 支持重复 province_in 多选")
+    # 方案 B 入库断言：库内 province_std / region_std 已回填且 admit_query 优先读库内值
+    import sqlite3 as _sqlite3
+    _con = _sqlite3.connect(f"file:{ROOT / 'data' / 'gaokao.db'}?mode=ro", uri=True)
+    _cols = {r[1] for r in _con.execute("PRAGMA table_info(core_school)")}
+    _std_n = _con.execute(
+        "SELECT COUNT(*) FROM core_school WHERE province_std IS NOT NULL AND region_std IS NOT NULL"
+    ).fetchone()[0] if "province_std" in _cols else 0
+    _un = _con.execute(
+        "SELECT province_std, region_std FROM core_school WHERE school_id='SX00040'"
+    ).fetchone() if "province_std" in _cols else None
+    _con.close()
+    ok({"province_std", "region_std"} <= _cols and _std_n == 2985 and _un == ("广东省", "华南"),
+       f"活库 core_school.province_std/region_std 已入库回填（非空 {_std_n} 行，哈工大深圳→广东省/华南）")
     rp3 = client.get("/api/admit/values", params={"field": "province", "limit": 50})
     ok(rp3.status_code == 200 and rp3.json()["total"] == vp["total"],
        "GET /api/admit/values?field=province 路由正常")

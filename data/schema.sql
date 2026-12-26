@@ -20,7 +20,7 @@ CREATE TABLE IF NOT EXISTS core_school (
     name            TEXT NOT NULL,             -- 规范名称
     name_raw        TEXT,                      -- 首次入库时的原始名称
     short_name      TEXT,                      -- 简称/别名（用于检索）
-    province        TEXT,
+    province        TEXT,                      -- 历史兼容列（多数存城市名；标准省全称见 province_std）
     city            TEXT,
     level           TEXT CHECK (level IN ('本科','专科','其他')),
     authority       TEXT,                      -- 主管部门
@@ -55,6 +55,12 @@ CREATE TABLE IF NOT EXISTS core_school (
     website_verify  TEXT DEFAULT 'unverified'  -- verified / unverified / rejected
         CHECK (website_verify IN ('verified','unverified','rejected')),
     website_checked_at TEXT,
+    -- 方案 B 干净省份/大区列（2026-12-26）：与 webapp/geo_region.py 同口径。
+    -- province_std 存标准全称（如 浙江省、西藏自治区；境外办学存「境外」），无法归省存 NULL 不硬填；
+    -- region_std 存七大地理大区（华北/东北/华东/华中/华南/西南/西北/境外）。
+    -- 旧库升级走 tools/migrate_school_province_std.py（从本文件推导列定义），不在本文件放非幂等 ALTER。
+    province_std    TEXT,
+    region_std      TEXT,
     created_at      TEXT DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_school_merged ON core_school(merged_into);

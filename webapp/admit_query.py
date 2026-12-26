@@ -161,8 +161,13 @@ def _load(year: int) -> dict[str, Any]:
     prev_years = [y for y in info["years"] if y < year]
     con = _ro()
     try:
+        has_std = "province_std" in {
+            r[1] for r in con.execute("PRAGMA table_info(core_school)")}
+        prov_cols = ("s.province_std AS province_std, s.region_std AS region_std,"
+                     if has_std else "NULL AS province_std, NULL AS region_std,")
         base = con.execute(
-            """SELECT a.program_id, a.school_id, s.name AS school, s.moe_code AS moe_code,
+            f"""SELECT a.program_id, a.school_id, s.name AS school, s.moe_code AS moe_code,
+                      {prov_cols}
                       a.enroll_name AS major,
                       COALESCE(s.city, '') AS city, COALESCE(rq.req_text, '') AS req,
                       a.min_rank AS r_main, a.min_score AS score, a.plan_count AS plan,
@@ -186,7 +191,10 @@ def _load(year: int) -> dict[str, Any]:
 
     items: list[dict[str, Any]] = []
     for r in base:
-        prov = geo_region.province_for(r["school_id"], r["moe_code"])
+        # 方案 B 入库后优先读 core_school.province_std / region_std（未归省存 NULL 的行回退口径计算）；
+        # 原 core_school.province 历史存城市名，不直接当省份用。
+        prov = r["province_std"] or geo_region.province_for(r["school_id"], r["moe_code"])
+        reg = r["region_std"] or geo_region.region_for_province(prov)
         lk = r["lineage_key"]
         ranks: dict[int, int | None] = {year: r["r_main"]}
         for y in prev_years:
@@ -196,9 +204,8 @@ def _load(year: int) -> dict[str, Any]:
             "school_id": r["school_id"],
             "school": r["school"],
             "major": r["major"],
-            # 注意：core_school.province 存的是城市名，省份须由 moe_code 区划码映射（见 geo_region）
             "province": prov,
-            "region": geo_region.region_for_province(prov),
+            "region": reg,
             "city": _norm_city(r["city"]),
             "req": r["req"] or "",
             "ranks": ranks,
