@@ -202,6 +202,8 @@ let META={years:[],default_year:null,by_year:{},prev_available:[],prev_years:[]}
 // 标准省级行政区参考字典（行政区划常识常量，非招生数据），按 GB/T 2260 代码顺序
 const PROV_LIST=['北京市','天津市','河北省','山西省','内蒙古自治区','辽宁省','吉林省','黑龙江省','上海市','江苏省','浙江省','安徽省','福建省','江西省','山东省','河南省','湖北省','湖南省','广东省','广西壮族自治区','海南省','重庆市','四川省','贵州省','云南省','西藏自治区','陕西省','甘肃省','青海省','宁夏回族自治区','新疆维吾尔自治区','香港特别行政区','澳门特别行政区','台湾省','境外'];
 const REGION_LIST=['华北','东北','华东','华中','华南','西南','西北','境外'];
+// 省份下拉 <optgroup> 分组与联动映射（与后端 geo_region.REGION_PROVINCES 严格一致）
+const REGION_PROVS={"华北":["北京市","天津市","河北省","山西省","内蒙古自治区"],"东北":["辽宁省","吉林省","黑龙江省"],"华东":["上海市","江苏省","浙江省","安徽省","福建省","江西省","山东省","台湾省"],"华中":["河南省","湖北省","湖南省"],"华南":["广东省","广西壮族自治区","海南省","香港特别行政区","澳门特别行政区"],"西南":["重庆市","四川省","贵州省","云南省","西藏自治区"],"西北":["陕西省","甘肃省","青海省","宁夏回族自治区","新疆维吾尔自治区"],"境外":["境外"]};
 const state={year:null,prevSel:new Set(),school:'',major:'',province:'',region:'',city:'',req:'all',tier:'all',sort:'',dir:'asc',offset:0,view:'detail',myRank:3000};
 // Excel 式列筛选：多选列 + 数值列（位次按年份分开）
 const FX={school:new Set(),major:new Set(),city:new Set(),province:new Set(),region:new Set(),req:new Set(),ranks:{},score:{lo:'',hi:''},plan:{lo:'',hi:''},admit:{lo:'',hi:''}};
@@ -453,9 +455,26 @@ function renderPager(d){
 }
 function drillSchool(name){state.school=name;state.major='';state.offset=0;setView('detail',true);$('school').value=name;$('major').value='';}
 function drillMajor(name){state.major=name;state.school='';state.offset=0;setView('detail',true);$('major').value=name;$('school').value='';}
+function provRegionOf(p){
+ for(const r of REGION_LIST){if((REGION_PROVS[r]||[]).indexOf(p)>=0)return r;}
+ return '';
+}
+function renderProvinceOptions(){
+ // 按大区 <optgroup> 分组；已选大区时只展示该大区组，避免跨大区误选触发 province×region AND 出 0 条
+ const groups=state.region?[state.region]:REGION_LIST;
+ return '<option value="">全部省份</option>'+groups.map(r=>'<optgroup label="'+esc(r)+'">'
+  +(REGION_PROVS[r]||[]).map(p=>'<option value="'+esc(p)+'">'+esc(p)+'</option>').join('')+'</optgroup>').join('');
+}
+function renderProvinceSelect(keepProv){
+ if(typeof keepProv==='string')state.province=keepProv;
+ // 大区切换后，若原选省份不在该大区则自动清空，避免列间 AND 冲突
+ if(state.region&&state.province&&provRegionOf(state.province)!==state.region)state.province='';
+ $('province').innerHTML=renderProvinceOptions();
+ $('province').value=state.province;
+}
 function drillGeo(by,name){
- if(by==='province'){state.province=name;$('province').value=name;}
- else if(by==='region'){state.region=name;$('region').value=name;}
+ if(by==='province'){renderProvinceSelect(name);}
+ else if(by==='region'){state.region=name;$('region').value=name;renderProvinceSelect();}
  state.offset=0;setView('detail',true);
 }
 function renderGroupTable(by,d){
@@ -632,6 +651,7 @@ function sortBy(k){if(state.sort===k)state.dir=state.dir==='asc'?'desc':'asc';el
 function resetAll(){
  ['school','major','province','region','city'].forEach(k=>{state[k]='';$(k).value='';});
  state.req='all';$('req').value='all';
+ renderProvinceSelect('');
  clearFx();renderChips();
  setTier('all');
 }
@@ -690,7 +710,7 @@ async function exportMy(){
 function bind(){
  [['school','school'],['major','major'],['city','city']].forEach(([id,k])=>{
   $(id).addEventListener('input',()=>{state[k]=$(id).value.trim();scheduleSuggest(id);schedule();});});
- $('region').addEventListener('change',()=>{state.region=$('region').value;state.offset=0;refresh();});
+ $('region').addEventListener('change',()=>{state.region=$('region').value;renderProvinceSelect();state.offset=0;refresh();});
  $('province').addEventListener('change',()=>{state.province=$('province').value;state.offset=0;refresh();});
  $('req').addEventListener('change',()=>{state.req=$('req').value;state.offset=0;refresh();});
  $('myRank').addEventListener('input',()=>{state.myRank=$('myRank').value.trim();renderMy();schedule();});
@@ -727,7 +747,7 @@ function bind(){
  state.prevSel=new Set(META.prev_years||[]);
  state.sort='r'+state.year;
  $('defYear').textContent=(META.default_year==null?'—':META.default_year);
- $('province').innerHTML='<option value="">全部省份</option>'+PROV_LIST.map(p=>'<option value="'+esc(p)+'">'+esc(p)+'</option>').join('');
+ renderProvinceSelect('');
  $('region').innerHTML='<option value="">全部大区</option>'+REGION_LIST.map(r=>'<option value="'+esc(r)+'">'+esc(r)+'</option>').join('');
  $('yearSel').innerHTML=years.map(y=>'<option value="'+y+'"'+(y===state.year?' selected':'')+'>'+y+' 年'+(y===(META.default_year)?'（最近一年）':'')+'</option>').join('');
  $('yearSel').onchange=()=>onYearChange(parseInt($('yearSel').value,10));

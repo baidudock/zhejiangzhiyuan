@@ -374,6 +374,22 @@ def main_test() -> None:
        and 'id="vProvince"' in html_prov and 'id="vRegion"' in html_prov
        and 'id="provinceView"' in html_prov and 'id="regionView"' in html_prov,
        "页面含大区下拉、大区列筛选与按省份/按大区汇总标签页")
+    # 省份下拉 <optgroup> 按大区分组与联动断言
+    import json as _json, re as _re
+    m_rp = _re.search(r"const REGION_PROVS=(\{.*?\});", html_prov)
+    rp = _json.loads(m_rp.group(1)) if m_rp else {}
+    m_pl = _re.search(r"const PROV_LIST=(\[.*?\]);", html_prov)
+    pl = _re.findall(r"'([^']+)'", m_pl.group(1)) if m_pl else []
+    exp_rp = {r: list(ps) for r, ps in G.REGION_PROVINCES.items()}
+    exp_rp["境外"] = ["境外"]
+    ok(rp == exp_rp and set(rp.keys()) == set(G.REGIONS)
+       and sorted(p for vs in rp.values() for p in vs) == sorted(pl),
+       "REGION_PROVS 与后端 geo_region 大区映射一致且省份全集无漏无重")
+    ok("<optgroup label=" in html_prov and "function renderProvinceOptions()" in html_prov
+       and "function renderProvinceSelect(" in html_prov and "provRegionOf" in html_prov
+       and "state.region=$('region').value;renderProvinceSelect();" in html_prov
+       and "renderProvinceSelect('');" in html_prov,
+       "省份下拉按大区 <optgroup> 分组，选大区联动重建下拉并清理冲突省份，重置筛选恢复全量分组")
     rmi = client.get("/api/admit/rows", params=[("school_in", "西安交通大学"),
                                                 ("school_in", "北京大学")])
     ok(rmi.status_code == 200 and rmi.json()["total"] == 37, "rows 支持重复参数多选（school_in）")
