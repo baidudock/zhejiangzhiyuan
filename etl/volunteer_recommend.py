@@ -22,6 +22,7 @@
 """
 from __future__ import annotations
 
+import bisect
 import re
 import sqlite3
 from dataclasses import dataclass, field
@@ -50,6 +51,56 @@ TAIL_SAFE = 8            # 保档末位强制安全垫槽位数
 PREV_YEARS = (2025, 2024, 2023)
 PROXY_BAND = 0.15        # 代理预测校正：无往年血缘的单元改用最近一年实际位次 ±15%
 SAFE_PER_FAMILY = 2      # 保档每个兴趣族留给「该族最稳单元」的名额
+
+# ---------------------------------------------------------------------------
+# 2026-12-26 新增：比例预设 / 准入红线 / 系数触发修补 / S0–S3 补充稳保包
+# ---------------------------------------------------------------------------
+# 预设全部合计 80；默认仍为 8/34/38（100 画像模拟四项指标整体最优，尤其前 16/32 命中）。
+QUOTA_PRESETS: tuple[dict[str, Any], ...] = (
+    {"key": "steady", "label": "稳为主 8:34:38（默认）", "ratio": "1:4.25:4.75",
+     "quota": {"冲": 8, "稳": 34, "保": 38},
+     "desc": "前 32/48 命中与低浪费兼顾，建议配合补充稳保采纳使用"},
+    {"key": "ratio_2_5_3", "label": "冲稳保 2:5:3（16:40:24）", "ratio": "2:5:3",
+     "quota": {"冲": 16, "稳": 40, "保": 24},
+     "desc": "适度多冲，非冲 64 条"},
+    {"key": "ratio_3_5_2", "label": "冲稳保 3:5:2（24:40:16）", "ratio": "3:5:2",
+     "quota": {"冲": 24, "稳": 40, "保": 16},
+     "desc": "传统 3:5:2 偏好；实测前 16 命中会明显后移，建议把非冲补齐开启后再用"},
+    {"key": "safe_max", "label": "压冲强保 4:28:48", "ratio": "1:7:12",
+     "quota": {"冲": 4, "稳": 28, "保": 48},
+     "desc": "尽量少冲、放大保底"},
+)
+
+# 准入红线（针对主表实际执行结构，而不是标称配额）
+RED_LINE_NON_CHONG = 30        # 实际非冲 < 30 → 红灯（方案过度激进）
+RED_LINE_NONPROXY_BAO = 10     # 实际非代理保 < 10 → 红灯（高把握兜底不足）
+YELLOW_LINE_NON_CHONG = 40     # 非冲 < 40 → 黄灯提醒
+YELLOW_LINE_NONPROXY_BAO = 15  # 非代理保 < 15 → 黄灯提醒
+
+# 顶段防断层：现行稳窗口等效分跨度 < 3 分时，把预测等效分落在 [s_lo-2, s_hi] 的非代理
+# 候选并入稳档（s_lo/s_hi 为原稳窗最低/最高等效分；只向「更容易」一侧下延 2 分，不向更难侧扩，
+# 否则会把相对把握度仅 ~25% 的偏难行误标成稳——2026 样本外验证 [s_lo-2,s_hi] 兑现 90.9%–100%）。
+STEADY_SPAN_TRIGGER = 3        # 触发阈值（分，严格小于）
+STEADY_DOWN_EXTEND = 2         # 向易侧下延分数（分）
+
+# 补充稳保包（S0–S3）：只收非代理预测、非硬风险、稳/保档，且剔除预测分跌破一段线的伪保
+SUPP_RELATED_KEYWORDS = (
+    "电子信息", "通信工程", "自动化", "软件工程", "网络工程", "信息安全",
+    "数字媒体", "智能科学", "数据科学", "统计学", "数学与应用数学", "信息与计算科学",
+    "物联网", "微电子", "集成电路", "光电信息",
+)
+SUPP_LEVELS = ("S0", "S1", "S2", "S3")
+SUPP_META = {
+    "S0": {"label": "S0·原地域原兴趣（仅豁免 3.5 倍上限）",
+           "relax_note": "保留原地域、原兴趣族、公办、非合作，仅取消保档预测位次 ≤ 考生位次×3.5 的限制"},
+    "S1": {"label": "S1·放宽地域到全国",
+           "relax_note": "地域放宽到全国；保留原兴趣族、公办、非合作"},
+    "S2": {"label": "S2·放宽到相近工科专业",
+           "relax_note": "地域全国；专业放宽到计算机/电子/通信/自动化/数学统计等相近工科；公办、非合作"},
+    "S3": {"label": "S3·放宽到民办本科（托底）",
+           "relax_note": "地域全国、保留原兴趣族；允许民办本科（请重点核对学费），非合作"},
+}
+SUPP_CAP_PER_LEVEL = {"S0": 120, "S1": 120, "S2": 120, "S3": 100}
 
 
 # ---------------------------------------------------------------------------
@@ -344,6 +395,270 @@ def _get_pool(con: sqlite3.Connection, profile: Profile, year: int, batch: str):
 
 def clear_cache() -> None:
     _POOL_CACHE.clear()
+    _SCORE_CTX_CACHE.clear()
+    _REF_DATA_CACHE.clear()
+
+
+_REF_DATA_CACHE: dict[tuple, Any] = {}
+
+
+def _db_key(con: sqlite3.Connection) -> str:
+    try:
+        row = con.execute("PRAGMA database_list").fetchone()
+        return str(row[2] or "") if row else ""
+    except sqlite3.Error:
+        return ""
+
+
+_SCORE_CTX_CACHE: dict[tuple[str, int], tuple] = {}
+
+
+def _score_ctx(con: sqlite3.Connection, year: int):
+    """返回 (score_at(rank)->int, line_score)。
+
+    score_at(rk) = 满足 cumulative>=rk 的最高分（整数等效分），与一分一段表口径一致；
+    line_score = 当年一段线分（admit_control_line）。按 (库路径, 年份) 缓存，
+    避免同进程切换测试库时串用一分一段表。
+    """
+    ck = (_db_key(con), year)
+    hit = _SCORE_CTX_CACHE.get(ck)
+    if hit is not None:
+        return hit
+    rows = con.execute(
+        "SELECT score, cumulative FROM admit_score_rank WHERE year=? AND category='普通类' "
+        "ORDER BY cumulative ASC", (year,)).fetchall()
+    cums = [int(r[1]) for r in rows]
+    scores = [int(r[0]) for r in rows]
+    lrow = con.execute(
+        "SELECT score FROM admit_control_line WHERE year=? AND line_name='一段线' LIMIT 1",
+        (year,)).fetchone()
+    line_score = int(lrow[0]) if lrow and lrow[0] is not None else 494
+
+    def score_at(rk: float) -> int:
+        if not scores:
+            return line_score
+        i = bisect.bisect_left(cums, rk)
+        if i >= len(cums):
+            return scores[-1]
+        return scores[i]
+
+    out = (score_at, line_score)
+    _SCORE_CTX_CACHE[ck] = out
+    return out
+
+
+def assess_admission(rows: list[dict], q: dict[str, int], target: int, total: int) -> dict[str, Any]:
+    """标称配额 vs 实际执行结构 + 准入红线诊断（满 80 也可能亮红灯）。"""
+    actual = {t: sum(1 for r in rows if r["tier"] == t) for t in TIERS}
+    non_chong = actual["稳"] + actual["保"]
+    nonproxy_bao = sum(1 for r in rows if r["tier"] == "保" and not r.get("proxy"))
+    nonproxy_steady_bao = sum(1 for r in rows if r["tier"] in ("稳", "保") and not r.get("proxy"))
+    level = "ok"
+    alerts: list[str] = []
+    if total < target:
+        level = "red"
+        alerts.append(
+            f"符合当前全部硬条件的志愿只有 {total} 条，未满目标 {target} 条"
+            "（宁缺勿滥，不拿不符条件的单元凑数）")
+    if non_chong < RED_LINE_NON_CHONG:
+        level = "red"
+        alerts.append(
+            f"实际非冲只有 {non_chong} 条（红线 <{RED_LINE_NON_CHONG}），方案过度依赖冲档，落榜风险高；"
+            "建议从下方补充稳保包中采纳「非冲补齐」或放宽约束")
+    elif non_chong < YELLOW_LINE_NON_CHONG and level != "red":
+        level = "yellow"
+        alerts.append(f"实际非冲 {non_chong} 条，低于建议值 {YELLOW_LINE_NON_CHONG} 条，可酌情采纳补充稳保包")
+    if nonproxy_bao < RED_LINE_NONPROXY_BAO:
+        level = "red"
+        alerts.append(
+            f"非代理保底只有 {nonproxy_bao} 条（红线 <{RED_LINE_NONPROXY_BAO}）；"
+            "代理预测保底实测兑现率明显偏低，不能当作可靠保底")
+    elif nonproxy_bao < YELLOW_LINE_NONPROXY_BAO and level != "red":
+        level = "yellow"
+        alerts.append(f"非代理保底 {nonproxy_bao} 条，低于建议值 {YELLOW_LINE_NONPROXY_BAO} 条")
+    return {
+        "level": level, "alerts": alerts,
+        "nominal_quota": dict(q), "actual_by_tier": actual,
+        "non_chong": non_chong, "nonproxy_bao": nonproxy_bao,
+        "nonproxy_steady_bao": nonproxy_steady_bao,
+        "thresholds": {
+            "non_chong_red": RED_LINE_NON_CHONG, "nonproxy_bao_red": RED_LINE_NONPROXY_BAO,
+            "non_chong_yellow": YELLOW_LINE_NON_CHONG, "nonproxy_bao_yellow": YELLOW_LINE_NONPROXY_BAO,
+        },
+    }
+
+
+def _supp_base_ok(cs: dict, provs: set[str], cts: set[str],
+                  narrow: dict[str, set[str]], allow_private: bool) -> bool:
+    if not allow_private and cs["ownership"] != "公办":
+        return False
+    return _in_region(cs, provs, cts, narrow)
+
+
+def _build_supplement(con: sqlite3.Connection, *, rank: int, pool, cal, schools: dict,
+                      disc, first_class, hist: dict, fams: list[Family], fam_rank: dict,
+                      provs: set[str], cts: set[str], narrow: dict,
+                      score_at, line_score: int, exclude_ids: set[str],
+                      year: int, batch: str) -> tuple[list[dict], dict[str, int]]:
+    """分级生成超约束稳/保补充包（全部非代理、非硬风险、稳/保档，剔除伪保）。
+
+    桶内按 `pred` 升序（相对更好的学校在前）：平行志愿下，补充包接在主表之后，
+    只有前序全部未投档才检索后面的志愿，因此把相对好的放前面不会损失机会。
+    """
+    orig_fams = {f.key for f in fams}
+    all_fams = set(FAMILY_BY_KEY.keys())
+    buckets: dict[str, list[dict]] = {k: [] for k in SUPP_LEVELS}
+    seen: set[str] = set()
+    fc_map = getattr(pool, f"_rec_fc_{year}", None)
+
+    for c in pool.candidates:
+        pid = c.program_id
+        if pid in seen or pid in exclude_ids:
+            continue
+        flags = c.risk_flags or ()
+        if "PROXY_FORECAST" in flags:
+            continue
+        if any(x.split(":")[0] in HARD_RISK or x.startswith("GENDER_MISS") for x in flags):
+            continue
+        f = fc_map.get(pid) if fc_map is not None else _to_forecast(c)
+        if f is None or f.pred_rank < rank / CHASE_FLOOR:
+            continue
+        tier = tier_of(rank, f)
+        if tier not in ("稳", "保"):
+            continue
+        pred_s = score_at(f.pred_rank)
+        if tier == "保" and pred_s < line_score:
+            continue
+        fam = classify_major(c.enroll_name)
+        fkey = fam.key if fam else None
+        is_orig_fam = fkey in orig_fams
+        ename = c.enroll_name or ""
+        is_related = (fkey in all_fams) or any(k in ename for k in SUPP_RELATED_KEYWORDS)
+        if not is_related:
+            continue
+
+        cs = schools.get(c.school_id) or {
+            "name": c.school_name, "province": "", "city": "", "is_985": 0,
+            "is_211": 0, "is_dfc": 0, "dfc_type": None, "ownership": "公办"}
+        if "中外合作" in ename or "合作办学" in ename:
+            continue
+
+        for level, lv_provs, lv_cts, lv_narrow, fam_ok, allow_priv in (
+            ("S0", provs, cts, narrow, is_orig_fam, False),
+            ("S1", set(), set(), {}, is_orig_fam, False),
+            ("S2", set(), set(), {}, True, False),
+            ("S3", set(), set(), {}, is_orig_fam, True),
+        ):
+            if not fam_ok:
+                continue
+            if not _supp_base_ok(cs, lv_provs, lv_cts, lv_narrow, allow_priv):
+                continue
+            seen.add(pid)
+            # 先存轻量中间结构，等排序并截取前 N 名后再算把握度/专业前景（省时）
+            buckets[level].append({
+                "_c": c, "_f": f, "_fam": fam, "_cs": cs, "_prob_pred": f.pred_rank,
+                "program_id": pid, "school_id": c.school_id,
+                "school": cs["name"] or c.school_name,
+                "school_tier": _school_tier(cs["is_985"], cs["is_211"], cs["is_dfc"]),
+                "ownership": cs["ownership"],
+                "enroll_level": c.enroll_level, "major": ename,
+                "family": fam.label if fam else "相近工科",
+                "family_key": fkey or "related",
+                "interest_rank": fam_rank.get(fkey) if fam else None,
+                "city": cs["city"] or "", "province": _province_of(cs),
+                "pred": round(f.pred_rank), "pred_score": pred_s,
+                "band_lo": round(f.band_lo), "band_hi": round(f.band_hi),
+                "tier_lo": round(f.tier_lo), "tier_hi": round(f.tier_hi),
+                "plan": c.plan_count, "tuition": c.tuition,
+                "risk_flags": [x for x in flags if x != "W_NEW_MAJOR"],
+                "hard_risk": False, "proxy": False,
+                "forecast_src": "引擎预测", "tier_adjust": None,
+                "tier": tier,
+                "supp_level": level, "supp_label": SUPP_META[level]["label"],
+                "relax_note": SUPP_META[level]["relax_note"],
+            })
+            break
+
+    out: list[dict] = []
+    full_counts: dict[str, int] = {}
+    for level in SUPP_LEVELS:
+        arr = buckets[level]
+        full_counts[level] = len(arr)
+        arr.sort(key=lambda r: (r["pred"], 0 if r["tier"] == "稳" else 1,
+                                r["program_id"]))
+        for r in arr[:SUPP_CAP_PER_LEVEL[level]]:
+            c, f, fam, cs = r.pop("_c"), r.pop("_f"), r.pop("_fam"), r.pop("_cs")
+            r.pop("_prob_pred", None)
+            h = hist.get(c.lineage_key) or {}
+            prev25, prev24, prev23 = h.get(PREV_YEARS[0]), h.get(PREV_YEARS[1]), h.get(PREV_YEARS[2])
+            latest_prev = prev25 or prev24 or prev23
+            r["rank25"] = int(prev25) if prev25 else None
+            r["rank24"] = int(prev24) if prev24 else None
+            r["rank23"] = int(prev23) if prev23 else None
+            prob = _prob_of(rank, f, cal)
+            r["prob"] = round(prob, 3)
+            r["prob_pct"] = round(prob * 100)
+            st = r["school_tier"]
+            ir = r["interest_rank"]
+            s_int = INTEREST_POINTS.get(ir, 0.0) if ir else 20.0
+            s_sch = SCHOOL_POINTS.get(st, 8.0)
+            pros = (_prospect(fam, cs, c.school_id, c.enroll_name or "", disc, first_class)
+                    if fam else {
+                        "disc_grade": None, "disc_name": None, "first_class": None,
+                        "long_track": False, "score_prospect": 0.0,
+                        "prospect_basis": "相近工科补充（非五兴趣族，未计学科前景分）"})
+            r["safety"] = min(r["pred"], int(latest_prev)) if latest_prev else r["pred"]
+            r.update(pros)
+            r["score_interest"] = s_int
+            r["score_school"] = s_sch
+            r["score_total"] = round(s_int + s_sch + pros["score_prospect"], 2)
+            out.append(r)
+    return out, full_counts
+
+
+def apply_supplement(rows: list[dict], supp: list[dict], mode: str = "A",
+                     non_chong_target: int = 40, limit: int = 80) -> list[dict]:
+    """两档采纳补充稳保包（纯函数，返回新列表，不修改入参）：
+      mode='A'：只填主表空位（主表一行不动，最多到 limit 条）；
+      mode='B'：非冲不足 non_chong_target 时补到该数，腾出位置从主表末尾优先移除冲行。
+    补充行统一接在保留的主表之后，且按 `pred` 升序，不抢主表原有志愿的位置。
+    """
+    base = [dict(r) for r in rows if not r.get("adopted")]
+    if mode == "A":
+        ids = {r["program_id"] for r in base}
+        for s in supp:
+            if len(base) >= limit:
+                break
+            if s["program_id"] in ids:
+                continue
+            base.append(dict(s, adopted=True,
+                             adopt_note=f"补充填空位（{s.get('supp_level', '')}）"))
+            ids.add(s["program_id"])
+    elif mode == "B":
+        nc = sum(1 for r in base if r["tier"] != "冲")
+        target_nc = max(0, min(int(non_chong_target), limit))
+        if nc < target_nc:
+            need = min(target_nc - nc, limit - nc)
+            ids = {x["program_id"] for x in base}
+            extra_pool = [s for s in supp if s["program_id"] not in ids]
+            add = extra_pool[:max(0, need)]
+            excess = len(base) + len(add) - limit
+            if excess > 0:
+                remove_idx: set[int] = set()
+                for idx in range(len(base) - 1, -1, -1):
+                    if len(remove_idx) >= excess:
+                        break
+                    if base[idx]["tier"] == "冲":
+                        remove_idx.add(idx)
+                base = [r for i, r in enumerate(base) if i not in remove_idx]
+            for s in add[:max(0, limit - len(base))]:
+                base.append(dict(s, adopted=True,
+                                 adopt_note=f"非冲补齐采纳（{s.get('supp_level', '')}）"))
+    else:
+        raise ValueError(f"未知采纳模式: {mode}")
+    for i, r in enumerate(base, 1):
+        r["no"] = i
+    return base
 
 
 def _load_schools(con: sqlite3.Connection) -> dict[str, dict]:
@@ -628,7 +943,8 @@ def recommend(con: sqlite3.Connection, *, rank: int,
               year: int = YEAR, batch: str = BATCH,
               tail_safe: int = TAIL_SAFE,
               max_safe_ratio: float | None = None,
-              chase_floor: float | None = None) -> dict[str, Any]:
+              chase_floor: float | None = None,
+              include_supplement: bool = True) -> dict[str, Any]:
     """生成 80 志愿推荐表（按综合分档内排序，整体保持冲→稳→保梯度）。"""
     rank = int(rank)
     if rank < 1:
@@ -652,10 +968,18 @@ def recommend(con: sqlite3.Connection, *, rank: int,
     con.row_factory = sqlite3.Row
     narrow = _narrow_map(con, provs, cts)
 
-    schools = _load_schools(con)
-    disc = _load_disciplines(con)
-    first_class = _load_first_class(con)
-    hist = _load_history(con)
+    dbk = _db_key(con)
+    for key, fn in (("schools", _load_schools), ("disc", _load_disciplines),
+                    ("fc", _load_first_class), ("hist", _load_history)):
+        ck = (key, dbk, PREV_YEARS)
+        if ck not in _REF_DATA_CACHE:
+            _REF_DATA_CACHE[ck] = fn(con)
+    schools = _REF_DATA_CACHE[("schools", dbk, PREV_YEARS)]
+    disc = _REF_DATA_CACHE[("disc", dbk, PREV_YEARS)]
+    first_class = _REF_DATA_CACHE[("fc", dbk, PREV_YEARS)]
+    hist = _REF_DATA_CACHE[("hist", dbk, PREV_YEARS)]
+    score_at, line_score = _score_ctx(con, year)
+    cand_score = score_at(rank)
 
     profile = Profile(year=year, segment=batch, rank_c=rank, subjects=tuple(subs),
                       gender=gender or None, physical={})
@@ -663,10 +987,36 @@ def recommend(con: sqlite3.Connection, *, rank: int,
     # 档位校准工件（attach_forecasts 挂在 pool 上）：把握度按误差分布生存函数算
     cal = getattr(pool, "calibration", None)
 
-    rows: list[dict] = []
-    excluded = {"not_public": 0, "coop": 0, "region": 0, "major": 0, "no_forecast": 0}
+    # 顶段防断层触发判定：现行稳窗口 (rank/q_steady, rank/q_safe] 换算成等效分跨度
+    q_safe_rep, q_steady_rep = 0.8419, 0.9424
     for c in pool.candidates:
-        f = _to_forecast(c)
+        if "PROXY_FORECAST" in (c.risk_flags or ()):
+            continue
+        f0 = _to_forecast(c)
+        if f0 is not None and f0.pred_rank > 0 and f0.tier_lo > 0 and f0.tier_hi > 0:
+            q_safe_rep = f0.tier_lo / f0.pred_rank
+            q_steady_rep = f0.tier_hi / f0.pred_rank
+            break
+    s_steady_hi = score_at(rank / q_steady_rep)
+    s_steady_lo = score_at(rank / q_safe_rep)
+    steady_span = s_steady_hi - s_steady_lo
+    expand_steady = steady_span < STEADY_SPAN_TRIGGER
+    patch_counts = {"pseudo_safe_removed": 0, "steady_expand": 0}
+
+    fc_attr = f"_rec_fc_{year}"
+    fc_map = getattr(pool, fc_attr, None)
+    if fc_map is None:
+        fc_map = {c.program_id: _to_forecast(c) for c in pool.candidates}
+        try:
+            setattr(pool, fc_attr, fc_map)
+        except Exception:
+            pass
+
+    rows: list[dict] = []
+    excluded = {"not_public": 0, "coop": 0, "region": 0, "major": 0, "no_forecast": 0,
+                "below_line_safe": 0}
+    for c in pool.candidates:
+        f = fc_map.get(c.program_id)
         if f is None:
             excluded["no_forecast"] += 1
             continue
@@ -733,6 +1083,20 @@ def recommend(con: sqlite3.Connection, *, rank: int,
             continue
         if tier == "保" and f.pred_rank > rank * _safe:
             continue
+        # 底部防「伪保」：被标保但预测等效分已跌破当年一段线，实测兑现仅 12%–22%，不进主表
+        pred_s = score_at(f.pred_rank)
+        if tier == "保" and pred_s < line_score:
+            patch_counts["pseudo_safe_removed"] += 1
+            excluded["below_line_safe"] += 1
+            continue
+        tier_adjust = None
+        # 顶段防断层：仅当稳窗分数跨度 <3 分时，把预测等效分在原稳窗 [s_lo-2, s_hi] 内的非代理候选并入稳档
+        if (tier != "稳" and expand_steady and not proxy
+                and s_steady_lo - STEADY_DOWN_EXTEND <= pred_s <= s_steady_hi):
+            tier = "稳"
+            tier_adjust = (f"顶段稳窗仅跨{steady_span}分，按原稳窗分数[{s_steady_lo},{s_steady_hi}]"
+                           f"向易侧下延{STEADY_DOWN_EXTEND}分并入")
+            patch_counts["steady_expand"] += 1
         prob = _prob_of(rank, f, cal)
         st = _school_tier(cs["is_985"], cs["is_211"], cs["is_dfc"])
         ir = fam_rank[fam.key]
@@ -758,6 +1122,9 @@ def recommend(con: sqlite3.Connection, *, rank: int,
             "rank24": int(prev24) if prev24 else None,
             "rank23": int(prev23) if prev23 else None,
             "pred": round(f.pred_rank),
+            "pred_score": pred_s,
+            "tier_adjust": tier_adjust,
+            "ownership": cs["ownership"],
             "band_lo": round(f.band_lo),
             "band_hi": round(f.band_hi),
             # ★ 档位边界（保/稳分界、稳/冲分界），与 band 口径不同
@@ -907,6 +1274,21 @@ def recommend(con: sqlite3.Connection, *, rank: int,
         shortfall["reasons"] = []
         shortfall["tier_pool"] = {t: sum(1 for r in rows if r["tier"] == t) for t in TIERS}
 
+    admission = assess_admission(ordered, q, target, total)
+    shortfall["non_chong"] = admission["non_chong"]
+    shortfall["nonproxy_bao"] = admission["nonproxy_bao"]
+    shortfall["level"] = admission["level"]
+
+    supplement: list[dict] = []
+    supp_full_counts = {k: 0 for k in SUPP_LEVELS}
+    if include_supplement:
+        supplement, supp_full_counts = _build_supplement(
+            con, rank=rank, pool=pool, cal=cal, schools=schools,
+            disc=disc, first_class=first_class, hist=hist,
+            fams=fams, fam_rank=fam_rank, provs=provs, cts=cts, narrow=narrow,
+            score_at=score_at, line_score=line_score, exclude_ids=set(chosen),
+            year=year, batch=batch)
+
     return {
         "year": year, "batch": batch, "rank": rank,
         "subjects": list(subs), "gender": gender or "",
@@ -924,7 +1306,20 @@ def recommend(con: sqlite3.Connection, *, rank: int,
             "school_count": len({r["school_id"] for r in ordered}),
             "candidate_count": len(rows),
             "shortfall": shortfall,
+            "admission": admission,
+            "hard_risk_count": sum(1 for r in ordered if r["hard_risk"]),
         },
+        "admission": admission,
+        "tier_patch": {
+            "candidate_score": cand_score, "line_score": line_score,
+            "steady_score_lo": s_steady_lo, "steady_score_hi": s_steady_hi,
+            "steady_span": steady_span, "steady_span_trigger": STEADY_SPAN_TRIGGER,
+            "steady_down_extend": STEADY_DOWN_EXTEND,
+            "expand_steady": expand_steady, **patch_counts,
+        },
+        "supplement": supplement,
+        "supplement_meta": SUPP_META,
+        "supplement_full_counts": supp_full_counts,
         "excluded": excluded,
         "weights": WEIGHTS,
         "rows": ordered,

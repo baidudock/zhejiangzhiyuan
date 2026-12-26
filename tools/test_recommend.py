@@ -86,21 +86,16 @@ def main_test() -> None:
                       provinces=R.NEAR_PROVINCES, cities=R.FAR_CITIES)
     rows = res["rows"]
     ok(res["total"] == 80 and len(rows) == 80, "推荐表 80 条")
-    # ★ 档位配额仍是 冲8/稳34/保38（2026-12-23 配额扫描确认它在新口径下仍最优：
-    #   命中号均值 7.3，旧口径 7.4，1 人前移 0 人变差；把冲调到 10/12/15/20
-    #   命中号一律变晚 7.8→11.1）。但**实收条数**由候选池决定：
-    #   档位边界改用校准分位数后，「稳」变窄（稳 = 把握度 75%–95%），
-    #   位次 5800 的整池 15,709 个单元里只有 92 个落在稳档，
-    #   再叠加兴趣族 + 地域过滤后只剩 10 个 → 稳档配额填不满，
-    #   缺口按既定规则由保档补足（8/10/62）。
-    #   这不是 bug：新口径下被标成「稳」但其实只有五成把握的单元，
-    #   正确地变成了「保」或「冲」。
+    # ★ 档位配额目标仍是 冲8/稳34/保38。2026-12-26 起新增「顶段防断层」条件修补：
+    #   当原稳窗等效分跨度 <3 分（R=5800 跨度 2 分，触发）时，把预测等效分落在
+    #   原稳窗分数区间向易侧下延 2 分 [s_lo-2, s_hi] 的非代理候选并入稳档。
+    #   位次 5800 因此多并入 12 个高把握稳档候选（原 稳10 → 稳22，保 62 → 50）。
     by_tier = res["summary"]["by_tier"]
     ok(res.get("quota") == {"冲": 8, "稳": 34, "保": 38},
        f"档位配额目标 = {res.get('quota')}")
-    ok(by_tier["冲"] == 8 and by_tier["稳"] == 10 and by_tier["保"] == 62,
+    ok(by_tier["冲"] == 8 and by_tier["稳"] == 22 and by_tier["保"] == 50,
        f"实收档位 = 冲{by_tier['冲']}/稳{by_tier['稳']}/保{by_tier['保']}"
-       "（稳档候选不足，缺口由保档补足）")
+       "（顶段稳窗保护并入 12 个稳档后）")
     ok(by_tier["稳"] <= 34 and by_tier["保"] >= 38 and sum(by_tier.values()) == 80,
        "实收不超过配额、保档吸收缺口、合计 80")
     ok([r["no"] for r in rows] == list(range(1, 81)), "序号 1..80 连续")
@@ -178,6 +173,15 @@ def main_test() -> None:
     from volunteer_engine import Forecast, tier_of
     bad = 0
     bad_q = 0
+    adj_rows = [r for r in rows if r.get("tier_adjust")]
+    tp = res["tier_patch"]
+    ok(tp["expand_steady"] and tp["steady_expand"] == len(adj_rows)
+       and len(adj_rows) == 12 and all(not r["proxy"] for r in adj_rows)
+       and all(tp["steady_score_lo"] - tp["steady_down_extend"] <= r["pred_score"] <= tp["steady_score_hi"]
+               for r in adj_rows),
+       "顶段保护并入行均为非代理且等效分落在 [s_lo-2, s_hi] 内（12 个）")
+    ok(all(r["prob_pct"] >= 75 for r in adj_rows),
+       "并入稳档的保护行相对把握度均 ≥75%（不混入低把握彩票行）")
     for r in rows:
         pred = r["pred"]
         if not pred:
@@ -189,7 +193,10 @@ def main_test() -> None:
                      band_lo=r["band_lo"], band_hi=r["band_hi"], adj_ranks=[],
                      hist_years=0, volatility=0.0, volatility_source="", method="t",
                      q_safe=q_safe, q_steady=q_steady)
-        if tier_of(5800, f) != r["tier"]:
+        if r.get("tier_adjust"):
+            if r["tier"] != "稳":
+                bad += 1
+        elif tier_of(5800, f) != r["tier"]:
             bad += 1
         # 非代理行的校准系数必须等于全局校准工件（防止有人私自改边界）
         if not r["proxy"] and (abs(q_safe - 0.8419) > 2e-3
@@ -207,10 +214,10 @@ def main_test() -> None:
     #   族内能进的冲档候选变少，大数据/人工智能/临床的配额填不满，
     #   缺口按既定规则转给名额最多的计算机族。
     by_fam = res["summary"]["by_family"]
-    ok(by_fam["互联网金融"] == 2 and by_fam["计算机"] == 56,
+    ok(by_fam["互联网金融"] == 2 and by_fam["计算机"] == 51,
        f"互联网金融候选只有 2 个 → 缺口转给计算机族（{by_fam}）")
-    ok(by_fam["临床医学"] == 7,
-       f"临床医学实收 7 个（冲档配额占位后其余名额不足，如实少给：{by_fam}）")
+    ok(by_fam["临床医学"] == 8,
+       f"临床医学实收 8 个（含顶段保护并入的临床长学制，{by_fam}）")
 
     # 代理预测（无往年血缘的新单元）：西交 网络空间安全 2025 年无此招生单元，
     # 不能再拿 2026 实际（4851）当 2025 历史去「校正」——应如实标注无往年历史
@@ -242,6 +249,66 @@ def main_test() -> None:
     ok(bad_call(**{**base, "rank": 0}), "位次 0 → ValueError")
     ok(bad_call(**{**base, "subjects": ()}), "缺少选考 → ValueError")
     ok(bad_call(**{**base, "interests": ["不存在专业"]}), "未知兴趣 → ValueError")
+
+    # ---------- 4b. 性别硬过滤 / 底部防「伪保」/ 补充包采纳与撤销 ----------
+    import volunteer_pool as VP
+    pm = VP.build_pool(con, VP.Profile(year=2026, segment="一段", rank_c=5800,
+                                      subjects=("物理", "化学"), gender="男", physical={}),
+                       batch="一段")
+    pf = VP.build_pool(con, VP.Profile(year=2026, segment="一段", rank_c=5800,
+                                      subjects=("物理", "化学"), gender="女", physical={}),
+                       batch="一段")
+    cwid = {r["program_id"] for r in con.execute(
+        "SELECT program_id FROM v_program_gate_all WHERE year=2026 AND school_name='中华女子学院'")}
+    ok(not (cwid & {c.program_id for c in pm.candidates}),
+       "性别硬过滤：中华女子学院 (限女) 专业一个也不进男生候选池")
+    ok(cwid & {c.program_id for c in pf.candidates},
+       "性别硬过滤：女生候选池正常保留中华女子学院专业")
+    ok(VP.gender_ok(VP.Profile(year=2026, segment="一段", rank_c=5000,
+                               subjects=("物理",), gender="男", physical={}),
+                    "女生", "不限", enroll_name="人工智能(限女)")[0] is False,
+       "gender_ok：名称明确 (限女) 优先于校级 gender_free='不限'")
+
+    r_bot = R.recommend(con, rank=160000, subjects=("物理", "化学"), gender="男",
+                        interests=["计算机", "人工智能"], provinces=(), cities=())
+    bao_rows = [r for r in r_bot["rows"] if r["tier"] == "保"]
+    ok(all(r["pred_score"] >= r_bot["tier_patch"]["line_score"] for r in bao_rows),
+       "底部防「伪保」：所有保档行预测等效分均 ≥ 一段线分")
+    ok(r_bot["excluded"].get("below_line_safe", 0) >= 0
+       and "admission" in r_bot["summary"] and "level" in r_bot["summary"]["admission"],
+       "返回 admission 准入诊断与 excluded.below_line_safe 计数")
+
+    # 补充包自身质量：非代理、非硬风险、稳/保档、无重复、不与主表重叠
+    supp = res["supplement"]
+    ids_main = {r["program_id"] for r in rows}
+    ok(all(not s["proxy"] and not s["hard_risk"] and s["tier"] in ("稳", "保") for s in supp),
+       "补充包全部为非代理、非硬风险、稳/保档")
+    ok(len({s["program_id"] for s in supp}) == len(supp)
+       and not ({s["program_id"] for s in supp} & ids_main),
+       "补充包内部无重复，且不与主表志愿重叠")
+    ok(set(s["supp_level"] for s in supp) <= {"S0", "S1", "S2", "S3"},
+       "补充包级别标签合法（S0–S3）")
+
+    # 构造非满 80 且非冲不足的苛刻方案测试 A / B 两档采纳
+    r_harsh = R.recommend(con, rank=170000, subjects=("物理", "化学"), gender="女",
+                          interests=["计算机", "人工智能"], provinces=("浙江",), cities=())
+    mrows = r_harsh["rows"]
+    ss = r_harsh["supplement"]
+    orig_copy = [dict(r) for r in mrows]
+    ra = R.apply_supplement(mrows, ss, "A")
+    ok(mrows == orig_copy, "apply_supplement 不修改原列表（撤销可还原）")
+    ok(len(ra) == min(80, max(len(mrows), len(mrows) + len(ss)))
+       and ra[:len(mrows)] == mrows or len(mrows) == 80,
+       "模式 A 只填空位、主表原有行顺序与内容不动")
+    rb = R.apply_supplement(mrows, ss, "B", non_chong_target=40)
+    nc_before = sum(1 for r in mrows if r["tier"] != "冲")
+    nc_after = sum(1 for r in rb if r["tier"] != "冲")
+    ok(len(rb) <= 80 and len({r["program_id"] for r in rb}) == len(rb)
+       and (nc_after >= min(40, nc_before + len(ss))) and nc_after >= nc_before,
+       f"模式 B 非冲补齐生效（{nc_before} → {nc_after}，总数 {len(rb)} ≤80）且无重复")
+    n_adopt = sum(1 for r in rb if r.get("adopted"))
+    ok(rb[-n_adopt:] == [r for r in rb if r.get("adopted")] if n_adopt else True,
+       "补充采纳行全部排在保留主表之后（不抢主表位置）")
     con.close()
 
     # ---------- 5. API 与页面 ----------
@@ -266,6 +333,20 @@ def main_test() -> None:
     m = client.get("/api/recommend/meta").json()
     ok(len(m["interests"]) == 5 and len(m["regions"]) == 5 and m["tail_safe"] == 8,
        "meta 返回 5 个兴趣族 / 5 个地域 / 安全垫 8")
+    ok(any(p["key"] == "ratio_3_5_2" and p["quota"] == {"冲": 24, "稳": 40, "保": 16}
+           for p in m.get("quota_presets", [])) and len(m["quota_presets"]) >= 4,
+       "meta 返回冲稳保比例预设（含 3:5:2 = 24/40/16）")
+    rp = client.post("/api/recommend", json={
+        "rank": 5800, "subjects": ["物理", "化学", "技术"], "gender": "女",
+        "interests": ["计算机"], "quota_preset": "ratio_3_5_2", "include_supplement": False})
+    ok(rp.status_code == 200 and rp.json()["quota"] == {"冲": 24, "稳": 40, "保": 16},
+       "API 按 quota_preset 预设生成配额 24/40/16")
+    ok(client.post("/api/recommend", json={
+        "rank": 5800, "subjects": ["物理"], "interests": ["计算机"],
+        "quota_preset": "bad_key"}).status_code == 400,
+       "未知 quota_preset → 400")
+    ok("supplement" in d and "admission" in d and "tier_patch" in d,
+       "POST /api/recommend 返回 supplement / admission / tier_patch")
     ok(client.post("/api/recommend/parse", json={"text": DESC}).json()["rank"] == 5800,
        "POST /api/recommend/parse 只解析不生成")
     pg = client.get("/recommend")
@@ -294,6 +375,9 @@ def main_test() -> None:
     # 候选不足时如实点名「2025 有录取、2026 官方未投放计划」院校
     ok("gapNote()" in html and "META.plan_gap" in html and "官方平行投档计划未投放" in html,
        "提示条含 2026 官方未投放计划说明，可点名具体院校")
+    ok('id="quotaPreset"' in html and 'id="btnAdoptA"' in html and 'id="btnAdoptB"' in html
+       and 'id="btnUndoAdopt"' in html and 'id="suppPanel"' in html and 'id="admBox"' in html,
+       "页面含比例预设、准入灯、S0–S3 补充包与两档采纳/撤销控件")
     paths = {getattr(rt, "path", "") for rt in main.app.routes}
     ok("/api/recommend/meta" in paths, "meta 路由已注册（供界面查询 plan_gap）")
     ok("/recommend" in paths and "/api/recommend" in paths and "/api/recommend/meta" in paths,

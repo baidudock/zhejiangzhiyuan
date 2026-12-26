@@ -442,18 +442,31 @@ def language_ok(profile: Profile, language_limit: str | None, language_free: str
 
 def gender_ok(profile: Profile, gender_limit: str | None, gender_free: str | None,
               gender_lock: str | None = None,
-              program_lock: str | None = None) -> tuple[bool, str]:
+              program_lock: str | None = None,
+              enroll_name: str | None = None) -> tuple[bool, str]:
     """性别闸门。
 
-    ★ 优先级：**专业级锁 > 校级 free > 校级限**（2026-12-08 修复）。
-      「助产专业只招女生，其余专业男女不限」——
-      专业级锁（助产 → 女）不能被校级 free 取消，
-      否则助产专业男生就能报了 → **漏报**。
+    ★ 优先级：**招生计划名称明确标记 (限女)/(限男) > 专业级锁 > 校级 free > 校级限**。
+      2026-12-26 修复：中华女子学院章程「播音与主持艺术专业男女兼招……其余各专业
+      只招收女生」同时抽出 `gender_limit='女生'` 与 `gender_free='不限'` 两条
+      scope='all' 记录，而 `gender_free` 是非空字符串 `'不限'`，原代码 `if gender_free:`
+      直接 return True，导致 11 个名称明确带 `(限女)` 的专业全部漏给男生。
+      浙江省正式招生计划在 `enroll_name` 括号里标注的 `(限女)`/`(限男)` 是该招生单元
+      最权威、最具体的性别约束，优先于校级 `gender_free`。
 
     ★ `program_lock`（章程专业级）与 `gender_lock`（军警专门准入）都是硬锁。
       两者若**冲突**（一个要男一个要女），说明数据有问题 ——
       此时**不锁**（宁可不拦，也不误杀），并让上层看到冲突。
     """
+    m_name = re.search(r"[（(]\s*限\s*(女|男)\s*[）)]", enroll_name or "")
+    if m_name:
+        lock = m_name.group(1)
+        g = (profile.special_gender or profile.gender or "").strip()
+        if not g:
+            return False, f"{R_GENDER_MISS}:未知考生性别"
+        if g in lock:
+            return True, ""
+        return False, f"{R_GENDER_MISS}:限{lock}"
     hard = [x for x in (program_lock, gender_lock) if x]
     if hard:
         if len(set(hard)) > 1:
@@ -753,7 +766,7 @@ def build_pool(con: sqlite3.Connection, profile: Profile,
             drop(why)
             continue
         ok, why = gender_ok(profile, d["gender_limit"], d["gender_free"], d["gender_lock"],
-                             d.get("program_gender_lock"))
+                             d.get("program_gender_lock"), d.get("enroll_name"))
         if not ok:
             drop(why)
             continue

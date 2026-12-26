@@ -400,9 +400,13 @@ class RecommendRequest(BaseModel):
     cities: list[str] | None = Field(None, max_length=40)
     # 档位配额（冲/稳/保）——用户可在界面直接调整，合计建议 80
     quota: dict[str, int] | None = None
+    # 配额预设 key（quota 未显式给出时按预设填充）
+    quota_preset: str | None = Field(None, max_length=32)
     # 档位判定系数（高级项，不填则用引擎默认）
     max_safe_ratio: float | None = Field(None, ge=1.0, le=20.0)
     chase_floor: float | None = Field(None, ge=1.0, le=100.0)
+    # 是否同时返回 S0–S3 补充稳保包（默认返回，供前端即时预览采纳）
+    include_supplement: bool = True
 
 
 def _recommend_conditions(req: RecommendRequest) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -426,7 +430,12 @@ def _recommend_conditions(req: RecommendRequest) -> tuple[dict[str, Any], dict[s
 
 
 def _recommend_quota(req: RecommendRequest) -> dict[str, int] | None:
-    """界面可调的档位配额：只认冲/稳/保三个键，合计必须为 80。"""
+    """界面可调的档位配额：支持预设 key 或自定义冲/稳/保，合计必须为 80。"""
+    if not req.quota and req.quota_preset:
+        presets = {p["key"]: p["quota"] for p in recommend_mod.QUOTA_PRESETS}
+        if req.quota_preset not in presets:
+            raise ValueError(f"未知配额预设：{req.quota_preset}")
+        return {t: int(presets[req.quota_preset][t]) for t in ("冲", "稳", "保")}
     if not req.quota:
         return None
     q = {t: int(req.quota.get(t, 0)) for t in ("冲", "稳", "保")}
@@ -482,6 +491,16 @@ def recommend_meta() -> dict[str, Any]:
         "max_per_school": recommend_mod.MAX_PER_SCHOOL,
         "max_safe_ratio": recommend_mod.MAX_SAFE_RATIO,
         "chase_floor": recommend_mod.CHASE_FLOOR,
+        "quota_presets": [dict(p, quota=dict(p["quota"])) for p in recommend_mod.QUOTA_PRESETS],
+        "supplement_meta": recommend_mod.SUPP_META,
+        "admission_thresholds": {
+            "non_chong_red": recommend_mod.RED_LINE_NON_CHONG,
+            "nonproxy_bao_red": recommend_mod.RED_LINE_NONPROXY_BAO,
+            "non_chong_yellow": recommend_mod.YELLOW_LINE_NON_CHONG,
+            "nonproxy_bao_yellow": recommend_mod.YELLOW_LINE_NONPROXY_BAO,
+        },
+        "steady_patch": {"span_trigger": recommend_mod.STEADY_SPAN_TRIGGER,
+                         "down_extend": recommend_mod.STEADY_DOWN_EXTEND},
         "example": ("2026年考生，物理化学技术，全省位次5800左右，女生，"
                     "对计算机、大数据、人工智能、互联网金融、临床医学感兴趣（已按兴趣排序），"
                     "不想离家太远，北京西安成都广州可以考虑。"),
@@ -508,13 +527,15 @@ def recommend_generate(req: RecommendRequest) -> dict[str, Any]:
                 provinces=cond["provinces"], cities=cond["cities"],
                 quota=quota,
                 max_safe_ratio=req.max_safe_ratio,
-                chase_floor=req.chase_floor)
+                chase_floor=req.chase_floor,
+                include_supplement=req.include_supplement)
         finally:
             con.close()
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     out["parsed"] = parsed
     out["conditions"] = cond
+    out["quota_preset"] = req.quota_preset
     return out
 
 

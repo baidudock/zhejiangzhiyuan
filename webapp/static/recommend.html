@@ -56,6 +56,11 @@ tr.sep td{background:var(--warn);color:#e65100;font-weight:600;font-size:12px}
 .msrow .c{margin-left:auto;color:var(--mut);font-size:11px}
 .msgrp{font-size:11px;color:var(--mut);margin:6px 0 2px;font-weight:600}
 .warnbox{background:#fff8e1;border:1px solid #ffe0b2;border-radius:8px;padding:8px 12px;margin-bottom:10px;font-size:12px;color:#e65100;line-height:1.7}
+.warnbox.red{background:#ffebee;border-color:#ef9a9a;color:#b71c1c}
+.warnbox.green{background:#e8f5e9;border-color:#a5d6a7;color:#1b5e20}
+tr.adopt td{background:#f0f7ff}
+.tag.p{background:#e3f2fd;color:#1565c0;border-color:#90caf9}
+.tag.r{background:#ffebee;color:#c62828;border-color:#ef9a9a}
 details.adv{margin-top:8px}
 details.adv summary{cursor:pointer;color:var(--mut);font-size:12px}
 .prio{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border:1px solid var(--bd);border-radius:4px;background:var(--card);font-size:12px}
@@ -107,6 +112,7 @@ details.adv summary{cursor:pointer;color:var(--mut);font-size:12px}
     <span class="mut" id="regionEcho"></span>
   </div>
   <div class="qrow">
+    <span class="mut">冲稳保比例：</span><select id="quotaPreset"></select>
     <span class="mut">档位配额（合计 80）：</span>
     <label>冲 <input id="qChase" type="number" min="0" max="80" value="8"></label>
     <label>稳 <input id="qStable" type="number" min="0" max="80" value="34"></label>
@@ -114,6 +120,7 @@ details.adv summary{cursor:pointer;color:var(--mut);font-size:12px}
     <button id="btnQuotaReset">恢复默认</button>
     <span class="mut" id="quotaEcho"></span>
   </div>
+  <div class="qrow"><span class="mut" id="presetDesc"></span></div>
   <details class="adv">
     <summary>高级：档位判定系数</summary>
     <div class="qrow" style="margin-top:8px">
@@ -127,6 +134,7 @@ details.adv summary{cursor:pointer;color:var(--mut);font-size:12px}
 </div>
 
 <div class="stats" id="stats">填写条件后点「生成 80 志愿推荐表」。</div>
+<div class="warnbox green" id="admBox" style="display:none"></div>
 <div class="warnbox" id="shortBox" style="display:none"></div>
 <div class="tblbox" id="tblBox" style="display:none">
 <table><thead><tr>
@@ -135,7 +143,26 @@ details.adv summary{cursor:pointer;color:var(--mut);font-size:12px}
 <th>兴趣</th><th>综合分</th><th>前景依据</th>
 </tr></thead><tbody id="tbody"></tbody></table>
 </div>
-<div class="qrow" style="margin-top:10px"><button id="btnCsv" disabled>导出推荐表 CSV (0)</button></div>
+<div class="qrow" style="margin-top:10px">
+  <button id="btnCsv" disabled>导出推荐表 CSV (0)</button>
+  <span class="mut">CSV 导出的是当前列表（含你已采纳的补充稳保）。</span>
+</div>
+<div class="mybox" id="suppPanel" style="display:none">
+  <b>超出当前约束的补充稳保包（S0–S3）</b> <span class="mut" id="suppSummary"></span>
+  <div class="mut" style="margin-top:4px">全部为非代理预测、非硬风险、无性别冲突的稳/保行（已剔除预测分跌破一段线的伪保）。平行志愿按序检索：补充行接在主表之后，只有前面全部未投档才会检索它们，不会挤掉你前面能录的志愿。默认不替你采纳，由你决定。</div>
+  <div class="qrow" style="margin-top:8px">
+    <button id="btnAdoptA" class="on">只填空位采纳（主表不动）</button>
+    <label>非冲补齐到 <input id="ncTarget" type="number" min="1" max="80" value="40" style="width:60px"> 条</label>
+    <button id="btnAdoptB">采纳非冲补齐</button>
+    <button id="btnUndoAdopt">撤销补充 / 恢复原方案</button>
+    <span class="mut" id="adoptMsg"></span>
+  </div>
+  <div class="qrow" id="suppTabs" style="margin-top:8px"></div>
+  <div class="tblbox" style="max-height:46vh;margin-top:6px"><table><thead><tr>
+    <th>放宽级别</th><th>档</th><th>院校</th><th>办学/层次</th><th>专业</th><th>城市</th><th>学费</th><th>2025</th><th>2024</th><th>2023</th><th>2026预测</th><th>相对把握度</th><th>计划</th><th>操作</th>
+  </tr></thead><tbody id="suppBody"></tbody></table></div>
+  <div class="mut" id="suppNote" style="margin-top:6px"></div>
+</div>
 <div class="mybox" id="method" style="display:none"></div>
 </div>
 <script>
@@ -143,8 +170,9 @@ const API='/api/recommend';
 const $=s=>document.getElementById(s);
 const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 let META=null, LAST=null;
+let ORIG_ROWS=null, CUR_ROWS=null, SUPP_FILTER='ALL';
 const S={rank:null, gender:'', subjects:[], interests:[], regions:new Set(),
-         provinces:new Set(), cities:new Set(),
+         provinces:new Set(), cities:new Set(), presetKey:'steady',
          quota:{冲:8,稳:34,保:38}, chase_floor:12, max_safe_ratio:3.5};
 
 window.addEventListener('error',e=>{$('stats').textContent='页面脚本错误：'+(e.message||e);});
@@ -168,6 +196,14 @@ function renderChips(){
   const sum=S.quota['冲']+S.quota['稳']+S.quota['保'];
   $('quotaEcho').textContent= sum===80?'合计 80 ✓':`合计 ${sum}（需等于 80）`;
   $('quotaEcho').style.color= sum===80?'':'#c62828';
+  if(META&&META.quota_presets){
+    if(!$('quotaPreset').options.length){
+      $('quotaPreset').innerHTML=META.quota_presets.map(p=>`<option value="${esc(p.key)}">${esc(p.label)}</option>`).join('')+'<option value="custom">自定义比例</option>';
+    }
+    $('quotaPreset').value=S.presetKey||'custom';
+    const pr=META.quota_presets.find(p=>p.key===S.presetKey);
+    $('presetDesc').textContent=pr?('当前比例说明：'+pr.desc+'（比例 '+pr.ratio+'，标称合计 80）'):'当前为手动自定义的冲/稳/保配额。';
+  }
   renderRegionButtons();
   renderRegionEcho();
 }
@@ -293,10 +329,17 @@ function readQuota(){
   const sum=S.quota['冲']+S.quota['稳']+S.quota['保'];
   $('quotaEcho').textContent= sum===80?'合计 80 ✓':`合计 ${sum}（需等于 80）`;
   $('quotaEcho').style.color= sum===80?'':'#c62828';
+  S.presetKey='custom'; $('quotaPreset').value='custom'; $('presetDesc').textContent='当前为手动自定义的冲/稳/保配额（标称与实际执行结构可能不同，见下方对比）。';
 }
 ['qChase','qStable','qSafe'].forEach(id=>$(id).addEventListener('input',readQuota));
+$('quotaPreset').addEventListener('change',e=>{
+  const p=(META.quota_presets||[]).find(x=>x.key===e.target.value);
+  if(!p)return;
+  S.presetKey=p.key; S.quota={冲:p.quota['冲'],稳:p.quota['稳'],保:p.quota['保']}; renderChips();
+});
 $('btnQuotaReset').addEventListener('click',()=>{
   const d=(META&&META.default_quota)||{冲:8,稳:34,保:38};
+  S.presetKey='steady';
   S.quota={冲:d['冲'],稳:d['稳'],保:d['保']};renderChips();});
 $('pFloor').addEventListener('input',e=>{const v=parseFloat(e.target.value);if(!Number.isNaN(v))S.chase_floor=v;});
 $('pRatio').addEventListener('input',e=>{const v=parseFloat(e.target.value);if(!Number.isNaN(v))S.max_safe_ratio=v;});
@@ -351,7 +394,12 @@ async function generate(){
     const r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(p)});
     const d=await r.json();
     if(!r.ok){$('stats').innerHTML='<span class="err">'+esc(d.detail||'生成失败')+'</span>';$('shortBox').style.display='none';return;}
-    LAST=d; render(d);
+    LAST=d;
+    ORIG_ROWS=(d.rows||[]).map(x=>Object.assign({},x));
+    CUR_ROWS=ORIG_ROWS.map(x=>Object.assign({},x));
+    SUPP_FILTER='ALL';
+    $('adoptMsg').textContent='';
+    render(d);
   }catch(err){$('stats').innerHTML='<span class="err">无法连接服务端：请通过 uvicorn webapp.main:app 启动后访问 /recommend</span>';}
   finally{$('btnGen').disabled=false;}
 }
@@ -380,44 +428,91 @@ function gapNote(){
     ' 在 2025 年有真实录取，但 2026 年官方平行投档计划未投放（非本页筛选排除，不补数、不推测），'+
     '故不会出现在 2026 推荐中；其历年真实位次可在 <a href="/admit" style="color:var(--acc)">历年录取数据查询</a> 按校名查询。';
 }
-function render(d){
+function computeAdm(rows, target){
+  const bt={冲:0,稳:0,保:0};let npb=0,npsb=0,bc=0;
+  rows.forEach(r=>{bt[r.tier]=(bt[r.tier]||0)+1;
+    if(r.tier==='保'&&!r.proxy)npb++;
+    if(r.tier!=='冲'&&!r.proxy)npsb++;
+    if(r.ownership==='民办')bc++;});
+  const nc=bt['稳']+bt['保'];
+  const th=(LAST&&LAST.admission&&LAST.admission.thresholds)||{non_chong_red:30,nonproxy_bao_red:10,non_chong_yellow:40,nonproxy_bao_yellow:15};
+  let level='ok';const alerts=[];
+  if(rows.length<target){level='red';alerts.push(`当前方案共 ${rows.length} 条，未满目标 ${target} 条`);}
+  if(nc<th.non_chong_red){level='red';alerts.push(`实际非冲只有 ${nc} 条（红线 <${th.non_chong_red}），过度依赖冲档，落榜风险高`);}
+  else if(nc<th.non_chong_yellow){level='yellow';alerts.push(`实际非冲 ${nc} 条，低于建议值 ${th.non_chong_yellow} 条`);}
+  if(npb<th.nonproxy_bao_red){level='red';alerts.push(`非代理保底只有 ${npb} 条（红线 <${th.nonproxy_bao_red}），代理保底实测兑现率低，不能当可靠保底`);}
+  else if(npb<th.nonproxy_bao_yellow&&level!=='red'){level='yellow';alerts.push(`非代理保底 ${npb} 条，低于建议值 ${th.nonproxy_bao_yellow} 条`);}
+  return {level,alerts,by_tier:bt,non_chong:nc,nonproxy_bao:npb,nonproxy_steady_bao:npsb,private_n:bc,total:rows.length};
+}
+function render(d){ renderMainView(); renderMethod(d); renderSupp(); }
+function renderMainView(){
+  const d=LAST;if(!d)return;
+  const rows=CUR_ROWS||d.rows||[];const target=80;
+  rows.forEach((x,i)=>{x.no=i+1;});
+  const ad=computeAdm(rows,target);
+  const bt=ad.by_tier;
   const s=d.summary||{};
   const fam=Object.entries(s.by_family||{}).map(([k,v])=>esc(k)+' '+v).join(' / ');
-  const ct=Object.entries(s.by_city||{}).map(([k,v])=>esc(k)+' '+v).join(' / ');
+  const nominal=d.quota||{冲:8,稳:34,保:38};
+  const nAdopt=rows.filter(x=>x.adopted).length;
   $('stats').innerHTML=
     `<span>位次 <b>${esc(d.rank)}</b></span><span>选考 ${esc((d.subjects||[]).join('+'))}</span>`+
-    `<span>冲 <b>${s.by_tier['冲']||0}</b> / 稳 <b>${s.by_tier['稳']||0}</b> / 保 <b>${s.by_tier['保']||0}</b></span>`+
-    `<span>共 <b>${esc(d.total)}</b> 个 · ${esc(s.school_count)} 校</span>`+
-    `<span>兴趣：${fam}</span><span>层次：985 ${s.by_school_tier['985']||0} / 双一流 ${s.by_school_tier['双一流']||0} / 普通公办 ${s.by_school_tier['普通公办']||0}</span>`+
-    `<span>城市：${ct}</span>`;
+    `<span>标称配额 冲${nominal['冲']}/稳${nominal['稳']}/保${nominal['保']} → <b>实际执行</b> 冲 <b>${bt['冲']}</b> / 稳 <b>${bt['稳']}</b> / 保 <b>${bt['保']}</b></span>`+
+    `<span>非冲 <b>${ad.non_chong}</b>（非代理稳保 ${ad.nonproxy_steady_bao}）· 非代理保 <b>${ad.nonproxy_bao}</b></span>`+
+    `<span>共 <b>${rows.length}</b> 个${nAdopt?`（含已采纳补充 <b>${nAdopt}</b> 条）`:''} · 覆盖学校按当前列表统计</span>`+
+    (ad.private_n?`<span style="color:#e65100">含民办 ${ad.private_n} 条（注意学费）</span>`:'')+
+    `<span>候选池可配兴趣：${fam}</span>`;
+  // 准入红黄绿灯：即使满 80 条，非冲/非代理保不达标也亮灯
+  const ab=$('admBox');
+  ab.className='warnbox '+(ad.level==='ok'?'green':(ad.level==='red'?'red':''));
+  ab.style.display='';
+  if(ad.level==='ok'){
+    ab.innerHTML=`<b>准入检查通过（绿灯）</b>：实际非冲 ${ad.non_chong} 条（≥${(d.admission.thresholds||{}).non_chong_red||30}）、非代理保底 ${ad.nonproxy_bao} 条（≥${(d.admission.thresholds||{}).nonproxy_bao_red||10}）。`+
+      (nominal['稳']+nominal['保']!==bt['稳']+bt['保']?`（提示：标称非冲 ${nominal['稳']+nominal['保']}，因候选供给/每校上限/回填规则，实际执行为 ${bt['稳']+bt['保']}）`:'');
+  }else{
+    ab.innerHTML=`<b>方案结构${ad.level==='red'?'红灯（未达准入红线）':'黄灯（结构偏紧）'}</b>：${ad.alerts.map(esc).join('；')}。`+
+      `<br>系统不会偷偷拿冲档冒充保底。你可以在下方「补充稳保包」查看超出约束的稳/保选项，决定是否采纳（也可直接点「只填空位采纳」或「非冲补齐采纳」后人工微调）。`+gapNote();
+  }
   // 候选不足要如实提示，不能让用户以为「只有这几个学校能报」
   const box=$('shortBox');
-  if((d.total||0)<80){
+  if(rows.length<target){
     const ex=d.excluded||{};
     const bits=[];
-    if((s.candidate_count||0)<80)bits.push(`地域与兴趣过滤后只剩 ${s.candidate_count} 个候选单元`);
+    if((s.candidate_count||0)<80)bits.push(`地域与兴趣过滤后只剩 ${s.candidate_count} 个符合原硬约束的候选单元`);
     if(ex.region)bits.push(`因地域被排除 ${ex.region} 个`);
     if(ex.major)bits.push(`非所选兴趣族被排除 ${ex.major} 个`);
     if(ex.no_forecast)bits.push(`无往年数据、无法预测 ${ex.no_forecast} 个`);
-    box.innerHTML='<b>本次只生成了 '+d.total+' 个志愿（目标 80）</b>：'+(bits.join('；')||'候选不足')+
-      '。'+'<br>建议：放宽地域限制、增选兴趣专业，或把位次/选考条件调得更贴近实际。可在「按省选择 / 按市选择」里扩大范围后重试。'+
+    if(ex.below_line_safe)bits.push(`剔除预测分跌破一段线的伪保 ${ex.below_line_safe} 个`);
+    box.innerHTML='<b>当前只生成了 '+rows.length+' 个志愿（目标 '+target+'）</b>：'+(bits.join('；')||'候选不足')+'。'+
+      (nAdopt?'（已包含你采纳的补充稳保。）':'')+
+      '<br>建议：从下方补充稳保包挑选超出约束的稳/保项，或放宽地域限制、增选兴趣专业后重试。'+
       gapNote();
     box.style.display='';
   }else{box.style.display='none';}
-  const rows=d.rows||[];
-  const sep={冲:'冲 · '+s.by_tier['冲']+' 个（预测位次高于你，够得着才填）',稳:'稳 · '+s.by_tier['稳']+' 个（你的位次落在校准档位边界内）',保:'保 · '+s.by_tier['保']+' 个（末尾 '+META.tail_safe+' 个为最稳安全垫）'};
-  let html='',cur='';
+  renderRows();
+}
+function renderRows(){
+  const rows=CUR_ROWS||[];
+  const sep={冲:'主表冲档 · '+rows.filter(x=>!x.adopted&&x.tier==='冲').length+' 个（够得着的优先）',
+             稳:'主表稳档 · '+rows.filter(x=>!x.adopted&&x.tier==='稳').length+' 个（校准档位边界内，含顶段保护并入项）',
+             保:'主表保档 · '+rows.filter(x=>!x.adopted&&x.tier==='保').length+' 个（原保档末位为安全垫）'};
+  let html='',cur='',inAdopt=false;
   for(const x of rows){
-    if(x.tier!==cur){cur=x.tier;html+=`<tr class="sep"><td colspan="18">${esc(sep[cur]||cur)}</td></tr>`;}
+    if(x.adopted){
+      if(!inAdopt){const nA=rows.filter(y=>y.adopted).length;html+=`<tr class="sep"><td colspan="18">已采纳补充稳保 · ${nA} 条（接在主表之后，按补充包内预测位次升序排列；平行志愿按序检索，不影响前序主表志愿）</td></tr>`;inAdopt=true;}
+    }else if(x.tier!==cur){cur=x.tier;html+=`<tr class="sep"><td colspan="18">${esc(sep[cur]||cur)}</td></tr>`;}
     const tc=x.tier==='冲'?'tier-c':(x.tier==='稳'?'tier-w':'tier-s');
+    const lvTxt=x.ownership==='民办'?'民办':x.school_tier;
     const st=x.school_tier==='985'?'tag b':(x.school_tier==='双一流'?'tag g':'tag');
     const basis=(x.disc_grade?('学科 '+x.disc_grade):'')+(x.first_class?(' · '+x.first_class+'一流专业'):'')+(x.long_track?' · 长学制':'');
     const ptitle=`兴趣 ${x.score_interest} + 学校档次 ${x.score_school} + 专业前景 ${x.score_prospect}${x.proxy?'（该单元无历史血缘，预测口径：'+x.forecast_src+'）':''}`;
-    html+=`<tr>
-      <td>${x.no}</td><td class="${tc}">${esc(x.tier)}</td><td>${esc(x.school)}</td><td><span class="${st}">${esc(x.school_tier)}</span></td>
+    const tierTag=x.adopted?`<span class="tag p" title="${esc(x.supp_label||'')}">${esc(x.supp_level||'补')}</span> <a href="javascript:void(0)" data-rm="${esc(x.program_id)}" title="移除该补充行">×</a>`
+      :esc(x.tier)+(x.tier_adjust?` <span class="tag o" title="${esc(x.tier_adjust)}">护</span>`:'');
+    html+=`<tr${x.adopted?' class="adopt"':''}>
+      <td>${x.no}</td><td class="${tc}">${tierTag}</td><td>${esc(x.school)}</td><td><span class="${st}">${esc(lvTxt)}</span></td>
       <td>${esc(x.major)}</td><td>${esc(x.city)}</td>
       <td class="r25">${fmtRank(x.rank25)}</td><td>${fmtRank(x.rank24)}</td><td>${fmtRank(x.rank23)}</td>
-      <td title="2026 预测位次（只用 2025 及以前信息）">${x.pred}</td>
+      <td title="2026 预测位次（只用 2025 及以前信息）${x.pred_score?' · 等效 '+x.pred_score+' 分':''}">${x.pred}</td>
       <td class="mut" title="预测波动带：真实投档位次可能落在哪">${fmtBand(x.band_lo,x.band_hi)}</td>
       <td title="校准档位边界：保/稳分界 = 预测×0.842，稳/冲分界 = 预测×0.942">${fmtBand(x.tier_lo,x.tier_hi)}</td>
       <td>${x.prob_pct}%</td>
@@ -430,24 +525,92 @@ function render(d){
   $('tblBox').style.display=rows.length?'':'none';
   $('btnCsv').disabled=!rows.length;
   $('btnCsv').textContent='导出推荐表 CSV ('+rows.length+')';
+}
+function renderMethod(d){
+  const tp=d.tier_patch||{};
   const fq=Object.entries(d.family_quota||{}).map(([k,v])=>esc((META.family_labels&&META.family_labels[k])||k)+' '+v).join(' / ');
   $('method').style.display='';
   $('method').innerHTML=
     `<b>这次排序怎么来的</b><br>`+
-    `1. 候选范围：2026 年浙江一段、本科、公办（排除民办/中外合作办学），选考与性别体检章程五道闸门全过；地域 = ${esc((d.provinces||[]).join('/')||'不限')}${(d.cities||[]).length?' + '+(d.cities||[]).join('/'):''}；兴趣族 = ${esc((d.interests||[]).join(' > '))}。<br>`+
-    `2. 档位：按<b>校准档位边界</b>判定（取自历史预测误差分布：保/稳分界 = 预测位次×0.842，稳/冲分界 = 预测位次×0.942；你的位次小于保档边界记「保」、介于两者记「稳」、大于稳档边界记「冲」），与「相对把握度」同源自洽；「预测波动带」只表示真实投档位次可能落在哪，不用于分档。并排除「冲得过高」与「保得浪费」的单元（chase_floor=${esc(S.chase_floor)}、max_safe_ratio=${esc(S.max_safe_ratio)}）。<br>`+
-    `3. 兴趣族名额（按兴趣权重分配，合计 80）：${esc(fq)}。<br>`+
-    `4. 综合分 = 兴趣优先级（60/52/45/36/28）+ 学校档次（985=25、双一流=17、普通公办=8）+ 专业前景（第四轮学科评估 最高 10 + 一流本科专业 国家级 3 / 省级 1.5 + 临床长学制 2）。<br>`+
-    `5. 排序：冲/稳档内按综合分降序；保档前段按综合分、最后 ${esc(META.tail_safe)} 个固定为 min(预测位次, 2025 实际位次) 最大的单元（安全垫，且无硬风险）。<br>`+
-    `<span class="mut">说明：一流本科专业建设点仅 142 校已入库，未收录记 0 分不代表没有；「2025/2024/2023 位次」三列是该血缘在 2025/2024/2023 年的真实投档位次，缺失显示「—」，不拿 2026 年的结果去填；「2026 预测」只用 2025 年及以前的信息（与其不同是正常的）。无 2024/2023 血缘的新单元用同校同类 peer 的代理预测；若该单元 2025 年也没有历史，则如实标注「代理预测（无往年历史）」，不改写其位次。软科等第三方排名不参与排序。</span>`;
+    `1. 主表候选范围：2026 年浙江一段、本科、公办（排除民办/中外合作办学），选考与性别体检章程五道闸门全过（专业名称带「(限女)/(限男)」严格按性别过滤）；地域 = ${esc((d.provinces||[]).join('/')||'不限')}${(d.cities||[]).length?' + '+(d.cities||[]).join('/'):''}；兴趣族 = ${esc((d.interests||[]).join(' > '))}。<br>`+
+    `2. 档位：主体按<b>校准档位边界</b>判定（取自历史预测误差分布：保/稳分界 = 预测位次×0.842，稳/冲分界 = 预测位次×0.942；你的位次小于保档边界记「保」、介于两者记「稳」、大于稳档边界记「冲」），与「相对把握度」同源自洽；「预测波动带」只表示真实投档位次可能落在哪，不用于分档。并排除「冲得过高」与「保得浪费」的单元（chase_floor=${esc(S.chase_floor)}、max_safe_ratio=${esc(S.max_safe_ratio)}）。<br>`+
+    `3. 密度触发修补（已生效规则）：① 底部防「伪保」：标「保」要求预测等效分 ≥ 当年一段线（${esc(tp.line_score||494)} 分），本次剔除伪保 <b>${esc(tp.pseudo_safe_removed||0)}</b> 个；② 顶段防断层：当原稳窗等效分跨度 <${esc(tp.steady_span_trigger||3)} 分时并入「原稳窗分数向易侧下延」候选——你的稳窗分数跨度为 <b>${esc(tp.steady_span)}</b> 分（${esc(tp.steady_score_lo)}–${esc(tp.steady_score_hi)} 分），本次${tp.expand_steady?'已触发，并入 <b>'+esc(tp.steady_expand||0)+'</b> 个候选（档位旁标「护」，鼠标悬停看原因）':'未触发，稳档保持原位次比口径'}。<br>`+
+    `4. 兴趣族名额（标称按兴趣权重分配，合计 80）：${esc(fq)}。因候选供给与每校上限，标称配额不等于实际执行结构，请以上方「标称 → 实际执行」对比为准。<br>`+
+    `5. 综合分 = 兴趣优先级（60/52/45/36/28）+ 学校档次（985=25、双一流=17、普通公办=8）+ 专业前景（第四轮学科评估 最高 10 + 一流本科专业 国家级 3 / 省级 1.5 + 临床长学制 2）。<br>`+
+    `6. 排序：主表冲/稳档内按综合分降序；主表保档前段按综合分、末尾安全垫为最稳单元；若你采纳补充包，补充行统一接在主表之后并按预测位次升序排列（越好的学校越先被检索）。<br>`+
+    `<span class="mut">说明：一流本科专业建设点仅 142 校已入库，未收录记 0 分不代表没有；「2025/2024/2023 位次」三列是该血缘在 2025/2024/2023 年的真实投档位次，缺失显示「—」，不拿 2026 年的结果去填；「2026 预测」只用 2025 年及以前的信息。无历史血缘的新单元用同校同类 peer 的代理预测（标「代理」），保底更可信非代理行，所以准入红线单列「非代理保」。软科等第三方排名不参与排序。</span>`;
 }
+function renderSupp(){
+  const supp=(LAST&&LAST.supplement)||[];
+  $('suppPanel').style.display='';
+  const fc=LAST.supplement_full_counts||{};
+  const totalAll=Object.values(fc).reduce((a,b)=>a+b,0);
+  $('suppSummary').textContent=`可选新增 ${supp.length} 条（全池符合各级条件的行数：S0 ${fc.S0||0} / S1 ${fc.S1||0} / S2 ${fc.S2||0} / S3 ${fc.S3||0}）`;
+  const tabs=[['ALL',`全部 (${supp.length})`]].concat(['S0','S1','S2','S3'].map(k=>[k,`${k} (${supp.filter(s=>s.supp_level===k).length})`]));
+  $('suppTabs').innerHTML='<span class="mut">筛选放宽级别：</span>'+tabs.map(([k,l])=>`<button class="supp-tab${SUPP_FILTER===k?' on':''}" data-lv="${k}">${esc(l)}</button>`).join('');
+  const curIds=new Set((CUR_ROWS||[]).map(x=>x.program_id));
+  const list=SUPP_FILTER==='ALL'?supp:supp.filter(s=>s.supp_level===SUPP_FILTER);
+  $('suppBody').innerHTML=list.map(s=>{
+    const inMain=curIds.has(s.program_id);
+    const st=s.ownership==='民办'?'<span class="tag r">民办</span>':(s.school_tier||'');
+    return `<tr><td title="${esc(s.relax_note||'')}"><b>${esc(s.supp_level)}</b></td>`+
+      `<td class="${s.tier==='稳'?'tier-w':'tier-s'}">${esc(s.tier)}</td><td>${esc(s.school)}</td><td>${st}</td>`+
+      `<td>${esc(s.major)}</td><td>${esc(s.city)}</td><td>${s.tuition==null?'—':Math.round(s.tuition)}</td>`+
+      `<td class="r25">${fmtRank(s.rank25)}</td><td>${fmtRank(s.rank24)}</td><td>${fmtRank(s.rank23)}</td>`+
+      `<td title="预测等效分约 ${s.pred_score||'—'}">${s.pred}</td><td>${s.prob_pct}%</td>`+
+      `<td>${s.plan==null?'—':s.plan}</td>`+
+      `<td>${inMain?'<span class="mut">已在表中</span>':`<button class="supp-add" data-pid="${esc(s.program_id)}" ${CUR_ROWS.length>=80?'disabled title="已满80条，请用非冲补齐按钮自动腾位"':''}>＋加入</button>`}</td></tr>`;
+  }).join('')||'<tr><td colspan="14" class="mut" style="padding:12px">该级别暂无新的补充稳保候选</td></tr>';
+  $('suppNote').innerHTML='各级含义：<b>S0</b> '+esc((LAST.supplement_meta.S0||{}).relax_note||'')+'；<b>S1</b> '+esc((LAST.supplement_meta.S1||{}).relax_note||'')+'；<b>S2</b> '+esc((LAST.supplement_meta.S2||{}).relax_note||'')+'；<b>S3</b> '+esc((LAST.supplement_meta.S3||{}).relax_note||'')+'。每级按预测位次升序展示（相对更好的学校在前，S0–S2 最多 120 条、S3 最多 100 条），可切换上方级别标签查看。';
+}
+function applyAdopt(mode){
+  if(!LAST||!CUR_ROWS)return;
+  const base=CUR_ROWS.filter(r=>!r.adopted).map(r=>{const o=Object.assign({},r);delete o.adopted;delete o.adopt_note;return o;});
+  const supp=LAST.supplement||[],LIMIT=80;
+  if(mode==='A'){
+    const ids=new Set(base.map(r=>r.program_id));
+    for(const s of supp){if(base.length>=LIMIT)break;if(ids.has(s.program_id))continue;base.push(Object.assign({},s,{adopted:true}));ids.add(s.program_id);}
+  }else{
+    const nc=base.filter(r=>r.tier!=='冲').length;
+    const targetNc=Math.max(0,Math.min(parseInt($('ncTarget').value,10)||40,LIMIT));
+    if(nc>=targetNc){$('adoptMsg').textContent=`当前非冲已有 ${nc} 条（≥${targetNc}），无需补齐。`;return;}
+    const need=Math.min(targetNc-nc,LIMIT-nc);
+    const ids=new Set(base.map(r=>r.program_id));
+    const add=supp.filter(s=>!ids.has(s.program_id)).slice(0,Math.max(0,need));
+    let excess=base.length+add.length-LIMIT;
+    if(excess>0){const rm=new Set();for(let i=base.length-1;i>=0&&rm.size<excess;i--){if(base[i].tier==='冲')rm.add(i);}const keep=base.filter((r,i)=>!rm.has(i));base.length=0;keep.forEach(r=>base.push(r));}
+    for(const s of add){if(base.length>=LIMIT)break;base.push(Object.assign({},s,{adopted:true}));}
+  }
+  CUR_ROWS=base;
+  $('adoptMsg').textContent=`已应用「${mode==='A'?'只填空位':'非冲补齐'}」方案，共 ${CUR_ROWS.length} 条（含补充 ${CUR_ROWS.filter(r=>r.adopted).length} 条）。可继续微调，或点撤销恢复原方案。`;
+  renderMainView();renderSupp();
+}
+$('btnAdoptA').onclick=()=>applyAdopt('A');
+$('btnAdoptB').onclick=()=>applyAdopt('B');
+$('btnUndoAdopt').onclick=()=>{if(!ORIG_ROWS)return;CUR_ROWS=ORIG_ROWS.map(x=>Object.assign({},x));$('adoptMsg').textContent='已撤销全部补充采纳，恢复到本次生成的原始主表。';renderMainView();renderSupp();};
+$('suppTabs').addEventListener('click',e=>{const b=e.target.closest('.supp-tab');if(!b)return;SUPP_FILTER=b.dataset.lv;renderSupp();});
+$('suppBody').addEventListener('click',e=>{
+  const b=e.target.closest('.supp-add');if(!b||!CUR_ROWS||!LAST)return;
+  if(CUR_ROWS.length>=80){$('adoptMsg').textContent='已满 80 条：请用「非冲补齐采纳」（自动腾出尾部冲位）或先移除表内不需要的行。';return;}
+  const s=(LAST.supplement||[]).find(x=>x.program_id===b.dataset.pid);if(!s)return;
+  if(CUR_ROWS.some(x=>x.program_id===s.program_id))return;
+  CUR_ROWS.push(Object.assign({},s,{adopted:true}));
+  $('adoptMsg').textContent=`已手动加入 1 条补充稳保（${s.school} ${s.supp_level}），现共 ${CUR_ROWS.length} 条。`;
+  renderMainView();renderSupp();
+});
+$('tbody').addEventListener('click',e=>{
+  const a=e.target.closest('[data-rm]');if(!a||!CUR_ROWS)return;
+  CUR_ROWS=CUR_ROWS.filter(x=>!(x.adopted&&x.program_id===a.dataset.rm));
+  $('adoptMsg').textContent=`已移除 1 条补充志愿，现共 ${CUR_ROWS.length} 条。`;
+  renderMainView();renderSupp();
+});
 function csvCell(v){const s=String(v==null?'':v);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;}
 function exportCsv(){
-  if(!LAST||!LAST.rows)return;
-  const head=['序号','档位','院校','层次','专业','城市','2025位次','2024位次','2023位次','2026预测位次','预测波动带下限','预测波动带上限','档位边界下限','档位边界上限','相对把握度%','计划数','学费','兴趣','兴趣优先级','综合分','兴趣分','学校档次分','专业前景分','学科评估','一流本科专业','长学制','前景依据','预测口径'];
+  if(!LAST||!CUR_ROWS)return;
+  const head=['序号','档位','来源','院校','办学性质','层次','专业','城市','2025位次','2024位次','2023位次','2026预测位次','预测波动带下限','预测波动带上限','档位边界下限','档位边界上限','相对把握度%','计划数','学费','兴趣','兴趣优先级','综合分','兴趣分','学校档次分','专业前景分','学科评估','一流本科专业','长学制','前景依据','预测口径','档位调整说明'];
   const lines=[head.join(',')];
-  for(const x of LAST.rows){
-    lines.push([x.no,x.tier,x.school,x.school_tier,x.major,x.city,x.rank25,x.rank24,x.rank23,x.pred,x.band_lo,x.band_hi,x.tier_lo,x.tier_hi,x.prob_pct,x.plan,x.tuition,x.family,x.interest_rank,x.score_total,x.score_interest,x.score_school,x.score_prospect,x.disc_grade||'',x.first_class||'',x.long_track?'是':'',x.prospect_basis,x.forecast_src].map(csvCell).join(','));
+  for(const x of CUR_ROWS){
+    lines.push([x.no,x.tier,x.adopted?('补充'+(x.supp_level||'')):'主表',x.school,x.ownership||'公办',x.school_tier,x.major,x.city,x.rank25,x.rank24,x.rank23,x.pred,x.band_lo,x.band_hi,x.tier_lo,x.tier_hi,x.prob_pct,x.plan,x.tuition,x.family,x.interest_rank,x.score_total,x.score_interest,x.score_school,x.score_prospect,x.disc_grade||'',x.first_class||'',x.long_track?'是':'',x.prospect_basis,x.forecast_src,x.tier_adjust||''].map(csvCell).join(','));
   }
   const blob=new Blob(['\ufeff'+lines.join('\r\n')],{type:'text/csv;charset=utf-8'});
   const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='AI推荐80志愿.csv';document.body.appendChild(a);a.click();

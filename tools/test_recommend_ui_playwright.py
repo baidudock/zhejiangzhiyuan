@@ -5,11 +5,12 @@
 """
 from __future__ import annotations
 
+import os
 import sys
 
 from playwright.sync_api import sync_playwright
 
-BASE = "http://127.0.0.1:8766"
+BASE = os.environ.get("RECOMMEND_UI_BASE", "http://127.0.0.1:8766")
 PASS = 0
 FAIL = 0
 
