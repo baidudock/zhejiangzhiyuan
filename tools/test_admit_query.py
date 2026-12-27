@@ -326,8 +326,8 @@ def main_test() -> None:
         "SELECT province_std, region_std FROM core_school WHERE school_id='SX00040'"
     ).fetchone() if "province_std" in _cols else None
     _con.close()
-    ok({"province_std", "region_std"} <= _cols and _std_n == 2985 and _un == ("广东省", "华南"),
-       f"活库 core_school.province_std/region_std 已入库回填（非空 {_std_n} 行，哈工大深圳→广东省/华南）")
+    ok({"province_std", "region_std"} <= _cols and _std_n == 3093 and _un == ("广东省", "华南"),
+       f"活库 core_school.province_std/region_std 全量回填（非空 {_std_n} 行 = 3,093，含旧 SX/军校 108 所；哈工大深圳→广东省/华南）")
     rp3 = client.get("/api/admit/values", params={"field": "province", "limit": 50})
     ok(rp3.status_code == 200 and rp3.json()["total"] == vp["total"],
        "GET /api/admit/values?field=province 路由正常")
