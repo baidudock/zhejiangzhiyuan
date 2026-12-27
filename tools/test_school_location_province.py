@@ -26,6 +26,7 @@ from etl.school_fee_range import extract_location  # noqa: E402
 from etl import city_province  # noqa: E402
 import school_location_backfill as backfill  # noqa: E402
 import school_location_province_fix_apply as fix_apply  # noqa: E402
+import school_location_class_c_fix_apply as c_fix  # noqa: E402
 from audit_school_location_fix_dryrun import build_plan  # noqa: E402
 
 PASS = 0
@@ -177,6 +178,57 @@ def main() -> int:
     ok(bool(bad3) and c3.execute("SELECT province FROM school_location WHERE school_id='SB'").fetchone()[0] == '北京市',
        f"旧值不匹配拒绝更新并整体回滚：{bad3[:1]}")
     c3.close()
+
+    # 10. C 类待复核行逐条核对后的定向补全：只挑「原省正确仅缺 city / 省空+city 带前缀」，
+    #     排除「福州地区」这类非行政区地名与保留行（原值正确、新抽取为空）
+    plan_c = {"cat_a_review": [
+        {"school_id": "S1", "year": 2026, "old_province": "吉林", "old_city": None,
+         "new_province": None, "new_city": "长春市", "truth_short": "吉林", "raw": ""},
+        {"school_id": "S2", "year": 2026, "old_province": "福建", "old_city": None,
+         "new_province": "福建", "new_city": "福州地区", "truth_short": "福建", "raw": ""},
+        {"school_id": "S3", "year": 2026, "old_province": "北京", "old_city": "北京",
+         "new_province": None, "new_city": None, "truth_short": "北京", "raw": ""},
+        {"school_id": "S4", "year": 2026, "old_province": None, "old_city": "州阿图什市",
+         "new_province": None, "new_city": "阿图什市", "truth_short": "新疆", "raw": ""},
+        {"school_id": "S5", "year": 2026, "old_province": "上海", "old_city": None,
+         "new_province": "上海", "new_city": "上海", "truth_short": "上海", "raw": ""},
+    ]}
+    fixes = c_fix.select_c_fix(plan_c)
+    kinds = {f["school_id"]: (f["fix_province"], f["fix_city"], f["fix_kind"]) for f in fixes}
+    ok(set(kinds) == {"S1", "S4", "S5"} and kinds["S1"] == ("吉林", "长春市", "city")
+       and kinds["S4"] == ("新疆", "阿图什市", "province+city")
+       and kinds["S5"] == ("上海", "上海", "city"),
+       f"C 类只挑可补全行、排除「福州地区」与保留行：{kinds}")
+
+    c4 = sqlite3.connect(":memory:")
+    c4.executescript(
+        """
+        CREATE TABLE school_location (school_id TEXT, year INTEGER, province TEXT, city TEXT,
+                                      campus_name TEXT, raw TEXT, PRIMARY KEY (school_id, year));
+        INSERT INTO school_location VALUES ('S1', 2026, '吉林', NULL, NULL, '长春市自由大路695号');
+        INSERT INTO school_location VALUES ('S2', 2026, '福建', NULL, NULL, '福建省福州地区大学新校区溪源宫路2号');
+        INSERT INTO school_location VALUES ('S4', 2026, NULL, '州阿图什市', NULL, '克孜勒苏柯尔克孜自治州阿图什市轻工业园');
+        """
+    )
+    fixes4 = [f for f in fixes if f["school_id"] in ("S1", "S4")]
+    keep_keys = {("S1", 2026), ("S4", 2026)}
+    fp_before = c_fix.keep_fingerprint(c4, keep_keys)
+    c4.execute("BEGIN IMMEDIATE")
+    bad4 = c_fix.apply(c4, fixes4)
+    c4.commit()
+    rows4 = {r[0]: (r[1], r[2]) for r in c4.execute("SELECT school_id, province, city FROM school_location")}
+    ok(not bad4 and rows4["S1"] == ("吉林", "长春市") and rows4["S4"] == ("新疆", "阿图什市")
+       and rows4["S2"] == ("福建", None),
+       f"C 类定向补全只动目标行、保留行原样：{rows4}")
+    ok(c_fix.keep_fingerprint(c4, keep_keys) == fp_before, "保留行指纹写前写后一致")
+    c4.execute("UPDATE school_location SET city='福州市' WHERE school_id='S2'")
+    c4.commit()
+    ok(c_fix.keep_fingerprint(c4, keep_keys) != fp_before, "非目标行变化会改变保留行指纹（可被校验捕获）")
+    c4.execute("BEGIN IMMEDIATE")
+    bad5 = c_fix.apply(c4, fixes4)  # 已应用过，旧值不再匹配 → 拒绝
+    c4.rollback()
+    ok(bool(bad5), f"旧值不匹配时拒绝重复更新：{bad5[:1]}")
+    c4.close()
 
     print(f"\nPASS {PASS} / FAIL {FAIL}")
     return 0 if FAIL == 0 else 1
