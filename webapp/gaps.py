@@ -149,10 +149,197 @@ MANUAL_STATUS: list[dict[str, str]] = [
 ]
 
 
+# 历史届次批量抽取结案（status='autoclosed'，2026-12-24 结案）：
+# 与当前 2026 届缺口、站点级 terminal_reason **严格正交**。它回答的是
+# 「这批历史报告我们试过、为什么没有继续自动抽，并且已经结案不再挂起」，
+# 不把已结案记录伪装成「当前待处理」，也不把历史届阻断写成当前阻断原因。
+# 码表与 tools/status_hist_close.py: CLOSE_REASONS 一一对应（由测试双向核对）。
+HISTORY_CLOSE_REASONS: list[dict[str, Any]] = [
+    {"code": "captcha_gate", "label": "验证码拦截，未取正文",
+     "detail": "下载页面或附件需验证码，按规则不绕过验证码，自动化未取得正文。",
+     "alternative": "人工浏览器按页面规则正常完成验证并下载 PDF 放入 inbox"},
+    {"code": "network_error", "label": "站点连接失败/超时",
+     "detail": "校方站点多次连接失败或超时，自动化未取得正文。",
+     "alternative": "人工浏览器换网络时段打开校方原页下载 PDF 放入 inbox"},
+    {"code": "attachment_error", "label": "附件下载失败",
+     "detail": "详情页存在但附件下载失败，自动化未取得正文。",
+     "alternative": "人工浏览器下载附件 PDF 放入 inbox"},
+    {"code": "image_pdf", "label": "扫描件 OCR 后仍无可用文本",
+     "detail": "原件为扫描件/图片型 PDF，OCR 后仍无可用指标文本。",
+     "alternative": "人工阅读原件核对清晰文字版是否另有发布"},
+    {"code": "short_body", "label": "页面正文过短，无可用指标",
+     "detail": "页面仅含标题/导航等少量文字，正文过短且未取到有效报告附件。",
+     "alternative": "人工确认原页是否有未识别的附件链接"},
+    {"code": "no_metric", "label": "已取得正文但未解析出符合口径的指标",
+     "detail": "正文已取回，但报告未披露可用校级指标或抽取未命中指标句式。",
+     "alternative": "人工查阅原件确认是否披露了口径字典内指标"},
+    {"code": "gate_rejected", "label": "候选全部被口径闸门拒收",
+     "detail": "抽取出了数值，但全部属于非年终快照、未标学历层次、分项/合计混写等口径问题，被闸门拒收。",
+     "alternative": "不强行放行；仅在原件存在合规年终口径时人工核对入库"},
+    {"code": "need_original", "label": "原标记需回原件核对",
+     "detail": "原候选与库内或邻年不一致，结案时标记需回原件核对（部分后续已按裁决入库，见逐条标注）。",
+     "alternative": "已裁决入库的看存活指标；其余以校方原件人工复核为准"},
+]
+HISTORY_CLOSE_MAP = {x["code"]: x for x in HISTORY_CLOSE_REASONS}
+
+# status 中 status in (no_pdf_link, pdf_error, image_pdf) 的受阻行：
+# 摘要里的 56 行不等于「56 个待人工补件的学校」，存在同校同届多链接重复、
+# 已有 ok 行的旧链接残留、以及无 URL 空壳行。这里离线分桶、界面可筛可查，
+# 不改 status 台账、不写库。
+BLOCKED_BUCKETS: list[dict[str, str]] = [
+    {"code": "HAS_OK_PEER", "label": "同校同届已有采集成功行（旧链接残留）",
+     "detail": "同一学校同一届已有另一条 status=ok 的记录，本条只是另一条旧链接下载失败，无需重复人工下载。"},
+    {"code": "HAS_LIVE_METRIC", "label": "同校同届库内已有校级指标",
+     "detail": "本条对应链接下载失败，但该校该届已有存活校级指标入库（可能只是部分指标），不等于整届无数据。"},
+    {"code": "NO_URL_PLACEHOLDER", "label": "无原件 URL 的占位行",
+     "detail": "记录里 official_url / pdf_url 均为空（如历史「discovered 条目无 URL」占位），本条自身没有可供下载的入口。"},
+    {"code": "MANUAL_BACKLOG", "label": "有入口但自动取不到（需人工判断补件）",
+     "detail": "去重后仍无同校同届 ok/存活校级指标、且带官方或来源入口 URL 的记录。验证码/WAF 须人工浏览器按页面规则下载，或确认无公开报告后维持结案。"},
+]
+BLOCKED_BUCKET_MAP = {x["code"]: x for x in BLOCKED_BUCKETS}
+
+BACKLOG_REVIEW = ROOT / "data" / "research" / "manual_backlog_review_20261225.json"
+
+
 def quarantine_catalog() -> dict[str, Any]:
     """隔离原因字典（前端图例用）。"""
     return {"reasons": REASON_DICT, "reputation": REPUTATION_GAP,
-            "major_gap": MAJOR_GAP_REASONS, "manual_status": MANUAL_STATUS}
+            "major_gap": MAJOR_GAP_REASONS, "manual_status": MANUAL_STATUS,
+            "history_close": HISTORY_CLOSE_REASONS,
+            "blocked_bucket": BLOCKED_BUCKETS}
+
+
+def _blocked_backlog(con) -> dict[str, Any]:
+    """离线受阻报告台账：按「校×届是否已有数据 + 是否有 URL」分层（只读）。"""
+    try:
+        rows = json.loads((ROOT / "data" / "employment" /
+                           "employment_report_status.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        rows = []
+    names = {r["school_id"]: r["name"] for r in con.execute(
+        "SELECT school_id, name FROM core_school").fetchall()}
+    sid_by_name = {v: k for k, v in names.items()}
+    live_cnt: dict[tuple[str, Any], int] = {}
+    for sid, y, n in con.execute(
+            f"SELECT school_id, grad_year, COUNT(*) FROM ref_employment_metric "
+            f"WHERE {LIVE} AND grad_year IS NOT NULL GROUP BY school_id, grad_year").fetchall():
+        if sid in names:
+            live_cnt[(names[sid], y)] = n
+
+    raw_blocked: list[tuple[int, dict[str, Any], str]] = []
+    sy_status: dict[tuple[Any, Any], list[dict[str, Any]]] = {}
+    for i, s in enumerate(rows):
+        sy_status.setdefault((s.get("school"), s.get("grad_year")), []).append(s)
+        if s.get("status") not in ("no_pdf_link", "pdf_error", "image_pdf"):
+            continue
+        blob = " ".join(str(s.get(k) or "") for k in
+                        ("error", "dedup_note", "status", "note", "source_type"))
+        if "captcha" in blob or "验证码" in blob or "412" in blob or "403" in blob:
+            cat = "取不到（验证码/WAF）"
+        elif any(k in blob for k in ("404", "SSL", "EOF", "502", "Tunnel", "timeout")):
+            cat = "取不到（原件不可达）"
+        elif s.get("status") == "image_pdf" or "图鉴" in blob or "一图" in blob:
+            cat = "解析不出（图片型/需 OCR）"
+        elif s.get("status") == "no_pdf_link":
+            cat = "取不到（校方无 PDF 链接）"
+        else:
+            cat = "需回原件核对"
+        raw_blocked.append((i, s, cat))
+
+    sy_count: dict[tuple[Any, Any], int] = {}
+    for _, s, _ in raw_blocked:
+        k = (s.get("school"), s.get("grad_year"))
+        sy_count[k] = sy_count.get(k, 0) + 1
+
+    items: list[dict[str, Any]] = []
+    for i, s, cat in raw_blocked:
+        sch, y = s.get("school"), s.get("grad_year")
+        k = (sch, y)
+        url = s.get("official_url") or s.get("pdf_url") or ""
+        peers = sy_status.get(k, [])
+        ok_peer = next((p for p in peers if p.get("status") == "ok"), None)
+        lc = live_cnt.get(k, 0)
+        if ok_peer is not None:
+            bcode = "HAS_OK_PEER"
+        elif lc > 0:
+            bcode = "HAS_LIVE_METRIC"
+        elif not url:
+            bcode = "NO_URL_PLACEHOLDER"
+        else:
+            bcode = "MANUAL_BACKLOG"
+        ms = s.get("manual_status")
+        manual_priority = bcode == "MANUAL_BACKLOG" and (bool(ms) or (isinstance(y, int) and y >= 2023))
+        bmeta = BLOCKED_BUCKET_MAP[bcode]
+        extra = ""
+        if bcode == "HAS_OK_PEER":
+            extra = f"同校同届已有 ok 行（URL：{ok_peer.get('official_url') or '—'}），无需因本条重复下载。"
+        elif bcode == "HAS_LIVE_METRIC":
+            extra = f"该校该届已有 {lc} 条存活校级指标在库。"
+        elif bcode == "NO_URL_PLACEHOLDER":
+            extra = str(s.get("error") or "本条未记录 official_url/pdf_url")
+        if sy_count[k] > 1:
+            extra += f"（同一校届共有 {sy_count[k]} 条受阻记录）"
+        items.append({
+            "status_index": i,
+            "school_id": sid_by_name.get(sch),
+            "school_name": sch,
+            "grad_year": y,
+            "status": s.get("status"),
+            "category": cat,
+            "bucket": bcode,
+            "bucket_label": bmeta["label"],
+            "detail": bmeta["detail"],
+            "extra_note": extra.strip(),
+            "official_url": url,
+            "terminal_reason": s.get("terminal_reason"),
+            "manual_status": ms,
+            "manual_next": s.get("manual_next"),
+            "live_school_metric_count": lc,
+            "has_ok_peer": ok_peer is not None,
+            "same_sy_blocked_rows": sy_count[k],
+            "manual_priority": manual_priority,
+        })
+
+    bucket_order = [b["code"] for b in BLOCKED_BUCKETS]
+    by_bucket = []
+    for bc in bucket_order:
+        sub = [x for x in items if x["bucket"] == bc]
+        by_bucket.append({
+            "code": bc, "label": BLOCKED_BUCKET_MAP[bc]["label"],
+            "rows": len(sub),
+            "unique_school_years": len({(x["school_name"], x["grad_year"]) for x in sub}),
+            "schools": len({x["school_name"] for x in sub}),
+        })
+    by_cat: dict[str, int] = {}
+    for x in items:
+        by_cat[x["category"]] = by_cat.get(x["category"], 0) + 1
+
+    try:
+        review_doc = json.loads(BACKLOG_REVIEW.read_text(encoding="utf-8"))
+        inbox_review = review_doc.get("inbox_review") or []
+    except (OSError, json.JSONDecodeError):
+        inbox_review = []
+
+    uniq_sy = {(x["school_name"], x["grad_year"]) for x in items}
+    note = ("本表把 status 台账里 status 为 no_pdf_link / pdf_error / image_pdf 的行按「是否已有成功行、"
+            "库内是否已有校级指标、是否有入口 URL」离线分桶。多数重复行和占位行不需要人工重复下载；"
+            "真正需人工浏览器补件的是「有入口但自动取不到」且非历史冻结优先的届次。"
+            "本表只读展示、不改 status 台账；人工下载 PDF 请命名 <校名>_<届次>.pdf 放入 "
+            "data/employment/reports/inbox/ 后走 etl/employment_manual_ingest.py（先 scan/plan 看放行，拍板后再入库）。")
+    return {
+        "total_rows": len(items),
+        "unique_school_years": len(uniq_sy),
+        "unique_schools": len({x["school_name"] for x in items}),
+        "manual_priority_rows": sum(1 for x in items if x["manual_priority"]),
+        "manual_priority_unique_school_years": len({(x["school_name"], x["grad_year"])
+                                                    for x in items if x["manual_priority"]}),
+        "by_bucket": by_bucket,
+        "by_category": [{"category": c, "rows": n}
+                        for c, n in sorted(by_cat.items(), key=lambda kv: -kv[1])],
+        "items": items,
+        "inbox_review": inbox_review,
+        "note": note,
+    }
 
 
 def _reason_of(note: str) -> str:
@@ -306,8 +493,87 @@ def _pending_verification(con, school_name: str | None = None) -> list[dict[str,
 GRAD_YEAR_BANDS = ("2026", "2025", "2024", "2023")
 
 
+def _history_closure(con, school_name: str | None = None) -> dict[str, Any]:
+    """读取 status='autoclosed' 的历史结案记录（只读，不回填当前缺口归因）。
+
+    - `covered_by_live`：该 (校, 届) 后续已有存活校级指标（例如 G-19 裁决回原件入库），
+      避免把已补上的年份仍说成「无数据」。
+    - 不写 `blocked`/`terminal_reason`，也不进 `_blocked_urls()`，因此不会把
+      2019–2022 的结案理由误当成 2026 在浙招生的「原件取不到」原因。
+    """
+    try:
+        rows = json.loads((ROOT / "data" / "employment" /
+                           "employment_report_status.json").read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        rows = []
+    names = {r["school_id"]: r["name"] for r in con.execute(
+        "SELECT school_id, name FROM core_school").fetchall()}
+    sid_by_name = {v: k for k, v in names.items()}
+    live_sy = set()
+    for sid, y in con.execute(
+            f"SELECT DISTINCT school_id, grad_year FROM ref_employment_metric "
+            f"WHERE {LIVE} AND grad_year IS NOT NULL").fetchall():
+        nm = names.get(sid)
+        if nm:
+            live_sy.add((nm, y))
+
+    ac = [r for r in rows if r.get("status") == "autoclosed"
+          and (not school_name or r.get("school") == school_name)]
+    items: list[dict[str, Any]] = []
+    by_reason: dict[str, dict[str, Any]] = {}
+    scope_counts: dict[str, int] = {}
+    for r in sorted(ac, key=lambda x: (-int(x.get("grad_year") or 0),
+                                       str(x.get("school") or ""))):
+        code = str(r.get("close_reason") or "")
+        meta = HISTORY_CLOSE_MAP.get(code)
+        y = r.get("grad_year")
+        sch = str(r.get("school") or "")
+        covered = (sch, y) in live_sy
+        scope = str(r.get("close_scope") or "")
+        scope_counts[scope] = scope_counts.get(scope, 0) + 1
+        agg = by_reason.setdefault(code, {
+            "code": code, "label": meta["label"] if meta else (code or "未标原因"),
+            "rows": 0, "covered_by_live_rows": 0, "schools_set": set()})
+        agg["rows"] += 1
+        agg["schools_set"].add(sch)
+        if covered:
+            agg["covered_by_live_rows"] += 1
+        items.append({
+            "school_id": sid_by_name.get(sch),
+            "school_name": sch,
+            "grad_year": y,
+            "title": r.get("title") or "",
+            "close_reason": code,
+            "close_reason_label": meta["label"] if meta else (code or "未标原因"),
+            "close_note": r.get("close_note") or (meta["detail"] if meta else ""),
+            "alternative": meta["alternative"] if meta else "校方就业质量报告原件",
+            "close_scope": scope,
+            "closed_at": r.get("closed_at") or "",
+            "official_url": r.get("official_url") or r.get("pdf_url") or "",
+            "covered_by_live": covered,
+        })
+    by_reason_list = []
+    for v in sorted(by_reason.values(), key=lambda x: -x["rows"]):
+        schools_n = len(v.pop("schools_set"))
+        by_reason_list.append({**v, "schools": schools_n})
+
+    note = ("2019–2022 历史届次批量抽取已于 2026-12-24 结案冻结（另有 2 条其它年份同批结案）："
+            "以下报告曾进入队列，但因验证码/网络阻断、正文过短、未解析出指标或全部被口径闸门拒收"
+            "等原因结案，不再挂在「待处理」里。结案记录不作为 2026 届缺口原因，"
+            "不代表学校当前没有就业数据；人工浏览器合法下载原件放入 "
+            "data/employment/reports/inbox/<校名>_<届次>.pdf 的通道仍保留。")
+    return {
+        "total_rows": len(items),
+        "total_schools": len({x["school_name"] for x in items}),
+        "close_scope_counts": scope_counts,
+        "by_reason": by_reason_list,
+        "items": items,
+        "note": note,
+    }
+
+
 def _year_availability(con, school_id: str) -> list[dict[str, Any]]:
-    """该校各届就业数据的可用性：能核到几届、哪几届被阻断。"""
+    """该校各届就业数据的可用性：能核到几届、哪几届被阻断、哪几届历史抽取已结案。"""
     try:
         rows = json.loads((ROOT / "data" / "employment" /
                            "employment_report_status.json").read_text(encoding="utf-8"))
@@ -320,6 +586,11 @@ def _year_availability(con, school_id: str) -> list[dict[str, Any]]:
     sname = name[0]
     blocked_years = {r.get("grad_year"): r for r in rows
                      if r.get("school") == sname and r.get("terminal_reason")}
+    ac_by_year: dict[Any, list[dict[str, Any]]] = {}
+    for r in rows:
+        if (r.get("school") == sname and r.get("status") == "autoclosed"
+                and r.get("grad_year") is not None):
+            ac_by_year.setdefault(r.get("grad_year"), []).append(r)
     live_years = {r[0] for r in con.execute(
         "SELECT DISTINCT grad_year FROM ref_employment_metric WHERE school_id=? "
         "AND grad_year IS NOT NULL", (school_id,)).fetchall()}
@@ -329,18 +600,26 @@ def _year_availability(con, school_id: str) -> list[dict[str, Any]]:
         "AND coalesce(note,'') NOT LIKE '%[QUARANTINED]%' "
         "AND coalesce(note,'') NOT LIKE '%[SUPERSEDED]%'", (school_id,)).fetchall()}
     out: list[dict[str, Any]] = []
-    years = sorted({*live_years, *blocked_years.keys()}, reverse=True)
+    years = sorted({*live_years, *blocked_years.keys(), *ac_by_year.keys()}, reverse=True)
     for y in years:
         if y is None:
             continue
         b = blocked_years.get(y)
+        acs = ac_by_year.get(y, [])
+        reasons = sorted({str(a.get("close_reason") or "") for a in acs} - {""})
+        labels = [HISTORY_CLOSE_MAP[c]["label"] for c in reasons if c in HISTORY_CLOSE_MAP]
         out.append({
             "grad_year": y,
             "available": y in live_years,
+            # blocked / terminal_reason 仍然只认站点级当前阻断，autoclosed 不混入。
             "blocked": bool(b),
             "terminal_reason": (b or {}).get("terminal_reason"),
             "manual_status": (b or {}).get("manual_status"),
             "manual_next": (b or {}).get("manual_next"),
+            "autoclosed": bool(acs),
+            "autoclosed_count": len(acs),
+            "close_reasons": reasons,
+            "close_reason_labels": labels,
         })
     return out
 
@@ -529,6 +808,7 @@ def summary(limit: int = 200) -> dict[str, Any]:
         # ---- 压线单元：位次未公布，不是漏数据，更不是可以补一个位次 ----
         # 与「就业缺口」正交，独立一层，避免把两类「不知道」混成一句话。
         line = line_units.summary(con, 2026)
+        history_closure = _history_closure(con)
 
         items.sort(key=lambda x: (-x["missing_rows"], x["school_name"]))
         # 覆盖缺口是独立的一层：上面那张表讲「隔离了多少行」，这里讲
@@ -574,6 +854,8 @@ def summary(limit: int = 200) -> dict[str, Any]:
             "website": {"gap": site_gap,
                         "note": "无官网地址的院校无法回源核验章程与招生信息。"},
             "line_units": line,
+            "history_closure": history_closure,
+            "blocked_backlog": _blocked_backlog(con),
             "major_gap": major_gap,
             "items": items[:limit],
             "total_items": len(items),
@@ -620,11 +902,17 @@ def by_school(school_id: str) -> dict[str, Any]:
                     "alternative": meta["alternative"] if meta else "",
                 })
             else:
+                detail = "" if live else "我们还没有采集到该校该口径的报告原件。"
+                if scope == "校级" and not live:
+                    hc_n = _history_closure(con, s["name"])["total_rows"]
+                    if hc_n:
+                        detail += (f"另有 {hc_n} 条历史报告已进入批量抽取结案（不再挂在待处理队列），"
+                                   "结案原因见下方「历史报告结案记录」。")
                 out["employment"].append({
                     "scope": scope, "live_rows": live, "quarantined_rows": 0,
                     "reason_code": "OK" if live else "NONE",
                     "reason_label": "有数据" if live else "未收录",
-                    "detail": "" if live else "我们还没有采集到该校该口径的报告原件。",
+                    "detail": detail,
                     "alternative": "校方就业质量报告原件",
                 })
         # ---- 专业级覆盖：这所学校 2026 在浙招生的专业里，有几个能核到专业级数值 ----
@@ -668,6 +956,7 @@ def by_school(school_id: str) -> dict[str, Any]:
         # 滁州学院 2024 有校方原件入库、2025 官网明示暂不公开，
         # 只报一个 terminal_reason 会让家长以为该校没有任何就业数据。
         out["grad_years"] = _year_availability(con, school_id)
+        out["history_closure"] = _history_closure(con, s["name"])
 
         # 待核实冲突：库内值与候选不一致、双方都不能直接采信（审计「需回原件」）。
         out["pending_verification"] = _pending_verification(con, s["name"])

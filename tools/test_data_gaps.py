@@ -370,6 +370,151 @@ def check_pending_verification() -> None:
     ok("d.resolved_verification" in html, "单校缺口查询展示已订正冲突")
 
 
+def check_autoclosed_consumption() -> None:
+    """历史届次 autoclosed：缺口页消费并展示结案原因，但绝不污染当前缺口归因。"""
+    print("=== 8e. 历史届次 autoclosed 结案层 ===")
+    import sys as _sys
+    _sys.path.insert(0, str(ROOT / "tools"))
+    import status_hist_close as shc  # noqa: E402
+
+    raw = json.loads((ROOT / "data" / "employment" / "employment_report_status.json")
+                     .read_text(encoding="utf-8"))
+    ac_expected = [r for r in raw if r.get("status") == "autoclosed"]
+
+    s = gaps.summary()
+    hc = s.get("history_closure") or {}
+    items = hc.get("items") or []
+    ok(bool(ac_expected), f"台账有 autoclosed 记录（{len(ac_expected)} 条）")
+    ok(hc.get("total_rows") == len(ac_expected) and len(items) == len(ac_expected),
+       f"缺口页透出全部 autoclosed（{hc.get('total_rows')} / {len(ac_expected)}）")
+    ok(hc.get("total_schools") == len({r.get("school") for r in ac_expected}),
+       f"已结案院校数一致（{hc.get('total_schools')}）")
+    ok(sum(b["rows"] for b in (hc.get("by_reason") or [])) == hc.get("total_rows"),
+       "按结案原因聚合之和 = autoclosed 总数")
+    codes = {b["code"] for b in (hc.get("by_reason") or [])}
+    ok(codes <= set(shc.CLOSE_REASONS), f"结案原因码都在 status_hist_close 封闭码表内（{codes}）")
+    ok({x["code"] for x in s["catalog"].get("history_close", [])} == set(shc.CLOSE_REASONS),
+       "前端图例 history_close 码表与 status_hist_close 一致")
+    ok(all(it.get("school_id") and it.get("close_reason") in shc.CLOSE_REASONS
+           and it.get("close_reason_label") and it.get("close_note") for it in items),
+       "每条结案记录带 school_id / 封闭原因码 / 中文原因 / 说明")
+    ok(all("terminal_reason" not in it and "blocked" not in it for it in items),
+       "结案条目本身不携带 terminal_reason/blocked 字段")
+
+    # 运城学院 2020：原 need_original 结案行保留，但后续裁决 0.43 已入库 → 标 available + covered_by_live
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    try:
+        yuncheng = con.execute(
+            "SELECT school_id FROM core_school WHERE name='运城学院'").fetchone()
+        # 找一个「有 autoclosed、但全无任何 terminal_reason」的学校验证零污染
+        clean_sid = None
+        for r in items:
+            cand_sname = r["school_name"]
+            if any(s.get("school") == cand_sname and s.get("terminal_reason") for s in raw):
+                continue
+            row = con.execute("SELECT school_id FROM core_school WHERE name=?",
+                              (cand_sname,)).fetchone()
+            if row:
+                clean_sid = row[0]
+                break
+    finally:
+        con.close()
+
+    if yuncheng:
+        d = gaps.by_school(yuncheng[0])
+        y20 = {g["grad_year"]: g for g in (d.get("grad_years") or [])}.get(2020) or {}
+        ok(y20.get("available") is True and y20.get("autoclosed") is True,
+           "运城 2020 同时标 available（裁决值已入库）与 autoclosed（历史行结案事实）")
+        hc20 = [x for x in (d.get("history_closure") or {}).get("items", [])
+                if x.get("grad_year") == 2020]
+        ok(bool(hc20) and all(x.get("covered_by_live") is True for x in hc20),
+           "运城 2020 结案记录标 covered_by_live=True，不误导为仍无数据")
+
+    if clean_sid:
+        d2 = gaps.by_school(clean_sid)
+        gy2 = d2.get("grad_years") or []
+        ok(d2.get("attempt") is None, "纯 autoclosed 学校 attempt 为空，不被误判为当前站点阻断")
+        ok(all(not g.get("blocked") and not g.get("terminal_reason")
+               for g in gy2 if g.get("autoclosed")),
+           "纯 autoclosed 届次 blocked=False 且 terminal_reason 为空")
+        ok((d2.get("history_closure") or {}).get("total_rows", 0) > 0
+           and all(g.get("autoclosed") for g in gy2 if g.get("autoclosed")),
+           "单校接口 history_closure 与 grad_years 同步带出结案状态")
+
+    html = (ROOT / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+    ok("id=\"gaps-hist-rows\"" in html and "function renderHistoryClosed" in html,
+       "前端有历史结案卡片、原因/校名筛选与表格")
+    ok("d.history_closure" in html and "y.autoclosed" in html,
+       "单校缺口查询与届次可用性均展示 autoclosed")
+    ok("不代表 2026 届缺报告" in html or "不作为 2026 届缺口原因" in html,
+       "界面明写历史结案不等于 2026 届当前缺口")
+
+
+def check_blocked_backlog() -> None:
+    """受阻台账分桶：56 行去重、已有 ok/存活值不假报缺口、inbox 核验结果界面可查。"""
+    print("=== 8f. 受阻报告台账去重与人工补件层 ===")
+    raw = json.loads((ROOT / "data" / "employment" / "employment_report_status.json")
+                     .read_text(encoding="utf-8"))
+    expected_rows = [r for r in raw
+                     if r.get("status") in ("no_pdf_link", "pdf_error", "image_pdf")]
+    s = gaps.summary()
+    bl = s.get("blocked_backlog") or {}
+    items = bl.get("items") or []
+    ok(bl.get("total_rows") == len(expected_rows) and len(items) == len(expected_rows),
+       f"受阻台账行数与 status 台账一致（{bl.get('total_rows')}）")
+    ok(bl.get("unique_school_years") == len({(r.get("school"), r.get("grad_year"))
+                                             for r in expected_rows}),
+       f"去重校届数正确（{bl.get('unique_school_years')}）")
+    ok(sum(b["rows"] for b in bl.get("by_bucket") or []) == bl.get("total_rows"),
+       "各分桶行数之和 = 受阻台账总数")
+    ok(sum(c["rows"] for c in bl.get("by_category") or []) == bl.get("total_rows"),
+       "各受阻类型行数之和 = 受阻台账总数")
+    codes = {b["code"] for b in (bl.get("by_bucket") or [])}
+    ok({x["code"] for x in s["catalog"].get("blocked_bucket", [])} ==
+       {"HAS_OK_PEER", "HAS_LIVE_METRIC", "NO_URL_PLACEHOLDER", "MANUAL_BACKLOG"},
+       "分桶字典封闭且四类齐全")
+    ok(codes <= {b["code"] for b in s["catalog"]["blocked_bucket"]},
+       "实际出现的分桶码均在字典内")
+    ok(all(it["bucket"] != "MANUAL_BACKLOG" or (it["official_url"]
+                                              and not it["has_ok_peer"]
+                                              and it["live_school_metric_count"] == 0)
+           for it in items),
+       "「需人工判断补件」桶全部有入口 URL 且无同校同届 ok/存活校级指标")
+    ok(all(it["official_url"] == "" for it in items if it["bucket"] == "NO_URL_PLACEHOLDER"),
+       "无 URL 占位桶全部 official_url 为空")
+    ok(all((it.get("attempt") is None or it.get("bucket")) for it in items),
+       "受阻台账独立成层，不覆盖现有缺口 attempt 结构")
+    ok(bl.get("manual_priority_rows") == sum(1 for it in items if it.get("manual_priority"))
+       and bl["manual_priority_unique_school_years"] >= 1,
+       f"人工补件优先计数自洽（{bl.get('manual_priority_rows')} 行 / "
+       f"{bl.get('manual_priority_unique_school_years')} 校届）")
+    inbox = bl.get("inbox_review") or []
+    ok(len(inbox) == 2 and {x.get("verdict") for x in inbox} ==
+       {"SKIP_ALREADY_OK", "APPLIED"},
+       "inbox 两份本地 PDF 的核验结论已带出（河南科技已拍板入库）")
+    mc_item = next((y for y in inbox if y.get("metric_candidate")), {})
+    mc = mc_item.get("metric_candidate") or {}
+    ok(bool(mc) and mc.get("value_num") == 95.64 and mc.get("school_id")
+       and (mc_item.get("applied") or {}).get("metric_id") == 545,
+       "河南科技学院 2023 年终 95.64 台账带 school_id 与已入库 metric_id 545")
+    con = sqlite3.connect(f"file:{DB}?mode=ro", uri=True)
+    try:
+        row545 = con.execute(
+            "SELECT value_num, level_scope, school_id FROM ref_employment_metric "
+            "WHERE metric_id=545").fetchone()
+    finally:
+        con.close()
+    ok(bool(row545) and abs(row545[0] - 95.64) < 1e-9 and row545[1] == "全体"
+       and row545[2] == mc.get("school_id"),
+       "活库 metric 545 读回 = 河南科技学院 2023 全体 95.64")
+
+    html = (ROOT / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+    ok("id=\"gaps-bl-rows\"" in html and "function renderBlockedBacklog" in html
+       and "gaps-bl-bucket" in html, "前端受阻台账有筛选下拉、校名输入与表格")
+    ok("gaps-bl-inbox" in html and "x.verdict === 'APPLIED'" in html,
+       "前端展示 inbox 核验结果，并按 verdict 切换「已拍板入库 / 待拍板候选」标签")
+
+
 def main() -> int:
     before = _fp()
     s = check_summary()
@@ -379,6 +524,8 @@ def main() -> int:
     check_line_units()
     check_grad_year_availability()
     check_pending_verification()
+    check_autoclosed_consumption()
+    check_blocked_backlog()
     check_frontend_entry()
     print("=== 9. 只读性 ===")
     after = _fp()

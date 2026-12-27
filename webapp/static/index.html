@@ -484,6 +484,33 @@
       <div style="margin-top:10px"><button class="btn ghost sm" onclick="document.querySelector('.tab[data-view=line]').click()">逐条查看压线单元 ↗</button></div>
     </div>
     <div class="card">
+      <h2>就业报告受阻台账 · 去重与人工补件清单</h2>
+      <div class="hint" id="gaps-bl-note" style="line-height:1.8"></div>
+      <div class="stats" id="gaps-bl-stats" style="margin-top:12px"></div>
+      <div id="gaps-bl-inbox" class="hint" style="margin-top:10px; line-height:1.85"></div>
+      <div style="margin-top:12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+        <select id="gaps-bl-bucket" onchange="renderBlockedBacklog()" style="padding:8px 10px"></select>
+        <input id="gaps-bl-q" placeholder="按校名筛选受阻记录" oninput="renderBlockedBacklog()" style="flex:1; min-width:220px; padding:8px 10px">
+      </div>
+      <div class="wrap" style="margin-top:10px; max-height:420px; overflow:auto"><table>
+        <thead><tr><th>院校</th><th>届次</th><th>分桶 / 受阻类型</th><th>离线核查结论与人工进度</th><th>入口与下一步</th></tr></thead>
+        <tbody id="gaps-bl-rows"><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <h2>历史届次报告批量抽取 · 已结案</h2>
+      <div class="hint" id="gaps-hist-note" style="line-height:1.8"></div>
+      <div class="stats" id="gaps-hist-stats" style="margin-top:12px"></div>
+      <div style="margin-top:12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap">
+        <select id="gaps-hist-reason" onchange="renderHistoryClosed()" style="padding:8px 10px"></select>
+        <input id="gaps-hist-q" placeholder="按校名筛选已结案记录" oninput="renderHistoryClosed()" style="flex:1; min-width:220px; padding:8px 10px">
+      </div>
+      <div class="wrap" style="margin-top:10px; max-height:360px; overflow:auto"><table>
+        <thead><tr><th>院校</th><th>届次</th><th>结案原因</th><th>我们试到什么 / 为什么结案</th><th>后续怎么核</th></tr></thead>
+        <tbody id="gaps-hist-rows"><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+      </table></div>
+    </div>
+    <div class="card">
       <h2>就业指标冲突 · 待核实</h2>
       <div class="hint" style="line-height:1.8">
         下列就业指标的<b>库内值与候选值不一致</b>，且双方都不能直接采信（可能是第三方转载、
@@ -1371,6 +1398,50 @@ const GAP_ATTEMPT_CN = {waf_403:'站点反爬（403）', captcha_gate:'验证码
 /* 人工过闸进度与阻断原因正交：前者说人做到哪，后者说自动化为什么取不到。 */
 const GAP_MANUAL_CN = {pending:'待人工过闸', dropped_in:'原件已落地，待核验',
                        abandoned:'已放弃人工过闸'};
+let GAPS_HIST_ITEMS = [];
+let GAPS_BL_ITEMS = [];
+function renderBlockedBacklog() {
+  const box = $('#gaps-bl-rows');
+  if (!box) return;
+  const bc = ($('#gaps-bl-bucket')?.value || '').trim();
+  const q = ($('#gaps-bl-q')?.value || '').trim();
+  const list = GAPS_BL_ITEMS.filter(it =>
+    (bc === '__priority' ? it.manual_priority : (!bc || it.bucket === bc)) &&
+    (!q || (it.school_name || '').includes(q)));
+  const MCN = GAP_MANUAL_CN;
+  box.innerHTML = list.map(it => `
+    <tr>
+      <td>${esc(it.school_name)}<div class="hint">${esc(it.school_id || '')}</div></td>
+      <td class="num">${esc(it.grad_year ?? '—')}</td>
+      <td><span class="pill ${it.bucket === 'MANUAL_BACKLOG' ? 'warn' : ''}">${esc(it.bucket_label)}</span>
+        <div class="hint">${esc(it.category)}</div></td>
+      <td class="hint">${esc(it.extra_note || it.detail)}
+        ${it.manual_status ? `<br><span class="flag ${it.manual_status === 'pending' ? 'warn' : 'ok'}">${esc(MCN[it.manual_status] || it.manual_status)}</span> <span class="muted">${esc(it.manual_next || '')}</span>` : ''}
+        ${it.manual_priority && !it.manual_status ? '<br><span class="flag">近届（2023+）人工补件优先候选</span>' : ''}</td>
+      <td class="hint">${it.official_url ? `<a href="${esc(it.official_url)}" target="_blank" rel="noopener">原始入口 ↗</a>` : '<span class="muted">本条无 URL</span>'}</td>
+    </tr>`).join('') || '<tr><td colspan="5" class="muted">没有符合筛选条件的记录</td></tr>';
+}
+function renderHistoryClosed() {
+  const box = $('#gaps-hist-rows');
+  if (!box) return;
+  const rc = ($('#gaps-hist-reason')?.value || '').trim();
+  const q = ($('#gaps-hist-q')?.value || '').trim();
+  const list = GAPS_HIST_ITEMS.filter(it =>
+    (!rc || it.close_reason === rc) && (!q || (it.school_name || '').includes(q)));
+  box.innerHTML = list.slice(0, 200).map(it => `
+    <tr>
+      <td>${esc(it.school_name)}<div class="hint">${esc(it.school_id || '')}</div></td>
+      <td class="num">${esc(it.grad_year ?? '—')}</td>
+      <td><span class="pill warn">${esc(it.close_reason_label)}</span>
+        ${it.covered_by_live ? '<div class="hint"><span class="flag ok">该届已有存活指标入库</span></div>' : ''}</td>
+      <td class="hint">${esc(it.close_note || '')}
+        ${it.official_url ? `<br><a href="${esc(it.official_url)}" target="_blank" rel="noopener">曾试过的原页 ↗</a>` : ''}</td>
+      <td class="hint">${esc(it.alternative || '校方就业质量报告原件')}</td>
+    </tr>`).join('') || '<tr><td colspan="5" class="muted">没有符合筛选条件的结案记录</td></tr>';
+  if (list.length > 200) {
+    box.insertAdjacentHTML('beforeend', `<tr><td colspan="5" class="hint">共筛出 ${fmt(list.length)} 条，仅显示前 200 条，请加校名或原因条件缩小范围。</td></tr>`);
+  }
+}
 async function loadGaps(force) {
   if (GAPS_LOADED && !force) return;
   const rows = $('#gaps-rows');
@@ -1503,6 +1574,58 @@ async function loadGaps(force) {
                ${it.attempt.manual_next ? `<br><span class="muted">${esc(it.attempt.manual_next)}</span>` : ''}` : ''}`
           : '—'}</td>
       </tr>`).join('') || '<tr><td colspan="6" class="muted">当前没有隔离缺口</td></tr>';
+
+    // ---- 受阻台账 56 行离线分桶 + inbox 只读核验结果 ----
+    const bl = g.blocked_backlog || {};
+    GAPS_BL_ITEMS = bl.items || [];
+    $('#gaps-bl-note').textContent = bl.note || '';
+    $('#gaps-bl-stats').innerHTML = `
+      <div class="stat"><div class="v">${fmt(bl.total_rows || 0)}</div><div class="l">受阻状态行（去重后 ${fmt(bl.unique_school_years || 0)} 校届 / ${fmt(bl.unique_schools || 0)} 校）</div></div>
+      <div class="stat"><div class="v">${fmt(bl.manual_priority_unique_school_years || 0)}</div><div class="l">近届(2023+)或已在人工清单 · 需人工判断补件</div></div>` +
+      (bl.by_bucket || []).map(b =>
+        `<div class="stat"><div class="v">${fmt(b.rows)}</div><div class="l">${esc(b.label)}（${fmt(b.unique_school_years)} 校届）</div></div>`).join('');
+    const bsel = $('#gaps-bl-bucket');
+    if (bsel) {
+      const cur = bsel.value || '';
+      bsel.innerHTML = `<option value="">全部受阻记录（${fmt(bl.total_rows || 0)} 行）</option>` +
+        `<option value="__priority">仅看人工补件优先（${fmt(bl.manual_priority_rows || 0)} 行）</option>` +
+        (bl.by_bucket || []).map(b => `<option value="${esc(b.code)}">${esc(b.label)}（${fmt(b.rows)} 行）</option>`).join('');
+      bsel.value = cur;
+    }
+    const inboxHtml = (bl.inbox_review || []).map(x => {
+      let mc = '';
+      if (x.metric_candidate) {
+        const m = x.metric_candidate;
+        mc = (x.verdict === 'APPLIED' && x.applied)
+          ? `<br><span class="flag ok">已拍板入库 · metric_id ${esc(x.applied.metric_id)}：${esc(m.school)} ${esc(m.grad_year)} 届 ${esc(m.level_scope)} 毕业去向落实率 ${esc(m.value_num)}%</span>`
+          : `<br><span class="pill warn">待拍板候选：${esc(m.school)} ${esc(m.grad_year)} 届 ${esc(m.level_scope)} 毕业去向落实率 ${esc(m.value_num)}%</span>`;
+      }
+      return `<div style="padding:8px 10px; border:1px dashed var(--line); border-radius:8px; margin-bottom:8px">
+        <b>inbox 本地原件核验 · ${esc(x.file.split('/').pop())}</b> → ${esc(x.verdict_label)}${mc}
+        <br><span class="muted">${esc(x.detail)}</span>
+        <br><span class="muted">下一步：${esc(x.next_action)}</span>
+        ${x.source_url || (x.metric_candidate && x.metric_candidate.source_url) ? ` <a href="${esc(x.source_url || x.metric_candidate.source_url)}" target="_blank" rel="noopener">校方来源 ↗</a>` : ''}
+      </div>`;
+    }).join('');
+    $('#gaps-bl-inbox').innerHTML = inboxHtml ? `<div><b>本地 inbox 滞留原件只读核验（不自动入库）</b></div>${inboxHtml}` : '';
+    renderBlockedBacklog();
+
+    // ---- 历史届次批量抽取结案（autoclosed）：可查询但不混入当前缺口 ----
+    const hc = g.history_closure || {};
+    GAPS_HIST_ITEMS = hc.items || [];
+    $('#gaps-hist-note').textContent = hc.note || '';
+    $('#gaps-hist-stats').innerHTML = `
+      <div class="stat"><div class="v">${fmt(hc.total_rows || 0)}</div><div class="l">已结案历史抽取记录（${fmt(hc.total_schools || 0)} 校）</div></div>` +
+      (hc.by_reason || []).slice(0, 5).map(b =>
+        `<div class="stat"><div class="v">${fmt(b.rows)}</div><div class="l">${esc(b.label)}</div></div>`).join('');
+    const sel = $('#gaps-hist-reason');
+    if (sel) {
+      const cur = sel.value || '';
+      sel.innerHTML = '<option value="">全部结案原因</option>' +
+        (hc.by_reason || []).map(b => `<option value="${esc(b.code)}">${esc(b.label)}（${fmt(b.rows)}）</option>`).join('');
+      sel.value = cur;
+    }
+    renderHistoryClosed();
     GAPS_LOADED = true;
   } catch (err) {
     rows.innerHTML = `<tr><td colspan="6" class="muted">加载失败：${esc(err.message)}</td></tr>`;
@@ -1583,6 +1706,10 @@ async function gapLookup() {
     const gy = d.grad_years || [];
     const gyHtml = gy.length ? `<br><span class="muted">就业数据届次：</span>` + gy.map(y => {
       if (y.available) return `<span class="flag ok">${esc(y.grad_year)}届 已入库</span>`;
+      if (y.autoclosed) {
+        const whyAc = (y.close_reason_labels || []).join('、') || '历史抽取已结案';
+        return `<span class="flag" title="${esc(whyAc)}">${esc(y.grad_year)}届 历史已结案</span>`;
+      }
       const why = GAP_ATTEMPT_CN[y.terminal_reason] || y.terminal_reason || '未取得';
       return `<span class="flag warn">${esc(y.grad_year)}届 ${esc(why)}</span>`;
     }).join(' ') + (gy.some(y => y.available && y.blocked)
@@ -1598,6 +1725,11 @@ async function gapLookup() {
       ${mc.attempt?.manual_status ? `<br><span class="flag ${mc.attempt.manual_status === 'pending' ? 'warn' : 'ok'}">${esc(GAP_MANUAL_CN[mc.attempt.manual_status] || mc.attempt.manual_status)}</span>
         ${mc.attempt.manual_next ? `<span class="muted"> · ${esc(mc.attempt.manual_next)}</span>` : ''}` : ''}
       ${layers ? `<br><span class="muted">${layers}</span>` : ''}
+      ${(d.history_closure?.items || []).length ? (() => {
+        const hci = d.history_closure.items;
+        return `<br><span class="flag">历史报告批量抽取已结案 ${fmt(d.history_closure.total_rows)} 条</span>
+          <span class="muted">${hci.slice(0, 8).map(x => `${esc(x.grad_year)}届 ${esc(x.close_reason_label)}${x.covered_by_live ? '（该届后续已有存活指标）' : ''}`).join('；')}${hci.length > 8 ? ` 等 ${hci.length} 条（可在上方「历史届次报告批量抽取」按校名筛出全部）` : ''}。这些历史记录已结案、不再挂在待处理队列，也不代表 2026 届缺报告。</span>`;
+      })() : ''}
       ${(d.pending_verification || []).length
         ? `<br><span class="flag warn">待核实冲突 ${d.pending_verification.length} 项</span>
            <span class="muted">${d.pending_verification.map(x => `${esc(x.grad_year)}届 ${esc(x.metric_label)}（库内 ${fmt((x.db_values || [])[0])} / 候选 ${(x.candidate_values || []).map(v => fmt(v)).join('、')}）`).join('；')}；库内值与候选不一致，均未采信。</span>`
@@ -1924,7 +2056,7 @@ async function loadReport() {
           <tbody>${seRows.join('')}</tbody></table></div>
         <div class="hint" style="margin-top:8px">校级指标只反映该校整体，
           <b>不代表您报的这个专业的就业情况</b>；专业级命中不了就写未收录，不用校级数顶替。
-          标有「离校快照·非年终」的数值取自校方 8/31 离校口径报告，<b>仅作同口径参考，不与年终值比较、不冒充年终口径</b>。</div>
+          标有「离校快照」标签的数值为方案 B 带标注放行的境内升学率（含 8/31 离校快照与报告未写明截止日两类），<b>均非年终值，仅作同口径参考，不与年终值比较、不冒充年终口径</b>。</div>
       </div>` : '';
 
     // 校级就业数据届次可用性：某届没发布 ≠ 这所学校没有任何就业数据。
