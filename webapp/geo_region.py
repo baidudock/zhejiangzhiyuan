@@ -48,6 +48,10 @@ for _full in PROVINCE_BY_CODE.values():
     PROVINCE_ALIASES[_full] = _full
     PROVINCE_ALIASES[_short_name(_full)] = _full
 ALL_PROVINCE_SET: frozenset[str] = frozenset(PROVINCES) | {OVERSEAS_PROVINCE}
+# 省份短名集合（北京/浙江/内蒙古/广西/西藏/宁夏/新疆/香港/澳门/台湾）：
+# `school_location.province` 的取值口径，也是 BB98 常驻守卫的白名单来源。
+SHORT_PROVINCES: frozenset[str] = frozenset(
+    _short_name(f) for f in PROVINCE_BY_CODE.values())
 
 # SX 占位代码院校（全量扫描 2021–2026 一段本科共 33 所）：按实际办学地省份映射
 # 注意：city 字段对部分分校写的是本部城市，因此这里显式逐所核定，不盲从 city。

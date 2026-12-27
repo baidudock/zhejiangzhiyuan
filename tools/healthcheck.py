@@ -2650,6 +2650,97 @@ def _physical_baseline_checks(cur: sqlite3.Cursor) -> int:
     return 0
 
 
+def _province_integrity_checks(cur: sqlite3.Cursor) -> int:
+    """BB98：省份/大区字段完整性常驻守卫（方案 B 落库后防回退）。
+
+    为什么需要它（2026-12-26/27 治理背景）：
+      历史 `core_school.province` 存的是城市名（「杭州市」），`school_location.province`
+      曾被路名误抽污染（「贺兰山西路」→山西）和城市全称混写（「北京市」）。方案 B
+      新增 `core_school.province_std` / `region_std` 干净列并定向修复后，必须有常驻
+      不变量，防止后续采集/回填/人工改库再次引入脏值或与查询层口径漂移。
+
+    断言（全部只读，任一非 0 即 FAIL）：
+      BB98a `core_school.province_std` 全量非空，且属于 `geo_region` 的 34 个标准省
+            全称或「境外」（不允许 NULL /「未标注」/ 城市名）；
+      BB98b `core_school.region_std` 全量非空，且等于 `region_for_province(province_std)`
+            （七大区 + 境外）；
+      BB98c `core_school.province_std` 与 `geo_region.province_for(school_id, moe_code)`
+            逐行一致（映射表改了必须回填库，保证查询层与库内永远同口径）；
+      BB98d `school_location.province` 非空值全部为省份短名（如「浙江」「北京」，
+            不允许城市全称/城市名/路名误抽）；NULL 行（历史无省名）不算错，不阻断。
+    """
+    root = Path(__file__).resolve().parent.parent
+    if str(root) not in sys.path:
+        sys.path.insert(0, str(root))
+    try:
+        from webapp import geo_region as G
+    except Exception as exc:  # noqa: BLE001
+        print(f"  ERROR BB98 无法加载 webapp.geo_region: {exc}")
+        return 1
+
+    fails = 0
+    has_cs = cur.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE name='core_school'").fetchone()[0]
+    cs_cols = ({r[1] for r in cur.execute("PRAGMA table_info(core_school)")}
+               if has_cs else set())
+    if has_cs and {"province_std", "region_std"} <= cs_cols:
+        rows = cur.execute(
+            "SELECT school_id, moe_code, province_std, region_std FROM core_school"
+        ).fetchall()
+        bad_p = [(s, p) for s, _, p, _ in rows
+                 if p is None or p not in G.ALL_PROVINCE_SET]
+        _report_gate(
+            "BB98a core_school.province_std 全量非空且为合法省名", len(bad_p),
+            "方案 B 口径：34 个标准省全称或「境外」，不允许 NULL /「未标注」/ 城市名",
+            [f"{s}: {p!r}" for s, p in bad_p[:5]])
+        fails += 1 if bad_p else 0
+
+        bad_r = [(s, r) for s, _, _, r in rows
+                 if r is None or r not in G.REGIONS]
+        mis_r = [(s, p, r) for s, _, p, r in rows
+                 if p in G.ALL_PROVINCE_SET and r != G.region_for_province(p)]
+        _report_gate(
+            "BB98b core_school.region_std 合法且与 province_std 大区映射一致",
+            len(bad_r) + len(mis_r),
+            "region_std 必须是七大区或「境外」，且等于 region_for_province(province_std)",
+            [f"{s}: region={r!r}" for s, r in bad_r[:5]]
+            + [f"{s}: {p} → {r!r}（应为 {G.region_for_province(p)!r}）"
+               for s, p, r in mis_r[:5]])
+        fails += 1 if (bad_r or mis_r) else 0
+
+        drift = []
+        for s, mc, p, _ in rows:
+            exp = G.province_for(s, mc)
+            exp = None if exp == G.UNKNOWN_PROVINCE else exp
+            if exp != p:
+                drift.append((s, p, exp))
+        _report_gate(
+            "BB98c core_school.province_std 与 geo_region.province_for 口径一致",
+            len(drift),
+            "映射表（moe_code 区划码 / SPECIAL_SCHOOL_PROVINCE / LEGACY_SX_PROVINCE）"
+            "改了必须回填 province_std，保证库内字段与查询层同口径",
+            [f"{s}: 库内 {p!r} ≠ province_for {e!r}" for s, p, e in drift[:5]])
+        fails += 1 if drift else 0
+    else:
+        print("  说明  BB98a-c core_school 尚无 province_std/region_std 列，跳过（旧库/未迁移副本）")
+
+    has_loc = cur.execute(
+        "SELECT COUNT(*) FROM sqlite_master WHERE name='school_location'").fetchone()[0]
+    if has_loc:
+        bad_loc = [(s, y, p) for s, y, p in cur.execute(
+            "SELECT school_id, year, province FROM school_location "
+            "WHERE province IS NOT NULL") if p not in G.SHORT_PROVINCES]
+        _report_gate(
+            "BB98d school_location.province 非空值全为省份短名", len(bad_loc),
+            "只允许省份短名（如 浙江/北京/内蒙古/香港）；城市全称/城市名/路名误抽均不允许，"
+            "NULL（历史无省名）不阻断",
+            [f"{s}/{y}: {p!r}" for s, y, p in bad_loc[:5]])
+        fails += 1 if bad_loc else 0
+    else:
+        print("  说明  BB98d school_location 表不存在，跳过")
+    return fails
+
+
 def main(strict: bool) -> int:
     if not DB.exists():
         print(f"数据库不存在：{DB}")
@@ -2791,6 +2882,8 @@ def main(strict: bool) -> int:
     fails += _employment_gate_checks(cur)
     # 国家体检基线：2003 版 token → 2026 目录别名完整性（Python 侧断言）
     fails += _physical_baseline_checks(cur)
+    # 方案 B 省份/大区完整性：province_std / region_std / school_location.province 不变量
+    fails += _province_integrity_checks(cur)
     con.close()
     print()
     print("全部通过" if not fails else f"{fails} 项异常，需排查")

@@ -142,6 +142,7 @@ NEGATIVE_TESTS = [
     "test_g06_source_status_guard.py",
     "test_school_master_guard_regression.py",
     "test_stale_gate_audit.py",
+    "test_province_integrity_guard.py",
 ]
 
 # 输出中的失败信号：抓「FAIL N (N>0)」「  FAIL  ...」明细行，排除「FAIL 0」
