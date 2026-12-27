@@ -22,10 +22,14 @@
   1. 头部「N 张表 + M 个视图」与活库一致。
   2. §9 标题里的视图数与活库一致，且 §9 列出的视图名集合 == 活库视图集合。
   3. §1–§8 每张表的行数与活库一致；活库每张表都必须出现在文档里（不漏不增）。
+     例外：`RUNTIME_GROW_TABLES`（`vol_candidate_profile` / `vol_plan` /
+     `vol_plan_slot`）是网页端保存方案的运行期表，活库只增不减；文档记
+     快照值，只要求「活库 ≥ 文档」（文档高报仍报错，其余表仍精确相等）。
   4. §10 覆盖率的百分比 == 从活库按固定口径重算的值。
   5. `core_data_inventory.json` 的 2026覆盖 / 覆盖率 == 从活库重算的值。
-  6. **合成漂移自检**：把文档/JSON 改坏 7 种方式，断言校验器必须报错
-     （守卫只会通过 = 等于没有守卫）。
+  6. **合成漂移自检**：把文档/JSON 改坏多种方式（含运行期表文档高报），
+     断言校验器必须报错（守卫只会通过 = 等于没有守卫）；运行期表活库
+     正常增长则不得误报。
 
 用法
 ----
@@ -49,6 +53,14 @@ INVENTORY = ROOT / "data" / "slim" / "core_data_inventory.json"
 PASS = 0
 FAIL = 0
 FAILS: list[str] = []
+
+# 运行期表：网页端每保存一次方案就增长（画像 +1、方案头 +1、志愿槽位 +80）。
+# 2026-12-25/26 网页端新建 2 个方案导致 BB95 误报（文档 30/17/1360 vs 活库
+# 31/18/1440）→ 文档记快照值，这三张表只要求「活库 ≥ 文档」：仍能抓文档高报
+# 或活库被删，正常增长不再阻断门禁；其余表维持精确相等。
+RUNTIME_GROW_TABLES = frozenset({
+    "vol_candidate_profile", "vol_plan", "vol_plan_slot",
+})
 
 
 def ok(cond: bool, msg: str) -> None:
@@ -359,6 +371,12 @@ def check_all(doc_text: str, inv: dict, tables: dict[str, int],
     for name, cnt in sorted(tables.items()):
         if name not in doc_tables:
             fails.append(f"文档漏列表：{name}")
+        elif name in RUNTIME_GROW_TABLES:
+            # 运行期表：文档为快照值，只允许活库 ≥ 文档；文档高报/活库被删仍报错
+            if cnt < doc_tables[name]:
+                fails.append(
+                    f"{name} 行数 文档 {doc_tables[name]} > 活库 {cnt}"
+                    "（运行期表只允许活库增长，文档不得高报）")
         elif doc_tables[name] != cnt:
             fails.append(f"{name} 行数 文档 {doc_tables[name]} ≠ 活库 {cnt}")
     for name in sorted(set(doc_tables) - set(tables)):
@@ -471,6 +489,22 @@ def synthetic_selftest(doc_text: str, inv: dict, tables: dict[str, int],
     must_catch("§10 单元总数改错",
                doc_text.replace("## 10. 2026 年 24,823 个招生单元",
                                 "## 10. 2026 年 24,822 个招生单元", 1), inv)
+    # ⑫ 运行期表：文档高报（活库 < 文档）仍必须被抓
+    m = re.search(r"(\| `vol_plan` / `vol_plan_slot` \| \d+ / )([\d,]+)( \|)",
+                  doc_text)
+    if m:
+        cur = int(m.group(2).replace(",", ""))
+        must_catch("运行期表文档高报",
+                   doc_text[:m.start(2)] + f"{cur + 1:,}" + doc_text[m.end(2):], inv)
+    else:
+        ok(False, "合成漂移自检找不到 vol_plan_slot 文档行，无法验证运行期表高报")
+    # ⑬ 运行期表活库正常增长（+1 画像 / +1 方案 / +80 槽位）不得误报
+    grown = dict(tables)
+    for t, inc in (("vol_candidate_profile", 1), ("vol_plan", 1),
+                   ("vol_plan_slot", 80)):
+        grown[t] = grown[t] + inc
+    ok(not check_all(doc_text, inv, grown, views, cov),
+       f"运行期表活库正常增长被误报：{check_all(doc_text, inv, grown, views, cov)[:2]}")
 
 
 # ---------------------------------------------------------------- 入口

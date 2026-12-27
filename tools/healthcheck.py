@@ -2396,6 +2396,9 @@ def _db_inventory_doc_alignment_synthetic(root: Path) -> list[str]:
     学科评估 35.7%/35.8%、专业级就业 1.6%/2.5%）。根因：该页数字
     既无生成器也无守卫，ETL 扩面后没人回写 —— 家长端读到的「覆盖率」
     与实际库长期不一致。
+    例外（2026-12-27）：`vol_candidate_profile` / `vol_plan` / `vol_plan_slot`
+    是网页端保存方案的运行期表（只增不减），文档记快照值，守卫只要求
+    「活库 ≥ 文档」；文档高报仍报错，其余表仍精确相等。
     """
     import subprocess
     script = root / "tools" / "test_db_inventory_doc_alignment.py"
