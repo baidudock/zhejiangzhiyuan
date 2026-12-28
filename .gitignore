@@ -38,8 +38,17 @@ data/employment/*
 *.sqlite3
 
 # 临时与中间产物
-# UI 测试（test_recommend_ui_playwright.py）固定输出截图，每次运行覆盖、不入库
+# UI 测试（test_recommend_ui_playwright.py / test_recommend_ui_supplement.py）固定输出截图，每次运行覆盖、不入库
 output/recommend_ui_picker.png
+output/recommend_patch_ui.png
+# 模拟 / 导出中间产物：可由 tools/_sim/ 或 export 脚本重生成，本地保留、不入库（文档 58 口径）
+output/sim100_all_rows.json
+output/sim100_rows_flat.json
+output/sim100_smoke.json
+output/post_patch_sim.json
+output/miss9_detail.json
+output/miss9_uncapped_check.json
+output/落榜9人_*
 .tmp/
 .tmp_*/
 tmp/
