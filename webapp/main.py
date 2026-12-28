@@ -940,6 +940,84 @@ def verify_report() -> dict[str, Any]:
         return {"error": f"报告读取失败：{exc}"}
 
 
+@app.get("/api/verify/docs-stale")
+def verify_docs_stale(cls: str | None = None,
+                      keyword: str | None = None) -> dict[str, Any]:
+    """只读返回跨文档过期数字巡检台账，支持按类别/关键字筛选（不写库、不触发重扫）。"""
+    p = ROOT / "data" / "audit" / "docs_stale_numbers_20261228.json"
+    if not p.exists():
+        return {"error": "尚无跨文档数字巡检报告。",
+                "hint": "参见 data/audit/docs_stale_numbers_20261228.md"}
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        return {"error": f"巡检报告读取失败：{exc}"}
+    items: list[dict[str, Any]] = []
+    for a in data.get("class_a_current_stale", []):
+        items.append({
+            "cls": "A", "cls_label": "当前态过期", "id": a.get("id", ""),
+            "file": a.get("file", ""), "line": str(a.get("line") or a.get("lines") or ""),
+            "stale": a.get("stale", ""), "current": a.get("current", ""),
+            "priority": a.get("priority", ""),
+            "status": a.get("status", "OPEN"), "resolution": a.get("resolution", ""),
+            "note": "建议同步到现行口径",
+        })
+    for b in data.get("class_b_inline_note", []):
+        items.append({
+            "cls": "B", "cls_label": "段内加注", "id": b.get("id", ""),
+            "file": b.get("file", ""), "line": str(b.get("line") or b.get("lines") or ""),
+            "stale": b.get("stale", ""), "current": b.get("current", ""),
+            "priority": b.get("priority", ""),
+            "status": b.get("status", "OPEN"), "resolution": b.get("resolution", ""),
+            "note": "正文保留制定时数字，建议加现行指针",
+        })
+    for c in data.get("class_c_historical_keep", []):
+        items.append({
+            "cls": "C", "cls_label": "历史快照", "id": "", "file": str(c),
+            "line": "", "stale": str(c), "current": "当时事实，判定保留",
+            "priority": "", "status": "KEPT", "resolution": "不回改历史流水与阶段验收记录",
+            "note": "不回改历史流水与阶段验收记录",
+        })
+    # 逐条同步守卫的最新只读核对结论（由 tools/test_docs_stale_sync.py 产出，
+    # 已接入 verify_all.py --tier core/full 的 L2 对齐守卫；不触发重扫、不写库）
+    guard_check: dict[str, Any] = {}
+    gp = ROOT / "data" / "audit" / "docs_stale_sync_check.json"
+    if gp.is_file():
+        try:
+            guard_check = json.loads(gp.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            guard_check = {}
+    guard_by_id = {g.get("id"): g.get("check", "") for g in guard_check.get("items", [])
+                   if g.get("id")}
+    for it in items:
+        it["guard"] = guard_by_id.get(it["id"], "NOT_CHECKED" if it["cls"] != "C" else "KEPT")
+    if cls:
+        want = cls.upper()[:1]
+        items = [x for x in items if x["cls"] == want]
+    if keyword:
+        kw = keyword.strip().lower()
+        items = [x for x in items if kw in " ".join(
+            str(x[k]) for k in ("id", "file", "line", "stale", "current", "note")
+        ).lower()]
+    gc = guard_check.get("counts") or {}
+    return {
+        "generated_at": data.get("generated_at"),
+        "report": "data/audit/docs_stale_numbers_20261228.md",
+        "live_baseline": data.get("live_baseline", {}),
+        "guard_check": {
+            "gate": guard_check.get("gate", "NOT_RUN"),
+            "checked_at": guard_check.get("checked_at"),
+            "guard": guard_check.get("guard", "tools/test_docs_stale_sync.py"),
+            "entries": gc.get("entries", 0), "rules": gc.get("rules", 0),
+            "errors": gc.get("errors", 0),
+            "synthetic": f"{gc.get('synthetic_caught', 0)}/{gc.get('synthetic_total', 0)}",
+        },
+        "counts": {k: sum(1 for x in items if x["cls"] == k) for k in ("A", "B", "C")},
+        "total": len(items),
+        "items": items,
+    }
+
+
 # --------------------------------------------------------------------------
 # G-19 未决三项拍板裁决（只读展示结构化口径裁决台账）
 # --------------------------------------------------------------------------

@@ -22,6 +22,9 @@
   .p-PASS_WAIVED,.p-SOFT_FAIL{background:var(--warnbg);color:var(--warn)}
   .p-FAIL{background:var(--badbg);color:var(--bad)}
   .p-SKIP_ENV{background:var(--skipbg);color:var(--skip)}
+  .cls-A{background:var(--badbg);color:var(--bad)}
+  .cls-B{background:var(--warnbg);color:var(--warn)}
+  .cls-C{background:var(--skipbg);color:var(--skip)}
   .gate{font-size:17px;font-weight:700}
   .gate.PASS{color:var(--ok)} .gate.FAIL{color:var(--bad)}
   .stat{display:flex;gap:18px;flex-wrap:wrap;margin-top:8px}
@@ -72,7 +75,7 @@
     <h2 style="margin-top:0">检测策略分层</h2>
     <div class="layers">
       <div class="layer"><b>L0 · 语法</b><span>全仓 compileall，拦截语法/导入错误</span></div>
-      <div class="layer"><b>L1 · 数据不变量</b><span>healthcheck --strict（BB01–BB97 物理不可能性）+ 权威性审计 --strict</span></div>
+      <div class="layer"><b>L1 · 数据不变量</b><span>healthcheck --strict（BB01–BB98d 物理不可能性）+ 权威性审计 --strict</span></div>
       <div class="layer"><b>L2 · 对齐与负向守卫</b><span>DDL/文档↔活库三守卫 + 合成漂移负向测试（守卫必须能抓不能只过）</span></div>
       <div class="layer"><b>L3 · 功能逻辑回归</b><span>按域分组的单元/接口测试（查询、推荐、家长端、就业、信息、一流专业…）</span></div>
       <div class="layer"><b>L4 · 端到端 UI</b><span>Playwright 真实点击（需先起 uvicorn；服务未起归为环境跳过）</span></div>
@@ -80,6 +83,44 @@
     <div class="sub" style="margin-top:10px">
       可靠性四原则：① 退出码 + 输出 FAIL 计数双判定（识别软失败）；② 四类结果区分 PASS / FAIL / SOFT_FAIL / SKIP_ENV；
       ③ 逻辑摘要证明检测本身不写库（抗 WAL 检查点假阳性）；④ 负向测试全绿才算门禁可信。
+    </div>
+  </div>
+
+  <div class="card" id="docsAudit">
+    <h2 style="margin-top:0">跨文档过期数字巡检（只读台账）</h2>
+    <div class="sub" id="dMeta">正在读取巡检台账…</div>
+    <div class="note">
+      <b>能力边界（AI 辅助查询，不替代按条件查真实数据）</b>：本卡只读展示
+      <code>data/audit/docs_stale_numbers_20261228.json</code> 的结构化条目，供人工筛选或 AI 辅助解读；
+      <b>不重扫文档、不改既有文档、不写业务库</b>。A/B 类的「已同步/已加注」另由只读脚本
+      <code>tools/test_docs_stale_sync.py</code> 逐条核对并接入 <code>verify_all.py --tier core/full</code>；
+      AI 辅助解读仅依据本份台账与核对结论归纳，不替代按条件查真实活库，也不替代权威门禁。
+    </div>
+    <div class="bar">
+      <label>查询模式 <select id="dMode">
+        <option value="manual">人工筛选</option>
+        <option value="ai">AI 辅助解读</option>
+      </select></label>
+      <label>分类 <select id="dCls">
+        <option value="">全部</option>
+        <option value="A">A · 当前态过期</option>
+        <option value="B">B · 段内加注</option>
+        <option value="C">C · 历史快照（保留）</option>
+      </select></label>
+      <label>搜索 <input type="search" id="dKey" placeholder="文件名 / 位置 / 过期原文"></label>
+      <button id="dReset">重置</button>
+      <span class="sub" id="dCnt"></span>
+    </div>
+    <div id="aiPanel" style="display:none;background:#eef3ff;border:1px solid #c8d7ff;border-radius:8px;padding:12px 14px;margin:8px 0;color:#27457e;font-size:13px"></div>
+    <div style="overflow-x:auto">
+      <table id="dTbl">
+        <thead><tr>
+          <th data-k="cls">分类</th><th data-k="file">文件 / 位置</th>
+          <th data-k="stale">过期或历史原文</th><th data-k="current">现行口径 / 处理</th>
+          <th data-k="priority">级别 / 处置</th>
+        </tr></thead>
+        <tbody><tr><td colspan="5" class="empty">无巡检数据</td></tr></tbody>
+      </table>
     </div>
   </div>
 
@@ -165,6 +206,61 @@ $('#reset').onclick=()=>{$('#fTier').value='';$('#fStatus').value='';$('#fKey').
 document.querySelectorAll('#tbl th').forEach(th=>th.onclick=()=>{
   const k=th.dataset.k; sortDir=(sortKey===k)?-sortDir:1; sortKey=k; render();
 });
+
+/* ---------- 跨文档过期数字巡检（只读台账 + 人工筛选 / AI 辅助解读切换） ---------- */
+let DOCS = [];
+const CLS_LBL = {A:'当前态过期',B:'段内加注',C:'历史快照'};
+function docsFiltered(){
+  const c = $('#dCls').value, k = $('#dKey').value.trim().toLowerCase();
+  return DOCS.filter(r => (!c || r.cls === c) &&
+    (!k || (r.id+' '+r.file+' '+r.line+' '+r.stale+' '+r.current+' '+r.note).toLowerCase().includes(k)));
+}
+function renderAi(rows){
+  const a = rows.filter(r=>r.cls==='A').length, b = rows.filter(r=>r.cls==='B').length, c = rows.filter(r=>r.cls==='C').length;
+  let html = `<b>AI 辅助解读（仅依据本份只读巡检台账，不查活库、不替代权威门禁）</b><br>`+
+    `当前筛选共 ${rows.length} 条：A 当前态过期 ${a} 条、B 段内加注 ${b} 条、C 历史快照 ${c} 条。`;
+  if(a+b){
+    const ST={SYNCED:'已同步',NOTED:'已加注',OPEN:'待办',KEPT:'保留'};
+    html += `<br>处置结论（依据台账状态，不动历史流水）：<ul style="margin:6px 0 0 18px;padding:0">`+
+      rows.filter(r=>r.cls!=='C').slice(0,8).map(r=>
+        `<li><code>${esc(r.file)}${r.line?':'+esc(r.line):''}</code> → <b>${esc(ST[r.status]||r.status)}</b>：${esc(r.resolution||r.current)}</li>`).join('')+`</ul>`;
+  }
+  if(c) html += `<br>C 类 ${c} 条属当时事实（阶段验收/写库流水/评审基线），按铁律保留、不回改。`;
+  const g = window.DOCS_GUARD || {};
+  if(g.gate) html += `<br><b>逐条核对守卫</b>：${esc(g.gate)}（${esc(g.entries)} 条 / ${esc(g.rules)} 条规则 / 错误 ${esc(g.errors)}；合成漂移 ${esc(g.synthetic)} 可抓）。`;
+  $('#aiPanel').innerHTML = html;
+}
+function renderDocs(){
+  const rows = docsFiltered();
+  $('#dCnt').textContent = `显示 ${rows.length} / ${DOCS.length} 条`;
+  $('#dTbl tbody').innerHTML = rows.length ? rows.map(r=>
+    `<tr><td><span class="pill cls-${esc(r.cls)}">${esc(r.cls)} · ${esc(CLS_LBL[r.cls]||'')}</span></td>`+
+    `<td><span class="mono">${esc(r.file)}</span>${r.line?'<br><span class="sub">行 '+esc(r.line)+'</span>':''}${r.id?' <span class="sub">'+esc(r.id)+'</span>':''}</td>`+
+    `<td>${esc(r.stale)}</td><td>${esc(r.current)}${r.note?'<br><span class="sub">'+esc(r.note)+'</span>':''}</td>`+
+    `<td>${esc(r.priority||'—')}<br>`+
+      `<span class="pill ${r.status==='SYNCED'?'p-PASS':(r.status==='NOTED'?'p-PASS_WAIVED':'p-SKIP_ENV')}">`+
+      `${esc({SYNCED:'已同步',NOTED:'已加注',KEPT:'保留',OPEN:'待办'}[r.status]||r.status)}</span>`+
+      `${r.resolution?'<br><span class="sub">'+esc(r.resolution)+'</span>':''}`+
+      `${r.cls!=='C'?'<br><span class="pill '+(r.guard==='PASS'?'p-PASS':'p-FAIL')+'">守卫 '+esc(r.guard||'未运行')+'</span>':''}</td></tr>`).join('')
+    : '<tr><td colspan="5" class="empty">无匹配项</td></tr>';
+  renderAi(rows);
+}
+fetch('/api/verify/docs-stale').then(r=>r.json()).then(j=>{
+  if(j.error){$('#dMeta').textContent=j.error+' '+(j.hint||'');return}
+  DOCS = j.items || [];
+  window.DOCS_GUARD = j.guard_check || {};
+  const b = j.live_baseline || {}, g = window.DOCS_GUARD;
+  $('#dMeta').innerHTML = `生成时间：${esc(j.generated_at)} ｜ 报告：<code>${esc(j.report)}</code> ｜ 活库基线：表 ${esc(b.tables)} / 视图 ${esc(b.views)}、metric ${esc(b.ref_employment_metric)}、${esc(b.healthcheck)}`+
+    `${g.gate?' ｜ 逐条核对守卫：<b>'+esc(g.gate)+'</b>（'+esc(g.entries)+' 条 / '+esc(g.rules)+' 规则 / 合成漂移 '+esc(g.synthetic)+'）':''}`;
+  renderDocs();
+}).catch(e=>{$('#dMeta').textContent='读取巡检台账失败：'+e});
+
+['#dCls','#dKey','#dMode'].forEach(s=>$(s).addEventListener('input',()=>{
+  $('#aiPanel').style.display = $('#dMode').value === 'ai' ? 'block' : 'none';
+  renderDocs();
+}));
+$('#dReset').onclick=()=>{$('#dCls').value='';$('#dKey').value='';$('#dMode').value='manual';
+  $('#aiPanel').style.display='none';renderDocs()};
 </script>
 </body>
 </html>

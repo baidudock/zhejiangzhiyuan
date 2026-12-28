@@ -33,7 +33,7 @@
 用法：
     python tools/verify_all.py --tier ci        # CI 纯逻辑门禁（不依赖活库）
     python tools/verify_all.py --tier core      # 活库快速门禁（默认，约 10-12 分钟）
-    python tools/verify_all.py --tier full      # 全量 77 测试 + 守卫（约 18 分钟）
+    python tools/verify_all.py --tier full      # 全量 test_*.py + 守卫（约 18 分钟）
     python tools/verify_all.py --tier ui        # 仅端到端 UI（需先起 uvicorn）
     python tools/verify_all.py --out <path>     # 指定报告输出路径
 """
@@ -135,6 +135,7 @@ ALIGNMENT_TESTS = [
     "test_schema_ddl_alignment.py",
     "test_db_inventory_doc_alignment.py",
     "test_model_doc_alignment.py",
+    "test_docs_stale_sync.py",
 ]
 # 负向/合成漂移测试（守卫必须能抓坏数据）
 NEGATIVE_TESTS = [
