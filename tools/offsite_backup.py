@@ -212,6 +212,40 @@ def verify(dest: Path) -> int:
     return 0 if ok else 1
 
 
+def retention(root: Path, keep_months: int = 3) -> int:
+    """只读巡检：列出最近 N 个自然月版本与超期候选，不自动删除同步目录文件。
+
+    百度网盘同步空间属个人目录且双向同步，自动删除有误删并传播到云端的风险；
+    超期版本须由用户逐项确认后通过资源管理器移入回收站。
+    """
+    if not root.is_dir():
+        raise SystemExit(f"备份根目录不存在: {root}")
+    today = datetime.date.today()
+    m = today.month - keep_months + 1
+    y = today.year
+    while m <= 0:
+        m += 12
+        y -= 1
+    cutoff = datetime.date(y, m, 1)
+    keep, expired = [], []
+    for p in sorted(root.iterdir()):
+        if not p.is_dir():
+            continue
+        try:
+            d = datetime.date.fromisoformat(p.name)
+        except ValueError:
+            continue
+        size = sum(f.stat().st_size for f in p.rglob("*") if f.is_file())
+        (keep if d >= cutoff else expired).append((p.name, size))
+    print(f"保留策略：最近 {keep_months} 个自然月（>= {cutoff.isoformat()}）")
+    for name, size in keep:
+        print(f"  KEEP    {name}  ({size/1048576:.1f} MB)")
+    for name, size in expired:
+        print(f"  EXPIRED {name}  ({size/1048576:.1f} MB)  ← 需人工确认后移入回收站，本工具不自动删除")
+    print(f"合计：保留 {len(keep)} 份、超期候选 {len(expired)} 份")
+    return 0
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="异地备份与校验")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -220,11 +254,16 @@ def main() -> None:
     c.add_argument("--workspace", type=Path, default=DEFAULT_WORKSPACE)
     v = sub.add_parser("verify", help="复核已有备份包")
     v.add_argument("path", type=Path)
+    r = sub.add_parser("retention", help="只读巡检最近 N 个月版本（不自动删除）")
+    r.add_argument("--dest", type=Path, default=DEFAULT_SYNC)
+    r.add_argument("--keep-months", type=int, default=3)
     args = ap.parse_args()
     if args.cmd == "create":
         create(args.dest, args.workspace)
-    else:
+    elif args.cmd == "verify":
         sys.exit(verify(args.path))
+    else:
+        sys.exit(retention(args.dest, args.keep_months))
 
 
 if __name__ == "__main__":

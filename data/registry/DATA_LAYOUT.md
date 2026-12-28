@@ -32,6 +32,15 @@
   - 2026-12-11 修正：此前 `project_slim.py` 的正则把根目录 `gaokao.db.bak*-shm/-wal` 也当作快照条目，
     报「共 N 个 DB / 原地保留 6 个」，与 `ls data/snapshots/*.db | wc -l` 对不上。已排除 `-shm/-wal`，
     并把文案改成「条目（含 sidecar）」，避免误判。
+  - **2026-12-28 落地**：项目内仅保留最近 3 份快照，且每份经 `VACUUM INTO` 真空（各 256.2 MB，共 768.6 MB）；
+    主库同样真空（316.2→256.2 MB）。此前 12 份全量快照（3.8 GB）的全部回滚点已用
+    `tools/snapshot_page_archive.py` 压成「基库 zip 63.3 MB + 差异页 2.28 MB」存在项目外
+    `D:/work/projects/zhejiangzhiyuan_archive/snapshot_page_archive/`（12/12 SHA-256 重建校验通过），
+    任意历史点可用 `restore <标签>` 精确还原。旧原型库与 `.dryrun_*` 干跑中间产物（130 文件 / 239.1 MB）
+    归档在同级 `zhejiangzhiyuan_archive/legacy_assets/2026-12-28/`，附 `ARCHIVE_MANIFEST.json`。
+    异地备份由 `tools/offsite_backup.py` 输出到 `D:/BaiduSyncdisk/zhejiangzhiyuan_backup/<日期>/`，
+    每月自动任务执行 create + verify + 保留巡检（最近 3 个自然月，超期版本只报告、不自动删）。
+    详见 `docs/架构设计/61-数据库精简与备份恢复SOP.md`。
 
 ## 迁移映射（已完成 2026-12-12）
 

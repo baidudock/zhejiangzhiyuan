@@ -42,6 +42,9 @@ C:\Python314\python.exe tools/offsite_backup.py create --dest D:/my_backup
 
 # 复核已有备份包（zip 完整性 + SHA-256 + quick_check + 关键表行数）
 C:\Python314\python.exe tools/offsite_backup.py verify D:/BaiduSyncdisk/zhejiangzhiyuan_backup/2026-12-28
+
+# 只读巡检最近 3 个自然月版本，列出超期候选（不自动删除）
+C:\Python314\python.exe tools/offsite_backup.py retention --keep-months 3
 ```
 
 输出 5 个文件：
@@ -91,5 +94,14 @@ C:\Python314\python.exe tools/snapshot_page_archive.py restore <快照文件名�
 ## 6. 门禁验证
 
 - 精简前：`healthcheck.py --strict` PASS；`verify_all.py --tier core` **PASS 35/35**，活库未改动。
-- 精简后：`healthcheck.py --strict` PASS；`verify_all.py --tier core` **PASS 35/35**，活库未改动（结果详见 `output/post_slim_healthcheck.log`、`output/post_slim_core.log`）。
+- 精简后：`healthcheck.py --strict` PASS；`verify_all.py --tier core` **PASS 35/35**，活库未改动（结果详见 `output/post_slim_healthcheck.log`、`output/post_slim_core.log`）；归档旧资产后 `--tier ci` **PASS 11/11**。
 - 页级差异归档：`verify` **12/12** 回滚点 SHA-256 与 `quick_check` 全通过。
+- **恢复演练（2026-12-28）**：`restore gaokao_20261223_200148_pre_ic_apply7 --out .tmp/drill/restored_oldest.db` 精确还原最早一份快照，SHA-256 与 manifest 一致、`quick_check=ok`、关键表行数核对通过（core_program 128,727 / admit_record 136,654 / core_school 3,093 / cached_physical_gate 380,862 / vol_rank_forecast 23,666），临时文件已清理；同日百度网盘备份包 `verify` PASS（解压 SHA-256、quick_check、12 张关键表行数）。
+
+---
+
+## 7. 月度自动化与保留策略
+
+- 已创建每月 1 日 03:00 自动化任务「zhejiangzhiyuan 每月异地备份（一致性热备+校验+保留巡检）」，依次执行 `create` → `verify` → `retention --keep-months 3`。
+- 保留口径：**最近 3 个自然月**版本（按目录名 `YYYY-MM-DD` 判定，例如 2026-12 保留 10/11/12 月）。
+- 安全边界：百度网盘同步空间属个人目录且双向同步，`retention` 只输出 KEEP / EXPIRED 清单，**绝不自动删除或移动**；超期版本经用户逐项确认后自行移入回收站，避免误删传播到云端。
