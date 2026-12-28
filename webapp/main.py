@@ -53,6 +53,7 @@ import line_units  # noqa: E402
 import info_center as info_center_mod  # noqa: E402
 import info_ai as info_ai_mod  # noqa: E402
 import info_channels as info_channels_mod  # noqa: E402
+import update_tracker as update_tracker_mod  # noqa: E402
 import admit_query  # noqa: E402
 import volunteer_recommend as recommend_mod  # noqa: E402
 # ★ 必须用别名：本模块的路由函数就叫 plan_export，同名会把模块顶掉，
@@ -281,6 +282,40 @@ def info_channels_entries(channel: str = "all", topic: str = "all",
                                          channels=channels)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@app.get("/updates", response_class=HTMLResponse)
+def update_tracker_page() -> HTMLResponse:
+    """方案 A 更新追踪：新一届报告与年度公告的发现/过闸/待拍板清单。"""
+    page = STATIC / "update_tracker.html"
+    if not page.exists():
+        return HTMLResponse("<h1>更新追踪页未生成：webapp/static/update_tracker.html</h1>",
+                            status_code=500)
+    return HTMLResponse(
+        page.read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store, must-revalidate"},
+    )
+
+
+@app.get("/api/updates/summary")
+def update_tracker_summary() -> dict[str, Any]:
+    return update_tracker_mod.summary()
+
+
+@app.get("/api/updates/entries")
+def update_tracker_entries(line: str = "all", state: str = "all",
+                           year: int | None = Query(None),
+                           q: str | None = Query(None, max_length=120),
+                           limit: int = Query(20, ge=1, le=100),
+                           offset: int = Query(0, ge=0)) -> dict[str, Any]:
+    return update_tracker_mod.entries(line=line, state=state, year=year,
+                                      q=q, limit=limit, offset=offset)
+
+
+@app.post("/api/updates/ask")
+def update_tracker_ask(req: InfoAskRequest) -> dict[str, Any]:
+    """确定性台账检索 + 解释；与人工筛选并列，标明 AI 能力边界。"""
+    return update_tracker_mod.ask(req.question, limit=req.limit)
 
 
 # --------------------------------------------------------------------------
@@ -1008,9 +1043,16 @@ def verify_docs_stale(cls: str | None = None,
             "gate": guard_check.get("gate", "NOT_RUN"),
             "checked_at": guard_check.get("checked_at"),
             "guard": guard_check.get("guard", "tools/test_docs_stale_sync.py"),
-            "entries": gc.get("entries", 0), "rules": gc.get("rules", 0),
+            "entries": gc.get("entries", 0),
+            "baseline_entries": gc.get("baseline_entries", 0),
+            "rules": gc.get("rules", 0), "live_rules": gc.get("live_rules", 0),
             "errors": gc.get("errors", 0),
             "synthetic": f"{gc.get('synthetic_caught', 0)}/{gc.get('synthetic_total', 0)}",
+        },
+        "baseline_check": {
+            "gate": guard_check.get("gate", "NOT_RUN"),
+            "baseline": guard_check.get("baseline", ""),
+            "items": guard_check.get("baseline_items", []),
         },
         "counts": {k: sum(1 for x in items if x["cls"] == k) for k in ("A", "B", "C")},
         "total": len(items),

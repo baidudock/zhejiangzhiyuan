@@ -458,7 +458,16 @@ def _locate(cand: dict, flat: str) -> int:
 
 
 def apply_gate(cands: list[dict], flat: str) -> tuple[list[dict], list[dict]]:
-    """定位候选数值在 flat 中的位置，再过闸门。"""
+    """定位候选数值在 flat 中的位置，再过闸门。
+
+    ★ 2026-12-28：补「同值跨段初次口径传播」。
+      逐条判据只看命中句及邻文，但同一数值可能在第一章以「总体毕业去向落实率」
+      出现、在第三章却明写「4421 名毕业生初次毕业去向落实率为 88.28%」
+      （华北科技学院/应急管理大学 2025 届实测；与湖南农大 87.07 日期传播
+      同型，见 apply_strict_gate）。只要同报告、同指标、同层级、同数值有
+      任何一处被判「非年终口径（离校/初次/调研）」，另一处表述也不能放行。
+      全库 453 份已抽取报告只读重放验证：仅新增拒收该 1 条，0 误伤已入库值。
+    """
     kept, dropped = [], []
     for c in cands:
         pos = _locate(c, flat)
@@ -470,6 +479,18 @@ def apply_gate(cands: list[dict], flat: str) -> tuple[list[dict], list[dict]]:
             dropped.append({**c, "gate": why})
         else:
             kept.append(c)
+
+    non_ye = {(d["metric_code"], d["value"], d.get("level_scope"))
+              for d in dropped
+              if "非年终口径（离校/初次/调研）" in (d.get("gate") or "")}
+    if non_ye:
+        still_kept, propagated = [], []
+        for c in kept:
+            if (c["metric_code"], c["value"], c.get("level_scope")) in non_ye:
+                propagated.append({**c, "gate": "同值在报告别处明确为初次/离校口径（非年终）"})
+            else:
+                still_kept.append(c)
+        kept, dropped = still_kept, dropped + propagated
     return kept, dropped
 
 

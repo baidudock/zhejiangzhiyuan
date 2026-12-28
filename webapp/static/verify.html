@@ -92,7 +92,7 @@
     <div class="note">
       <b>能力边界（AI 辅助查询，不替代按条件查真实数据）</b>：本卡只读展示
       <code>data/audit/docs_stale_numbers_20261228.json</code> 的结构化条目，供人工筛选或 AI 辅助解读；
-      <b>不重扫文档、不改既有文档、不写业务库</b>。A/B 类的「已同步/已加注」另由只读脚本
+      <b>不重扫文档、不改既有文档、不写业务库</b>。A/B 类的「已同步/已加注」与现行口径基线（文档 41 §6.1 / 文档 42）另由只读脚本
       <code>tools/test_docs_stale_sync.py</code> 逐条核对并接入 <code>verify_all.py --tier core/full</code>；
       AI 辅助解读仅依据本份台账与核对结论归纳，不替代按条件查真实活库，也不替代权威门禁。
     </div>
@@ -121,6 +121,16 @@
         </tr></thead>
         <tbody><tr><td colspan="5" class="empty">无巡检数据</td></tr></tbody>
       </table>
+    </div>
+    <div style="margin-top:14px;border-top:1px solid var(--line);padding-top:12px">
+      <b>现行口径基线守卫（文档 41 §6.1 / 文档 42 关键数字 + 活库只读实测）</b>
+      <div class="sub" id="bMeta">正在读取基线核对结论…</div>
+      <div style="overflow-x:auto">
+        <table id="bTbl">
+          <thead><tr><th>编号</th><th>口径项 / 文件</th><th>活库实测规则</th><th>守卫</th><th>异常明细</th></tr></thead>
+          <tbody><tr><td colspan="5" class="empty">无基线核对数据</td></tr></tbody>
+        </table>
+      </div>
     </div>
   </div>
 
@@ -227,8 +237,26 @@ function renderAi(rows){
   }
   if(c) html += `<br>C 类 ${c} 条属当时事实（阶段验收/写库流水/评审基线），按铁律保留、不回改。`;
   const g = window.DOCS_GUARD || {};
-  if(g.gate) html += `<br><b>逐条核对守卫</b>：${esc(g.gate)}（${esc(g.entries)} 条 / ${esc(g.rules)} 条规则 / 错误 ${esc(g.errors)}；合成漂移 ${esc(g.synthetic)} 可抓）。`;
+  if(g.gate) html += `<br><b>逐条核对守卫</b>：${esc(g.gate)}（A/B ${esc(g.entries)} 条 + 基线 ${esc(g.baseline_entries)} 条 / 文本规则 ${esc(g.rules)} 条 / 活库实测 ${esc(g.live_rules)} 条 / 错误 ${esc(g.errors)}；合成漂移 ${esc(g.synthetic)} 可抓）。`;
+  const bl = window.BASELINE_GUARD || {};
+  if(bl.items && bl.items.length){
+    const ok = bl.items.filter(x=>x.check==='PASS').length;
+    html += `<br><b>现行口径基线</b>：${ok}/${bl.items.length} 条通过（文档 41 §6.1 与文档 42 关键数字，文本 + 活库只读双重核对）；仍不替代按条件查真实数据。`;
+  }
   $('#aiPanel').innerHTML = html;
+}
+function renderBaseline(j){
+  const bl = j.baseline_check || {}, items = bl.items || [], g = window.DOCS_GUARD || {};
+  $('#bMeta').textContent = items.length
+    ? `台账：${bl.baseline||'—'} ｜ 状态：${bl.gate} ｜ 条目 ${items.length}｜活库实测 ${g.live_rules||0} 条｜文本规则 ${g.rules||0} 条｜合成漂移 ${g.synthetic||'—'} 可抓`
+    : '暂无基线核对结论';
+  $('#bTbl tbody').innerHTML = items.length ? items.map(r=>
+    `<tr><td class="mono">${esc(r.id)}</td>`+
+    `<td>${esc(r.label)}<br><span class="sub mono">${esc(r.file)}</span></td>`+
+    `<td>${esc(r.live_rules||0)}</td>`+
+    `<td><span class="pill ${r.check==='PASS'?'p-PASS':'p-FAIL'}">${esc(r.check)}</span></td>`+
+    `<td>${(r.errors||[]).length?esc(r.errors.join('；')):'—'}</td></tr>`).join('')
+    : '<tr><td colspan="5" class="empty">无基线核对数据</td></tr>';
 }
 function renderDocs(){
   const rows = docsFiltered();
@@ -249,6 +277,8 @@ fetch('/api/verify/docs-stale').then(r=>r.json()).then(j=>{
   if(j.error){$('#dMeta').textContent=j.error+' '+(j.hint||'');return}
   DOCS = j.items || [];
   window.DOCS_GUARD = j.guard_check || {};
+  window.BASELINE_GUARD = j.baseline_check || {};
+  renderBaseline(j);
   const b = j.live_baseline || {}, g = window.DOCS_GUARD;
   $('#dMeta').innerHTML = `生成时间：${esc(j.generated_at)} ｜ 报告：<code>${esc(j.report)}</code> ｜ 活库基线：表 ${esc(b.tables)} / 视图 ${esc(b.views)}、metric ${esc(b.ref_employment_metric)}、${esc(b.healthcheck)}`+
     `${g.gate?' ｜ 逐条核对守卫：<b>'+esc(g.gate)+'</b>（'+esc(g.entries)+' 条 / '+esc(g.rules)+' 规则 / 合成漂移 '+esc(g.synthetic)+'）':''}`;

@@ -80,9 +80,13 @@ def main() -> int:
     check("service_skip 覆盖 8766 推荐 UI 测试",
           "8766" in V.service_skip("test_recommend_ui_playwright.py",
                                    probe=lambda p: False))
+    check("service_skip 覆盖 8766 补充 UI 回归",
+          "8766" in V.service_skip("test_recommend_ui_supplement.py",
+                                   probe=lambda p: False))
     check("SERVICE_TESTS 端口表未变",
           V.SERVICE_TESTS == {"test_compare_ui.py": 8848,
-                              "test_recommend_ui_playwright.py": 8766},
+                              "test_recommend_ui_playwright.py": 8766,
+                              "test_recommend_ui_supplement.py": 8766},
           str(V.SERVICE_TESTS))
 
     # ---- 2. SOFT_FAIL_WAIVERS 默认空 ----

@@ -92,6 +92,10 @@ def interpreter_hint(exe: str | None = None, plat: str | None = None,
 SERVICE_TESTS = {
     "test_compare_ui.py": 8848,
     "test_recommend_ui_playwright.py": 8766,
+    # 2026-12-28 补登记：新增的 Playwright 补充回归同样默认连 8766，
+    # 漏登会被 build_plan 归进 L3 并把「服务未起」误判成硬失败（不放宽真实失败判定：
+    # 服务已起时照常真跑，真失败仍为 FAIL）。
+    "test_recommend_ui_supplement.py": 8766,
 }
 
 
@@ -253,6 +257,7 @@ def build_plan(tier: str) -> list[tuple[str, str, str, list[str]]]:
             "test_parent_qa.py", "test_parent_perspective.py", "test_data_gaps.py",
             "test_data_governance.py", "test_line_units.py", "test_first_class_major.py",
             "test_info_ai.py", "test_info_center.py", "test_info_channels.py",
+            "test_update_tracker.py",
         ])
         for name in dict.fromkeys(core_extra):
             plan.append((name, "L2" if name in ALIGNMENT_TESTS + NEGATIVE_TESTS else "L3",

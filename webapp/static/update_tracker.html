@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>更新追踪 · 浙江高考志愿系统</title>
+<style>
+  :root{
+    --bg:#f5f6f8; --card:#fff; --ink:#1b2432; --muted:#6b7688; --line:#e3e7ee;
+    --a:#1d4ed8; --a-bg:#eef4ff; --b:#b45309; --b-bg:#fff7ea; --c:#0f766e; --c-bg:#e6f7f4;
+    --warn:#b91c1c; --warn-bg:#fef2f2; --grad1:#1e3a8a; --grad2:#0f766e;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;line-height:1.55}
+  .wrap{max-width:1380px;margin:0 auto;padding:0 20px 56px}
+  header.hero{background:linear-gradient(135deg,var(--grad1) 0%,var(--grad2) 100%);color:#fff;padding:28px 26px 24px;border-radius:0 0 18px 18px;margin-bottom:18px}
+  .hero h1{margin:0 0 8px;font-size:24px}
+  .hero .lead{margin:0;max-width:860px;font-size:14px;opacity:.94}
+  .hero-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin-top:18px}
+  .hstat{background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);border-radius:11px;padding:10px 12px}
+  .hstat .k{display:block;font-size:11px;opacity:.86;margin-bottom:3px}
+  .hstat .v{font-size:19px;font-weight:700}
+  .policy-line{margin-top:14px;padding:9px 12px;border-radius:9px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.24);font-size:12.5px}
+  .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin-bottom:16px}
+  .ctrl-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .ctrl-row + .ctrl-row{margin-top:11px}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:#fff}
+  .seg button{border:0;background:#fff;color:var(--muted);padding:8px 14px;cursor:pointer;font-size:13px;border-right:1px solid var(--line)}
+  .seg button:last-child{border-right:0}
+  .seg button.active{background:var(--ink);color:#fff}
+  select,input[type=search],input[type=text]{padding:8px 11px;border:1px solid var(--line);border-radius:9px;font-size:13px;background:#fff;color:var(--ink);font-family:inherit}
+  input[type=search],input[type=text]{min-width:240px;flex:1}
+  button.primary{border:0;background:var(--a);color:#fff;border-radius:9px;padding:8px 16px;font-size:13px;cursor:pointer}
+  .hint{font-size:12px;color:var(--muted)}
+  .hint b{color:var(--ink)}
+  .boundary{background:#fffdf7;border:1px solid #f0dfc4;color:#7c4a03;border-radius:10px;padding:9px 12px;font-size:12.5px;margin-top:10px}
+  .ai-box{display:none;margin-top:12px}
+  .ai-box.on{display:block}
+  .ai-answer{background:var(--a-bg);border:1px solid #d6e3ff;border-radius:10px;padding:10px 12px;font-size:13px;margin-top:10px}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{background:#f8fafc;color:var(--muted);font-weight:600;white-space:nowrap}
+  tr:last-child td{border-bottom:0}
+  .badge{display:inline-block;font-size:10.5px;padding:2px 7px;border-radius:5px;border:1px solid var(--line);color:var(--muted);background:#fff;white-space:nowrap}
+  .badge.a{background:var(--a-bg);color:var(--a);border-color:#d6e3ff;font-weight:700}
+  .badge.b{background:var(--b-bg);color:var(--b);border-color:#f0dfc4;font-weight:700}
+  .badge.c{background:var(--c-bg);color:var(--c);border-color:#c4e9e2;font-weight:700}
+  .badge.w{background:var(--warn-bg);color:var(--warn);border-color:#fecaca;font-weight:700}
+  .src{color:var(--a);text-decoration:none;word-break:break-all}
+  .src:hover{text-decoration:underline}
+  .mono{font-family:ui-monospace,Consolas,monospace;font-size:11px;color:var(--muted);word-break:break-all}
+  .empty{padding:26px;text-align:center;color:var(--muted);font-size:13px}
+  .pager{display:flex;gap:10px;align-items:center;justify-content:center;margin-top:12px}
+  .pager button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 12px;font-size:12.5px;cursor:pointer}
+  .pager button:disabled{opacity:.45;cursor:not-allowed}
+  .foot{background:#fff;border:1px solid var(--line);border-radius:13px;padding:14px 16px;color:var(--muted);font-size:12px}
+  .foot b{color:var(--warn)}
+  .foot ul{margin:8px 0 0;padding-left:18px}
+  .nav{display:flex;gap:12px;flex-wrap:wrap;font-size:13px;margin-top:14px}
+  .nav a{color:rgba(255,255,255,.95);text-decoration:none;border:1px solid rgba(255,255,255,.32);border-radius:8px;padding:4px 10px}
+  .nav a:hover{background:rgba(255,255,255,.14)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div>
+      <h1>更新追踪 <span style="font-size:13px;font-weight:500;opacity:.9">新一届报告 · 年度公告 · 真实可追溯</span></h1>
+      <p class="lead">定期巡检官方入口的发现、入队、过闸与干跑结果。每条都能看到检查时间、官方原件、正文指纹和对应入库行；写库须人工拍板，定时任务不自动改业务库。</p>
+    </div>
+    <div class="nav">
+      <a href="/">返回首页</a><a href="/channels">信息聚类看板</a><a href="/verify">数据检测门禁</a>
+    </div>
+    <div class="hero-stats" id="stats"></div>
+    <div class="policy-line" id="policy"></div>
+  </header>
+
+  <section class="panel">
+    <div class="ctrl-row">
+      <div class="seg" id="modeSeg">
+        <button type="button" data-mode="manual" class="active">人工筛选 / 查询</button>
+        <button type="button" data-mode="ai">AI 辅助查询</button>
+      </div>
+      <span class="hint">两种方式并列可切换；人工筛选直接按条件查台账，AI 只做台账内检索与解释。</span>
+    </div>
+
+    <div id="manualBox">
+      <div class="ctrl-row">
+        <select id="fLine">
+          <option value="all">全部来源线</option>
+          <option value="report">新一届就业报告</option>
+          <option value="notice">年度公告 / 问答</option>
+          <option value="run">巡检运行记录</option>
+        </select>
+        <select id="fState">
+          <option value="all">全部状态</option>
+          <option value="待拍板·可新增">待拍板·可新增</option>
+          <option value="待拍板·闸门拒收">待拍板·闸门拒收</option>
+          <option value="待拍板·值冲突">待拍板·值冲突</option>
+          <option value="新公告">新公告</option>
+          <option value="内容变更">内容变更</option>
+          <option value="已记录">已记录</option>
+          <option value="巡检记录">巡检记录</option>
+        </select>
+        <select id="fYear"><option value="">全部适用年度</option></select>
+        <input type="search" id="fQ" placeholder="按校名、标题、来源或原因筛选">
+      </div>
+    </div>
+
+    <div class="ai-box" id="aiBox">
+      <div class="ctrl-row">
+        <input type="text" id="aiQ" placeholder="例：2025 届有哪些待拍板？最近考试院有什么新公告？">
+        <button type="button" class="primary" id="aiBtn">在台账中查询</button>
+      </div>
+      <div class="boundary" id="aiBoundary"></div>
+      <div class="ai-answer" id="aiAnswer" style="display:none"></div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="hint" id="resultHint" style="margin-bottom:10px"></div>
+    <div style="overflow-x:auto">
+      <table>
+        <thead><tr>
+          <th style="min-width:140px">检查时间</th><th>来源线 / 类型</th><th>状态</th>
+          <th style="min-width:220px">标题 / 院校</th><th>口径 / 数值</th>
+          <th style="min-width:240px">原件与说明</th><th>证据 / 入库对应</th>
+        </tr></thead>
+        <tbody id="rows"><tr><td colspan="7" class="empty">加载中…</td></tr></tbody>
+      </table>
+    </div>
+    <div class="pager">
+      <button type="button" id="prevBtn">上一页</button>
+      <span class="hint" id="pageTxt"></span>
+      <button type="button" id="nextBtn">下一页</button>
+    </div>
+  </section>
+
+  <section class="foot">
+    <b>写库与边界：</b>
+    <ul>
+      <li>方案 A：定时任务只做「发现 → 入队 → 过闸 → 干跑 → 待拍板清单」，<b>绝不自动写业务库</b>；每次运行核对活库 SHA-256 前后一致。</li>
+      <li>人工拍板后仍按「快照 → dry-run → --apply → 读回验收」执行，并过 healthcheck --strict 与 data_authority_audit --strict。</li>
+      <li>第三方转载只作线索发现，不顶替官方原件；不绕验证码/WAF/403；不重抓旧死链。</li>
+      <li>公告的适用年度带判定依据（标题/发布日期），不用后续年度规则判此前年度。</li>
+    </ul>
+  </section>
+</div>
+<script>
+var LIMIT = 20, offset = 0, total = 0, mode = 'manual', aiRows = null;
+function $(id){ return document.getElementById(id); }
+function esc(s){
+  return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){
+    return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];
+  });
+}
+function badge(txt, cls){ return '<span class="badge '+(cls||'')+'">'+esc(txt)+'</span>'; }
+function stateClass(s){
+  if (String(s).indexOf('待拍板')===0) return 'a';
+  if (s==='新公告'||s==='内容变更') return 'c';
+  if (s==='巡检异常'||s==='抓取失败'||s==='待拍板·闸门拒收') return 'w';
+  return '';
+}
+function lineLabel(l){ return {'report':'新一届就业报告','notice':'年度公告/问答','run':'巡检记录'}[l]||l; }
+function renderRows(list){
+  var tb = $('rows');
+  if (!list.length){ tb.innerHTML = '<tr><td colspan="7" class="empty">没有符合条件的记录</td></tr>'; return; }
+  tb.innerHTML = list.map(function(r){
+    var link = r.source_url ? '<a class="src" href="'+esc(r.source_url)+'" target="_blank" rel="noopener">'+esc(r.source_url.slice(0,88))+(r.source_url.length>88?'…':'')+'</a>' : '<span class="hint">—</span>';
+    var title = esc(r.title || r.school || '（无标题）');
+    if (r.school) title = esc(r.school) + (r.grad_year ? ' · '+esc(r.grad_year)+'届' : '') + '<br><span class="hint">'+esc(r.title||'')+'</span>';
+    var detail = [r.reason, r.source_id].filter(Boolean).map(esc).join('｜');
+    var ev = [r.evidence ? 'SHA-256 '+esc(r.evidence.slice(0,16))+'…' : '', esc(r.db_row||'')].filter(Boolean).join('<br>');
+    return '<tr>'
+      + '<td class="hint">'+esc(r.checked_at||'')+'</td>'
+      + '<td>'+badge(lineLabel(r.line))+'<br>'+badge(r.kind||'')+'</td>'
+      + '<td>'+badge(r.state||'', stateClass(r.state))+'</td>'
+      + '<td>'+title+'</td>'
+      + '<td>'+esc(r.metric||'')+(r.applicable_year?'<br><span class="hint">适用年度 '+esc(r.applicable_year)+'</span>':'')+'</td>'
+      + '<td>'+link+(detail?'<div class="hint" style="margin-top:5px">'+detail+'</div>':'')+'</td>'
+      + '<td>'+(ev||'—')+'</td>'
+      + '</tr>';
+  }).join('');
+}
+function loadManual(){
+  var q = new URLSearchParams();
+  q.set('line', $('fLine').value); q.set('state', $('fState').value);
+  if ($('fYear').value) q.set('year', $('fYear').value);
+  if ($('fQ').value.trim()) q.set('q', $('fQ').value.trim());
+  q.set('limit', LIMIT); q.set('offset', offset);
+  fetch('/api/updates/entries?'+q.toString()).then(function(r){return r.json();}).then(function(d){
+    total = d.total || 0;
+    renderRows(d.rows || []);
+    $('resultHint').textContent = '共 '+total+' 条记录；来源与状态均可按真实台账筛选。';
+    $('pageTxt').textContent = (offset+1)+'–'+Math.min(offset+LIMIT,total)+' / '+total;
+    $('prevBtn').disabled = offset <= 0;
+    $('nextBtn').disabled = offset + LIMIT >= total;
+  });
+}
+function loadSummary(){
+  fetch('/api/updates/summary').then(function(r){return r.json();}).then(function(d){
+    var items = [
+      ['巡检次数', d.runs], ['最近检查', d.last_checked_at ? d.last_checked_at.replace('T',' ').slice(0,16) : '—'],
+      ['待拍板', d.pending], ['其中可新增', d.pending_insert],
+      ['公告台账', d.notice_total], ['年度公告', d.notice_announcements],
+      ['业务库未改动', d.db_unchanged_all_runs ? '全绿' : '异常']
+    ];
+    $('stats').innerHTML = items.map(function(x){
+      return '<div class="hstat"><span class="k">'+esc(x[0])+'</span><span class="v">'+esc(x[1])+'</span></div>';
+    }).join('');
+    $('policy').textContent = d.policy;
+    $('aiBoundary').textContent = d.ai_boundary;
+    var yrs = {};
+    (d.years || []).forEach(function(y){ yrs[y]=1; });
+    Object.keys(yrs).sort().reverse().forEach(function(y){
+      var o = document.createElement('option'); o.value=y; o.textContent=y+' 年'; $('fYear').appendChild(o);
+    });
+  });
+}
+function ask(){
+  var q = $('aiQ').value.trim();
+  if (!q) return;
+  fetch('/api/updates/ask', {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({question:q, limit:12})}).then(function(r){return r.json();}).then(function(d){
+    aiRows = d.rows || [];
+    $('aiAnswer').style.display = 'block';
+    $('aiAnswer').innerHTML = '<b>'+esc(d.answer)+'</b>';
+    renderRows(aiRows);
+    $('resultHint').textContent = 'AI 辅助查询结果：匹配 '+d.count+' 条，按相关度与时间排序。';
+    $('pageTxt').textContent = 'AI 模式展示前 '+aiRows.length+' 条';
+    $('prevBtn').disabled = true; $('nextBtn').disabled = true;
+  });
+}
+$('modeSeg').addEventListener('click', function(e){
+  var b = e.target.closest('button[data-mode]'); if (!b) return;
+  mode = b.dataset.mode;
+  Array.prototype.forEach.call($('modeSeg').querySelectorAll('button'), function(x){
+    x.classList.toggle('active', x===b);
+  });
+  $('manualBox').style.display = mode==='manual' ? '' : 'none';
+  $('aiBox').classList.toggle('on', mode==='ai');
+  if (mode==='manual') loadManual(); else renderRows(aiRows||[]);
+});
+['fLine','fState','fYear'].forEach(function(id){ $(id).addEventListener('change', function(){offset=0;loadManual();}); });
+$('fQ').addEventListener('input', function(){offset=0;loadManual();});
+$('aiBtn').addEventListener('click', ask);
+$('aiQ').addEventListener('keydown', function(e){ if(e.key==='Enter') ask(); });
+$('prevBtn').addEventListener('click', function(){ if(offset>=LIMIT){offset-=LIMIT;loadManual();} });
+$('nextBtn').addEventListener('click', function(){ if(offset+LIMIT<total){offset+=LIMIT;loadManual();} });
+loadSummary();
+loadManual();
+</script>
+</body>
+</html>
