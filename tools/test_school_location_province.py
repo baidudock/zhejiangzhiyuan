@@ -27,6 +27,7 @@ from etl import city_province  # noqa: E402
 import school_location_backfill as backfill  # noqa: E402
 import school_location_province_fix_apply as fix_apply  # noqa: E402
 import school_location_class_c_fix_apply as c_fix  # noqa: E402
+import school_location_city_fill_apply as city_fix  # noqa: E402
 from audit_school_location_fix_dryrun import build_plan  # noqa: E402
 
 PASS = 0
@@ -229,6 +230,68 @@ def main() -> int:
     c4.rollback()
     ok(bool(bad5), f"旧值不匹配时拒绝重复更新：{bad5[:1]}")
     c4.close()
+
+    # 11. C 类缺 city 12 行受保护补全：只 UPDATE city、旧值乐观并发、其余行指纹不变、人工留空行不动
+    c5 = sqlite3.connect(":memory:")
+    c5.executescript(
+        """
+        CREATE TABLE school_location (school_id TEXT, year INTEGER, province TEXT, city TEXT,
+                                      campus_name TEXT, raw TEXT, PRIMARY KEY (school_id, year));
+        INSERT INTO school_location VALUES ('A', 2026, '河北', NULL, NULL, 'raw-a');
+        INSERT INTO school_location VALUES ('B', 2026, '新疆', NULL, NULL, 'raw-b');
+        INSERT INTO school_location VALUES ('K', 2026, '江西', NULL, NULL, '校名含「江西」：城市未确证，留空');
+        """
+    )
+    fixes6 = [
+        {"school_id": "A", "year": 2026, "province": "河北", "city": "廊坊市"},
+        {"school_id": "B", "year": 2026, "province": "新疆", "city": "巴音郭楞蒙古自治州"},
+    ]
+    keys6 = {("A", 2026), ("B", 2026)}
+    fp6 = city_fix.keep_fingerprint(c5, keys6)
+    c5.execute("BEGIN IMMEDIATE")
+    bad6 = city_fix.apply(c5, fixes6)
+    c5.commit()
+    rows6 = {r[0]: (r[1], r[2]) for r in c5.execute("SELECT school_id, province, city FROM school_location")}
+    ok(not bad6 and rows6["A"] == ("河北", "廊坊市") and rows6["B"] == ("新疆", "巴音郭楞蒙古自治州")
+       and rows6["K"] == ("江西", None),
+       f"C 类缺 city 只补目标行 city、人工留空行保持 NULL：{rows6}")
+    ok(city_fix.keep_fingerprint(c5, keys6) == fp6, "其余行（含人工留空行）指纹写前写后一致")
+    c5.execute("BEGIN IMMEDIATE")
+    bad7 = city_fix.apply(c5, fixes6)  # 已应用过，city 不再为 NULL → 拒绝
+    c5.rollback()
+    ok(bool(bad7), f"city 已非空时拒绝重复更新：{bad7[:1]}")
+    c5.execute("UPDATE school_location SET province='湖南' WHERE school_id='A'")
+    c5.commit()
+    c5.execute("BEGIN IMMEDIATE")
+    bad8 = city_fix.apply(c5, [{"school_id": "A", "year": 2026, "province": "河北", "city": "长沙市"}])
+    c5.rollback()
+    ok(bool(bad8), f"省份不匹配时拒绝更新（乐观并发）：{bad8[:1]}")
+    ok(len(city_fix.EXPECTED_FIX) == 11 and len(set(city_fix.EXPECTED_FIX)) == 11
+       and all(c.endswith(("市", "地区")) and len(c) <= 6 for *_, c in city_fix.EXPECTED_FIX),
+       "拍板清单 11 行无重复且 city 均满足 BB37（地级市/地区、≤6 字）")
+    c5.close()
+
+    # 活库只读：待补行（0 或 11）与拍板清单一致；5 行保留留空（4 SX + 1 自治州 BB37）city 仍为 NULL
+    live = sqlite3.connect(f"file:{city_fix.DB}?mode=ro", uri=True)
+    try:
+        pending = city_fix.select_fixes(live)
+        pset = {(x["school_id"], x["year"], x["province"], x["city"]) for x in pending}
+        exp = set(city_fix.EXPECTED_FIX)
+        ok(pset <= exp and (not pset or pset == exp),
+           f"活库待补 city 行 ⊆ 拍板清单（当前 {len(pset)} 行）")
+        kept = live.execute(
+            "SELECT COUNT(*) FROM school_location WHERE school_id IN "
+            "('SX00118','SX00119','SX00121','SX00124','S4165013094') AND city IS NOT NULL"
+        ).fetchone()[0]
+        ok(kept == 0, f"5 行保留留空行（4 SX + S4165013094 自治州名）city 仍为 NULL：{kept} 行被写")
+        bb37 = live.execute(
+            "SELECT COUNT(*) FROM school_location WHERE city IS NOT NULL AND (city = '' "
+            "OR city LIKE '%省%' OR city LIKE '%治区%' OR city LIKE '%自治%' "
+            "OR city LIKE '%示范%' OR city LIKE '%位于%' OR length(city) > 6)"
+        ).fetchone()[0]
+        ok(bb37 == 0, f"活库 school_location.city 无 BB37 违规值：{bb37} 行")
+    finally:
+        live.close()
 
     print(f"\nPASS {PASS} / FAIL {FAIL}")
     return 0 if FAIL == 0 else 1
