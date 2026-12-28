@@ -24,7 +24,10 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 GDB = ROOT / "data" / "gaokao.db"
+# 2026-12-28 归档：旧原型库移出项目主目录，保留项目外回退路径以免历史导入脚本断链
 UDB = ROOT / "universities.db"
+if not UDB.exists():
+    UDB = ROOT.parent / "zhejiangzhiyuan_archive" / "legacy_assets" / "2026-12-28" / "universities.db"
 
 sys.path.insert(0, str(ROOT / "etl"))
 from charter_extract import build_matcher  # noqa: E402  复用校名匹配（括号不可删）

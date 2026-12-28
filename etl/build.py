@@ -677,6 +677,8 @@ def main():
     #    官方源已覆盖的 (year, batch) 一律跳过——历史库 2021/2023/2024 的「一段」
     #    只有浙江省内约 100 所院校，是残缺子集，混进来会让趋势分析系统性偏向省内高校。
     legacy_path = ROOT / "universities.db"
+    if not legacy_path.exists():
+        legacy_path = ROOT.parent / "zhejiangzhiyuan_archive" / "legacy_assets" / "2026-12-28" / "universities.db"
     legacy = sources.read_legacy_db(legacy_path)
     groups = defaultdict(list)
     for r in legacy:
