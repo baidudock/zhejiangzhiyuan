@@ -63,8 +63,24 @@
 - **位次预测** —— 历史投档线 + 漂移带宽；缺历史数据的专业用同校同层 peer 中位数做代理预测（`method='proxy_*'` 显式标记，不与真实历史混淆）
 - **家长一页纸报告** —— 风险卡片 + 24 问清单，只讲「相对把握度」，不裸写「录取概率」
 - **数据分析页** —— 位次偏差扫描（按 `lineage_key × batch` 配对）、校级就业汇总、专业趋势
-- **家长问答** —— 规则化回答，先结论后依据，未收录就说不清楚，不编造
+- **家长问答** —— 规则化回答 + 库内/权威证据回答：先结论后依据、每条附出处；可选 AI 只做表述层（仅用库内与权威机构证据，数字与出处后置校验，不通过自动降级）；未收录就说不清楚，不编造
 - **导出** —— 方案导出为可打印文件
+
+### 统一模型接口（模型设置，填 API Key 即用）
+家长问答默认不调用外部模型：仍会从活库/权威来源检索证据并逐条给出处。
+如需让模型只做「语言组织」，打开界面右上角「模型设置」（`/settings/model`）：
+选厂商 → 粘贴 API Key → 保存（可点「保存并测试连接」），立即生效、无需重启。
+
+- **主流厂商预设**：DeepSeek、通义千问（百炼）、智谱 GLM、Kimi、硅基流动、火山方舟（豆包）、
+  腾讯混元、百度千帆、OpenAI、Anthropic Claude、Google Gemini、OpenRouter、Ollama（本机离线）、
+  自定义 OpenAI 兼容。地址与默认模型已内置，只填 Key 即可；模型名可改。
+- **协议统一**：OpenAI 兼容（`/chat/completions`）与 Anthropic 原生（`/messages`）由
+  `webapp/llm_gateway.py` 统一封装，业务侧只调 `get_adapter()` / `chat()` / `generate()`。
+- **配置与安全**：配置保存在本机 `data/local/llm_config.json`（`data/*` 已忽略，不入库）；
+  接口与状态只返回掩码，不回传明文、不写日志。仍兼容旧环境变量
+  `GAOKAO_LLM_BASE_URL` / `GAOKAO_LLM_API_KEY` / `GAOKAO_LLM_MODEL`（优先级：界面配置 > 环境变量）。
+- **接入路径**：`POST /api/parent/qa` → 证据检索（活库+权威机构）→ 统一模型接口改写 → 后置校验
+  （数字可回查、必带 `[证据N]`、不得提证据外院校或禁用话术）→ 不通过自动降级为结构化证据列表。
 
 ---
 
@@ -97,9 +113,13 @@ webapp/                 FastAPI 服务 + 单页前端
 ├── main.py               /api/plan/*  /api/reference/*  /api/meta/*
 ├── service.py            唯一与引擎对话的层（API 只读落库结果，绝不重算）
 ├── parent_report.py      一页纸报告
-├── parent_qa.py          家长问答
+├── parent_qa.py          家长问答（规则库 + 动态查表）
+├── parent_evidence.py    家长问答证据检索（仅活库/权威来源，逐条带出处）
+├── parent_ai.py          AI 表述层（证据 → 模型改写 → 后置校验 → 降级）
+├── llm_gateway.py        统一模型接口（主流厂商预设 / 双协议 / 本机配置 / 密钥脱敏）
+├── llm_adapter.py        兼容门面（转出 llm_gateway，保留旧导入名）
 ├── analysis.py           数据分析
-└── static/index.html
+└── static/               前端页面（index.html / model_settings.html 等）
 
 tools/                  巡检、验收与修复（121 个脚本）
 ├── healthcheck.py        数据「物理不可能」断言，--strict 进 CI

@@ -254,7 +254,8 @@ def build_plan(tier: str) -> list[tuple[str, str, str, list[str]]]:
         # 快速门禁：L0 + L1 + L2 对齐/负向 + CI 9 项纯逻辑 + 核心功能回归
         core_extra = (ALIGNMENT_TESTS + NEGATIVE_TESTS + CI_LOGIC_TESTS + [
             "test_admit_query.py", "test_recommend.py", "test_recommend_ui_picker.py",
-            "test_parent_qa.py", "test_parent_perspective.py", "test_data_gaps.py",
+            "test_parent_qa.py", "test_parent_ai.py", "test_llm_gateway.py", "test_parent_perspective.py",
+            "test_data_gaps.py",
             "test_data_governance.py", "test_line_units.py", "test_first_class_major.py",
             "test_info_ai.py", "test_info_center.py", "test_info_channels.py",
             "test_update_tracker.py",

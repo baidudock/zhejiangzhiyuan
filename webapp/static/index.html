@@ -208,6 +208,7 @@
   <a class="tab" href="/admit" style="border-color:var(--line)">历年录取数据查询</a>
   <a class="tab" href="/updates" style="border-color:var(--line)">更新追踪</a>
   <a class="tab" href="/verify" style="border-color:var(--line)">数据检测门禁</a>
+  <a class="tab" href="/settings/model" style="border-color:var(--line)">模型设置</a>
   <a class="tab" href="/g19" style="border-color:var(--line)">G-19 口径裁决</a>
   <div class="tabs">
     <div class="tab on" data-view="generate">生成方案</div>
@@ -402,9 +403,21 @@
     <div class="card">
       <h2>常见问题</h2>
       <div class="hint">先给结论，再给依据。只回答已收录、可核对的问题；未收录的直接说明，不编造。</div>
-      <div class="row-actions" style="margin-bottom:16px">
-        <input type="text" id="qa-q" placeholder="例如：退档后还能投到第二个志愿吗？" style="max-width:460px">
+      <div class="row-actions" style="margin-bottom:10px">
+        <select id="qa-cat" style="max-width:190px" aria-label="问题分类"><option value="">全部分类</option></select>
+        <select id="qa-qsel" style="max-width:560px" aria-label="选择已收录的问题"><option value="">选择已收录的问题（按分类）…</option></select>
+        <span class="hint" id="qa-hint"></span>
+      </div>
+      <div class="row-actions" style="margin-bottom:8px">
+        <input type="text" id="qa-q" placeholder="也可以自由输入，例如：退档后还能投到第二个志愿吗？" style="max-width:460px">
         <button class="btn" id="qa-ask">提问</button>
+      </div>
+      <div class="row-actions" style="margin-bottom:16px">
+        <label class="hint" style="display:inline-flex;align-items:center;gap:4px;cursor:pointer">
+          <input type="checkbox" id="qa-useai" checked> AI 辅助表述（只引用库内与官方出处，回答附出处）
+        </label>
+        <span class="hint" id="qa-ai-note"></span>
+        <a class="hint" href="/settings/model" style="margin-left:4px">模型设置 →</a>
       </div>
       <div id="qa-answer"></div>
     </div>
@@ -1887,19 +1900,75 @@ async function runGroup() {
 $('#gr-run').onclick = runGroup;
 
 /* ---------- 家长问答 / 提交前清单 ---------- */
+let QA_BANK = null;
+function qaBankItems() {
+  const out = [];
+  if (QA_BANK) for (const c of (QA_BANK.categories || [])) for (const it of (c.items || [])) out.push(it);
+  return out;
+}
+function fillQaSelect(cat) {
+  const sel = $('#qa-qsel');
+  if (!sel || !QA_BANK) return;
+  let html = '<option value="">选择已收录的问题（按分类）…</option>';
+  for (const c of (QA_BANK.categories || [])) {
+    if (cat && c.category !== cat) continue;
+    html += `<optgroup label="${esc(c.category)}">` + c.items.map(it =>
+      `<option value="${esc(it.id)}">${esc(it.question)}</option>`).join('') + '</optgroup>';
+  }
+  sel.innerHTML = html;
+}
+async function loadQaBank() {
+  if (QA_BANK) return;
+  try {
+    const r = await api('/api/parent/questions');
+    if (!r || !r.categories) return;
+    QA_BANK = r;
+    $('#qa-cat').innerHTML = '<option value="">全部分类</option>' + r.categories.map(c =>
+      `<option value="${esc(c.category)}">${esc(c.category)}（${c.items.length}）</option>`).join('');
+    if (r.ai && $('#qa-ai-note')) {
+      $('#qa-ai-note').textContent = r.ai.note || '';
+    }
+    fillQaSelect('');
+  } catch (e) { /* 题库接口不可用时仍可自由输入提问 */ }
+}
+function qaAsk(q) {
+  if (q) $('#qa-q').value = q;
+  askParent();
+}
 async function askParent() {
   const box = $('#qa-answer');
   const q = ($('#qa-q').value || '').trim();
-  if (!q) { box.innerHTML = '<div class="hint">请输入问题</div>'; return; }
+  if (!q) { box.innerHTML = '<div class="hint">请输入问题，或从上方分类下拉里选一个已收录的问题</div>'; return; }
   box.innerHTML = '<div class="muted">查询中…</div>';
   try {
+    const useAi = $('#qa-useai') ? $('#qa-useai').checked : true;
     const r = await api('/api/parent/qa', {method:'POST',
-      headers:{'Content-Type':'application/json'}, body:JSON.stringify({question:q})});
-    box.innerHTML = `<div class="card"><div style="font-size:14px">${esc(r.answer)}</div>
-      <div class="hint" style="margin-top:12px">${r.matched ? '已收录问题' : '未收录问题'} ·
-      依据：${(r.sources||[]).map(s => esc(s)).join('；')}</div>
+      headers:{'Content-Type':'application/json'}, body:JSON.stringify({question:q, use_ai:useAi})});
+    const sug = (r.suggestions || []);
+    const sugHtml = !r.matched ? `<div class="hint" style="margin-top:10px">也可以从上方「分类 → 已收录问题」下拉里直接选。${sug.length ? '相近的可问问题（点一下直接问）：' : ''}</div>
+      ${sug.length ? `<div class="row-actions" style="margin-top:6px">${sug.map(s =>
+        `<button class="btn ghost sm qa-sug" data-q="${esc(s.question)}">${esc(s.question)}</button>`).join('')}</div>` : ''}` : '';
+    const cites = r.citations || [];
+    const citeHtml = cites.length ? `<div class="hint" style="margin-top:12px"><b>出处</b>（可点开原文核对）：</div>
+      <ol class="hint" style="margin:4px 0 0 18px;padding:0">${cites.map(c => {
+        const label = c.source_url ? `<a href="${esc(c.source_url)}" target="_blank" rel="noopener">${esc(c.title)}</a>` : esc(c.title);
+        const meta = [c.org, c.table ? '表 ' + c.table : '', c.tier === 'C' ? '未知（我们不知道）' : ''].filter(Boolean).map(esc).join(' · ');
+        return `<li>${label}${meta ? ' · ' + meta : ''}</li>`;
+      }).join('')}</ol>` : '';
+    const noteHtml = r.model_note ? `<div class="hint" style="margin-top:8px">表述方式：${esc(r.model_note)}</div>` : '';
+    const hitLabel = r.source_kind === 'evidence'
+      ? `库内/官方证据回答${r.ai_used ? '（AI 表述，已通过后置校验）' : ''}`
+      : (r.matched
+        ? `已收录问题${r.matched_question ? '：' + esc(r.matched_question) : ''}${r.category ? '（' + esc(r.category) + '）' : ''}`
+        : '未收录问题');
+    box.innerHTML = `<div class="card"><div style="font-size:14px">${esc(r.answer).replace(/\n/g, '<br>')}</div>
+      ${sugHtml}
+      ${citeHtml}
+      <div class="hint" style="margin-top:10px">${hitLabel}</div>
+      ${noteHtml}
       ${r.plan ? `<div class="hint">方案 ${esc(r.plan.plan_id)}：${fmt(r.plan.actual_slots)} 个志愿，
         冲 ${fmt(r.plan.n_chase)} / 稳 ${fmt(r.plan.n_steady)} / 保 ${fmt(r.plan.n_safe)}</div>` : ''}</div>`;
+    box.querySelectorAll('.qa-sug').forEach(b => b.onclick = () => qaAsk(b.dataset.q));
   } catch (e) { box.innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
 }
 
@@ -1919,7 +1988,21 @@ async function runChecklist() {
   } catch (e) { box.innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
 }
 
-$('#qa-ask').onclick = askParent;
+$('#qa-ask').onclick = () => askParent();
+$('#qa-cat').onchange = () => {
+  fillQaSelect($('#qa-cat').value);
+  $('#qa-qsel').value = '';
+  $('#qa-hint').textContent = '';
+};
+$('#qa-qsel').onchange = () => {
+  const id = $('#qa-qsel').value;
+  if (!id) { $('#qa-hint').textContent = ''; return; }
+  const it = qaBankItems().find(x => x.id === id);
+  if (!it) return;
+  $('#qa-hint').textContent = '关键词：' + (it.hints || []).join(' / ');
+  qaAsk(it.question);
+};
+loadQaBank();
 $('#qa-check').onclick = runChecklist;
 
 /* ---------- 一页纸报告（家长端） ---------- */

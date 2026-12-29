@@ -79,6 +79,64 @@ def main() -> int:
         ok(p["matched"] and needle in p["answer"],
            f"纯门槛问题仍走原规则：{question}")
 
+    # 2026-12-29：已收录问题清单（界面分类下拉 + 关键词引导）。
+    # 1) 题库结构完整、id 唯一、分类非空。
+    qb = Q.questions()
+    ok(qb["total"] == len(Q.QUESTION_BANK) and qb["total"] >= 20,
+       f"题库总数与清单一致（{qb['total']} 条）")
+    ok(len(qb["categories"]) >= 4, f"题库按分类组织（{len(qb['categories'])} 类）")
+    ids = [it["id"] for c in qb["categories"] for it in c["items"]]
+    ok(len(ids) == len(set(ids)), "问题 id 唯一")
+    ok(all(c["category"] and c["items"] for c in qb["categories"]), "每个分类都有问题")
+    ok(all(it["question"] and it["hints"] for c in qb["categories"] for it in c["items"]),
+       "每条问题都有题干与关键词提示")
+
+    # 2) 题库里每条标准问题都必须真的命中，且回填 matched_id 就是它自己
+    #    （防止「下拉里选了却还提示未收录」）。
+    bad = []
+    for c in qb["categories"]:
+        for it in c["items"]:
+            r = Q.answer(it["question"])
+            if not (r["matched"] and r.get("matched_id") == it["id"] and r["sources"]):
+                bad.append((it["id"], r.get("matched_id"), r["matched"]))
+    ok(not bad, f"题库全部命中且回填正确（未命中：{bad}）")
+
+    # 3) 每条 RULES / COMBO_RULES 都有显式标准问题映射（防规则新增后界面回填丢失）。
+    ok(set(Q._RULE_QID) == {r[0] for r in Q.RULES}, "RULES 全部有标准问题映射")
+    ok(set(Q._COMBO_QID) == {r[0] for r in Q.COMBO_RULES}, "COMBO_RULES 全部有标准问题映射")
+    ok(all(qid in Q._BY_ID for qid in list(Q._RULE_QID.values()) + list(Q._COMBO_QID.values())),
+       "映射指向的问题 id 都存在")
+
+    # 4) 新增的高频规则：平行志愿 / 80 志愿 / 滑档 / 位次→分数
+    for question, needle in [
+        ("什么是平行志愿？", "1 校 1 专业"),
+        ("80个志愿怎么填？", "最多可填 80 个"),
+        ("什么情况下会滑档？", "滑档"),
+        ("位次 5800 名大概多少分？", "分数约"),
+    ]:
+        g = Q.answer(question)
+        ok(g["matched"] and needle in g["answer"], f"新增高频规则命中：{question}")
+
+    # 5) 未收录时不编造，但给出相近标准问题（关键词引导），且建议项点进去必须能命中。
+    u = Q.answer("学校在哪个城市")
+    ok(not u["matched"] and "暂未收录" in u["answer"], "未收录仍如实说明不猜测")
+    ok(isinstance(u.get("suggestions"), list) and len(u["suggestions"]) > 0,
+       "未收录时给出相近标准问题建议")
+    ok(all("question" in s and "id" in s and "category" in s for s in u["suggestions"]),
+       "建议项字段完整")
+    ok(all(Q.answer(s["question"])["matched"] for s in u["suggestions"]),
+       "建议项点进去全部能命中")
+
+    # 6) 界面入口（产品铁律：分类下拉 + 建议按钮必须在界面里可操作）。
+    index_html = (ROOT / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+    ok('id="qa-cat"' in index_html and 'id="qa-qsel"' in index_html,
+       "首页家长问答有分类/问题下拉")
+    ok("/api/parent/questions" in index_html, "首页调用标准问题清单接口")
+    ok("qa-sug" in index_html, "首页未收录时渲染可点击建议")
+    admit_html = (ROOT / "webapp" / "static" / "admit_history.html").read_text(encoding="utf-8")
+    ok("sugq" in admit_html and "/api/parent/qa" in admit_html,
+       "查询页 AI 辅助回答同样有建议引导")
+
     con = service.connect()
     try:
         pid = con.execute("SELECT plan_id FROM vol_plan LIMIT 1").fetchone()[0]

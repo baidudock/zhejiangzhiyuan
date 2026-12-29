@@ -1,0 +1,35 @@
+"""兼容门面：统一模型接口实现见 `llm_gateway.py`。
+
+保留旧的导入名（`from_env` / `status` / `OpenAICompatAdapter` / `SYSTEM_PROMPT`），
+业务侧统一改用 `get_adapter()`（界面配置优先，其次环境变量）。
+"""
+from __future__ import annotations
+
+from llm_gateway import (  # noqa: F401
+    PROVIDERS,
+    SYSTEM_PROMPT,
+    ModelAdapter,
+    ModelUnavailable,
+    clear_config,
+    config_path,
+    from_config,
+    from_env,
+    get_adapter,
+    get_provider,
+    load_config,
+    mask_key,
+    provider_list,
+    save_config,
+    status,
+    test_connection,
+)
+
+# 旧类名兼容：构造签名与行为一致（OpenAI 兼容 /chat/completions）。
+OpenAICompatAdapter = ModelAdapter
+
+__all__ = [
+    "PROVIDERS", "SYSTEM_PROMPT", "ModelAdapter", "ModelUnavailable",
+    "OpenAICompatAdapter", "clear_config", "config_path", "from_config",
+    "from_env", "get_adapter", "get_provider", "load_config", "mask_key",
+    "provider_list", "save_config", "status", "test_connection",
+]

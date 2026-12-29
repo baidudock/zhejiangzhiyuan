@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>统一模型接口 · 模型设置</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--ink:#1f2430;--sub:#687185;--line:#e4e7ed;
+        --ok:#1a7f4b;--okbg:#e8f6ee;--bad:#c2322c;--badbg:#fdeceb;
+        --warn:#a36b00;--warnbg:#fff5e0;--acc:#2456c9}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.6 -apple-system,"Segoe UI","Microsoft YaHei",sans-serif}
+  .wrap{max-width:980px;margin:0 auto;padding:22px 18px 60px}
+  h1{font-size:21px;margin:0 0 4px}
+  h2{font-size:16px;margin:0 0 10px}
+  .sub{color:var(--sub);font-size:12.5px}
+  .top{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap}
+  .top a{margin-left:auto}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-top:14px}
+  .note{background:#eef3ff;border:1px solid #c8d7ff;border-radius:8px;padding:10px 14px;color:#27457e;font-size:12.5px;margin-top:12px}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .field{display:flex;flex-direction:column;gap:4px;margin-bottom:12px}
+  .field label{font-size:12.5px;color:var(--sub)}
+  .field .hint{font-size:12px;color:var(--sub)}
+  select,input[type=text],input[type=password],input[type=number]{
+    border:1px solid var(--line);border-radius:6px;padding:8px 10px;font:inherit;background:#fff;width:100%}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  @media(max-width:680px){.grid2{grid-template-columns:1fr}}
+  .btn{border:1px solid var(--acc);background:var(--acc);color:#fff;border-radius:6px;padding:8px 16px;
+       font:inherit;font-size:13px;cursor:pointer}
+  .btn.ghost{background:#fff;color:var(--acc)}
+  .btn.danger{border-color:var(--bad);background:#fff;color:var(--bad)}
+  .btn:disabled{opacity:.55;cursor:default}
+  .pill{display:inline-block;padding:2px 10px;border-radius:999px;font-size:12px;font-weight:600}
+  .pill.ok{background:var(--okbg);color:var(--ok)}
+  .pill.off{background:#eef0f4;color:var(--sub)}
+  .pill.warn{background:var(--warnbg);color:var(--warn)}
+  .status-line{display:flex;gap:16px;flex-wrap:wrap;margin-top:8px;font-size:13px}
+  .status-line b{color:var(--sub);font-weight:500;margin-right:4px}
+  .msg{margin-top:12px;padding:10px 12px;border-radius:8px;font-size:13px;display:none;white-space:pre-wrap}
+  .msg.ok{display:block;background:var(--okbg);border:1px solid #bfe5cf;color:var(--ok)}
+  .msg.err{display:block;background:var(--badbg);border:1px solid #f3c3bf;color:var(--bad)}
+  .msg.info{display:block;background:var(--warnbg);border:1px solid #f0d9a8;color:var(--warn)}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+  .chip{border:1px solid var(--line);background:#fafbfc;border-radius:999px;padding:2px 10px;
+        font-size:12px;color:var(--ink);cursor:pointer}
+  .chip:hover{border-color:var(--acc);color:var(--acc)}
+  code{background:#f0f2f6;padding:1px 5px;border-radius:4px;font-size:12px}
+  a{color:var(--acc);text-decoration:none}
+  .adv{margin-top:4px}
+  details summary{cursor:pointer;color:var(--sub);font-size:12.5px}
+  .kv{font-family:ui-monospace,Consolas,monospace;font-size:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>统一模型接口 · 模型设置</h1>
+      <div class="sub">参考 ccswitch：内置主流大模型预设，选厂商 → 填 API Key → 保存即可调用</div>
+    </div>
+    <a href="/">← 返回首页</a>
+  </div>
+
+  <div class="note">
+    <b>用在哪</b>：家长问答的「AI 辅助表述」已接入本接口。AI 只负责把库内/权威证据组织成通顺语言，
+    每个数字与出处都会后置校验，不通过自动降级；未配置时仍用确定性模板回答，不编造、不猜测。
+    密钥只保存在本机 <code>data/local/llm_config.json</code>（不入库、不随仓库分发），接口只返回掩码。
+  </div>
+
+  <div class="card" id="status-card">
+    <h2 style="margin-bottom:8px">当前状态</h2>
+    <div class="row"><span id="st-pill" class="pill off">读取中…</span><span class="sub" id="st-note"></span></div>
+    <div class="status-line" id="st-detail"></div>
+  </div>
+
+  <div class="card">
+    <h2>模型配置</h2>
+    <div class="field">
+      <label for="provider">模型厂商（内置主流大模型，默认地址与模型已填好）</label>
+      <select id="provider"></select>
+      <div class="hint" id="provider-note"></div>
+    </div>
+
+    <div class="field">
+      <label for="apikey">API Key（只需填这一项即可调用）</label>
+      <input type="password" id="apikey" autocomplete="off" spellcheck="false" placeholder="粘贴厂商控制台里的 API Key">
+      <div class="hint" id="key-hint"></div>
+    </div>
+
+    <div class="grid2">
+      <div class="field">
+        <label for="model">模型（可改，默认用厂商推荐模型）</label>
+        <input type="text" id="model" list="model-list" spellcheck="false" placeholder="选择或输入模型名">
+        <datalist id="model-list"></datalist>
+        <div class="chips" id="model-chips"></div>
+      </div>
+      <div class="field">
+        <label for="timeout">超时（秒，3–120）</label>
+        <input type="number" id="timeout" min="3" max="120" step="1" value="20">
+        <div class="hint">模型响应慢时可调大，默认 20 秒</div>
+      </div>
+    </div>
+
+    <details class="adv">
+      <summary>高级：接口地址（Base URL）</summary>
+      <div class="field" style="margin-top:8px">
+        <label for="baseurl">Base URL（一般不用改；自定义厂商必填，填到 /v1）</label>
+        <input type="text" id="baseurl" spellcheck="false" placeholder="https://api.example.com/v1">
+      </div>
+    </details>
+
+    <div class="row" style="margin-top:14px">
+      <button class="btn" id="btn-save">保存配置</button>
+      <button class="btn ghost" id="btn-test">保存并测试连接</button>
+      <button class="btn danger" id="btn-clear">清除配置</button>
+    </div>
+    <div class="msg" id="msg"></div>
+  </div>
+
+  <div class="card">
+    <h2>说明</h2>
+    <div class="sub" style="line-height:1.9">
+      1. <b>只需 API Key</b>：选好厂商后地址与默认模型自动带出，保存即生效，无需改代码或重启。<br>
+      2. <b>优先级</b>：本页保存的配置 &gt; 旧环境变量（<code>GAOKAO_LLM_BASE_URL</code> / <code>GAOKAO_LLM_API_KEY</code> / <code>GAOKAO_LLM_MODEL</code>）。<br>
+      3. <b>协议</b>：绝大多数厂商走 OpenAI 兼容接口；Claude 走 Anthropic 原生接口；Ollama 本机离线无需 Key。<br>
+      4. <b>安全</b>：密钥不回显明文、不写日志、不进仓库；「清除配置」只删本机文件，不影响环境变量。<br>
+      5. <b>家长问答路径</b>：<code>POST /api/parent/qa</code> → 证据检索（活库+权威机构）→ 统一模型接口改写 → 后置校验 → 不通过自动降级。
+    </div>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let PROVIDERS = [];
+let STATUS = null;
+
+function esc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c =>
+    ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+function showMsg(kind, text) {
+  const el = $('#msg');
+  el.className = 'msg ' + kind;
+  el.textContent = text;
+}
+async function api(url, opt) {
+  const r = await fetch(url, opt);
+  const t = await r.text();
+  let j = {};
+  try { j = JSON.parse(t); } catch (e) { throw new Error('接口返回异常：' + t.slice(0, 120)); }
+  if (!r.ok) throw new Error(j.detail || ('HTTP ' + r.status));
+  return j;
+}
+
+function currentProvider() {
+  return PROVIDERS.find(p => p.id === $('#provider').value) || null;
+}
+function applyProvider(pid, keepValues) {
+  const p = PROVIDERS.find(x => x.id === pid) || PROVIDERS[0];
+  if (!p) return;
+  $('#provider').value = p.id;
+  $('#provider-note').textContent = p.note + (p.key_url ? '' : '');
+  const link = p.key_url ? ` <a href="${esc(p.key_url)}" target="_blank" rel="noopener">去申请 API Key →</a>` : '';
+  $('#provider-note').innerHTML = esc(p.note) + link;
+  if (!keepValues) {
+    $('#model').value = p.default_model || '';
+    $('#baseurl').value = p.base_url || '';
+  }
+  $('#model-list').innerHTML = (p.models || []).map(m => `<option value="${esc(m)}">`).join('');
+  $('#model-chips').innerHTML = (p.models || []).map(m =>
+    `<span class="chip" data-m="${esc(m)}">${esc(m)}</span>`).join('');
+  $('#model-chips').querySelectorAll('.chip').forEach(c => c.onclick = () => { $('#model').value = c.dataset.m; });
+  const ph = $('#apikey');
+  if (STATUS && STATUS.configured && STATUS.provider === p.id) {
+    ph.placeholder = '已保存（' + (STATUS.key_masked || '****') + '），留空表示不修改';
+  } else if (!p.requires_key) {
+    ph.placeholder = '该厂商无需 API Key，可留空';
+  } else {
+    ph.placeholder = '粘贴厂商控制台里的 API Key';
+  }
+  $('#key-hint').textContent = p.requires_key
+    ? '密钥只保存在本机配置文件，页面与接口只显示掩码。'
+    : '本机 Ollama 无需密钥，确认已执行 ollama serve 且模型已拉取。';
+}
+
+function renderStatus(st) {
+  STATUS = st;
+  const pill = $('#st-pill');
+  if (st.configured) {
+    pill.className = 'pill ok';
+    pill.textContent = '已启用 · ' + (st.provider_name || st.provider);
+  } else {
+    pill.className = 'pill off';
+    pill.textContent = '未配置（使用确定性模板）';
+  }
+  $('#st-note').textContent = st.note || '';
+  const bits = [];
+  if (st.configured) {
+    bits.push(`<span><b>厂商</b>${esc(st.provider_name || st.provider)}</span>`);
+    bits.push(`<span><b>模型</b><span class="kv">${esc(st.model)}</span></span>`);
+    bits.push(`<span><b>密钥</b><span class="kv">${esc(st.key_masked || '—')}</span></span>`);
+    bits.push(`<span><b>来源</b>${esc(st.source || '')}</span>`);
+    if (st.base_url) bits.push(`<span><b>地址</b><span class="kv">${esc(st.base_url)}</span></span>`);
+  }
+  bits.push(`<span><b>配置文件</b><span class="kv">${esc(st.config_path || '')}</span></span>`);
+  $('#st-detail').innerHTML = bits.join('');
+  if (st.configured && st.provider && PROVIDERS.some(p => p.id === st.provider)) {
+    $('#provider').value = st.provider;
+    applyProvider(st.provider, true);
+    $('#model').value = st.model || '';
+    $('#baseurl').value = st.base_url || '';
+    if (st.source === '环境变量') {
+      $('#key-hint').textContent = '当前生效的是环境变量配置；保存本页配置后将优先使用本页配置。';
+    }
+  } else {
+    applyProvider($('#provider').value || PROVIDERS[0]?.id, false);
+  }
+}
+
+function payload() {
+  const p = currentProvider();
+  return {
+    provider: p ? p.id : '',
+    api_key: ($('#apikey').value || '').trim(),
+    model: ($('#model').value || '').trim(),
+    base_url: ($('#baseurl').value || '').trim(),
+    timeout: Number($('#timeout').value || 20),
+  };
+}
+
+async function load() {
+  try {
+    const r = await api('/api/llm/providers');
+    PROVIDERS = r.providers || [];
+    $('#provider').innerHTML = PROVIDERS.map(p =>
+      `<option value="${esc(p.id)}">${esc(p.name)}${p.requires_key ? '' : '（无需 Key）'}</option>`).join('');
+    const st = r.status || {};
+    $('#timeout').value = 20;
+    renderStatus(st);
+  } catch (e) {
+    showMsg('err', '加载失败：' + e.message);
+  }
+}
+
+async function save(alsoTest) {
+  const body = payload();
+  const p = currentProvider();
+  if (p && p.requires_key && !body.api_key && !(STATUS && STATUS.configured && STATUS.provider === p.id)) {
+    showMsg('err', '请填写 API Key');
+    $('#apikey').focus();
+    return;
+  }
+  if (p && p.id === 'custom' && !body.base_url) {
+    showMsg('err', '自定义厂商需要填写接口地址（Base URL）');
+    return;
+  }
+  $('#btn-save').disabled = true;
+  $('#btn-test').disabled = true;
+  try {
+    const r = await api('/api/llm/config', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+    });
+    renderStatus(r.status);
+    $('#apikey').value = '';
+    if (!alsoTest) {
+      showMsg('ok', '已保存：' + r.status.provider_name + ' · ' + r.status.model + '。家长问答的 AI 辅助表述会立即使用该配置。');
+      return;
+    }
+    showMsg('info', '配置已保存，正在测试连接…');
+    const t = await api('/api/llm/test', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)
+    });
+    if (t.ok) {
+      showMsg('ok', `已保存并连接成功（${t.model}，${t.latency_ms} ms）：${t.message}`);
+    } else {
+      showMsg('err', `配置已保存，但连接测试未通过：${t.message}\n配置仍会保留；可检查 API Key / 模型名 / 网络后重新测试。`);
+    }
+  } catch (e) {
+    showMsg('err', '操作失败：' + e.message);
+  } finally {
+    $('#btn-save').disabled = false;
+    $('#btn-test').disabled = false;
+  }
+}
+
+$('#provider').onchange = () => applyProvider($('#provider').value, false);
+$('#btn-save').onclick = () => save(false);
+$('#btn-test').onclick = () => save(true);
+$('#btn-clear').onclick = async () => {
+  if (!confirm('确定清除本机保存的模型配置？清除后家长问答将回到确定性模板（环境变量配置不受影响）。')) return;
+  try {
+    const r = await api('/api/llm/config', {method: 'DELETE'});
+    $('#apikey').value = '';
+    renderStatus(r.status);
+    showMsg('ok', '已清除本机模型配置。');
+  } catch (e) {
+    showMsg('err', '清除失败：' + e.message);
+  }
+};
+
+load();
+</script>
+</body>
+</html>

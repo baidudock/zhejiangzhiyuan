@@ -53,6 +53,7 @@ tr:hover td{background:#fafafa}
 .ai-a{line-height:1.7;white-space:pre-wrap}
 .ai-ev{margin:6px 0 0 18px;padding:0}
 .ai-ev li{margin:3px 0}
+.sugq{margin:4px 6px 0 0;font-size:12px}
 #aiQ{flex:1;min-width:240px}
 .yearbox{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
 .yearbox .chk{display:inline-flex;align-items:center;gap:3px;font-size:12px;color:var(--fg)}
@@ -615,12 +616,23 @@ async function askAI(q){
  q=(q||'').trim();
  if(!q){$('aiAns').innerHTML='<span class="na">请输入问题。</span>';return;}
  $('aiAns').innerHTML='<span class="na">查询中…</span>';
- let html='';
+ let html='', sug=[];
  try{
   const r=await fetch('/api/parent/qa',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question:q})});
   if(r.ok){const d=await r.json();
-   if(d.matched){html='<div class="ai-a">'+esc(d.answer)+'</div>';
-    if(d.sources&&d.sources.length)html+='<div class="more">来源：'+d.sources.map(esc).join('；')+'</div>';}
+   if(d.matched){
+    html='<div class="ai-a">'+esc(d.answer).replace(/\n/g,'<br>')+'</div>';
+    const cs=d.citations||[];
+    if(cs.length){
+     html+='<div class="more"><b>出处</b>（可点开原文核对）：</div><ul class="ai-ev">'+cs.map(c=>{
+      const label=c.source_url?'<a href="'+esc(c.source_url)+'" target="_blank" rel="noopener">'+esc(c.title)+'</a>':esc(c.title);
+      const meta=[c.org,c.table?'表 '+c.table:'',c.tier==='C'?'未知（我们不知道）':''].filter(Boolean).map(esc).join(' · ');
+      return '<li>'+label+(meta?' · '+meta:'')+'</li>';
+     }).join('')+'</ul>';
+    }
+    if(d.model_note)html+='<div class="more">表述方式：'+esc(d.model_note)+'</div>';
+   }
+   else if(d.suggestions&&d.suggestions.length){sug=d.suggestions;}
   }
  }catch(e){}
  if(!html){
@@ -634,8 +646,13 @@ async function askAI(q){
    }
   }catch(e){}
  }
+ if(sug.length){
+  const sg='<div class="more">未收录这个问题，你可能想问：'+sug.map(s=>'<button class="sugq" data-q="'+esc(s.question)+'">'+esc(s.question)+'</button>').join('')+'</div>';
+  html = html ? html+sg : sg;
+ }
  if(!html)html='<span class="err">无法获取回答，请稍后再试。</span>';
  $('aiAns').innerHTML=html;
+ $('aiAns').querySelectorAll('.sugq').forEach(b=>{b.onclick=()=>{$('aiQ').value=b.dataset.q;askAI(b.dataset.q);};});
 }
 let timer=null;
 function schedule(){clearTimeout(timer);timer=setTimeout(()=>{state.offset=0;refresh();},250);}

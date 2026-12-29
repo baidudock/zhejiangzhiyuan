@@ -46,6 +46,7 @@ sys.path.insert(0, str(ROOT / "webapp"))
 import service  # noqa: E402
 import analysis  # noqa: E402
 import parent_qa  # noqa: E402
+import llm_adapter  # noqa: E402
 import parent_report as parent_report_mod  # noqa: E402
 import catalog  # noqa: E402
 import gaps  # noqa: E402
@@ -207,6 +208,19 @@ def index() -> HTMLResponse:
     # 不加 no-store 的话，浏览器会把旧版 index.html 缓存住，
     # 家长看到的界面和后端实际口径可能对不上 —— 这类「看着正常但内容是旧的」
     # 是最难排查的一类故障，必须从响应头层面掐掉。
+    return HTMLResponse(
+        page.read_text(encoding="utf-8"),
+        headers={"Cache-Control": "no-store, must-revalidate"},
+    )
+
+
+@app.get("/settings/model", response_class=HTMLResponse)
+def model_settings_page() -> HTMLResponse:
+    """统一模型接口设置页：选厂商 → 填 API Key → 保存并测试。"""
+    page = STATIC / "model_settings.html"
+    if not page.exists():
+        return HTMLResponse("<h1>模型设置页缺失：webapp/static/model_settings.html</h1>",
+                            status_code=500)
     return HTMLResponse(
         page.read_text(encoding="utf-8"),
         headers={"Cache-Control": "no-store, must-revalidate"},
@@ -768,17 +782,87 @@ def catalog_search(keyword: str,
 
 
 # --------------------------------------------------------------------------
+# 统一模型接口（参考 ccswitch）：选厂商 → 填 API Key → 保存即用
+# 密钥只写本机 data/local/llm_config.json，接口只返回掩码，绝不回传明文。
+# --------------------------------------------------------------------------
+class LlmConfigRequest(BaseModel):
+    provider: str
+    api_key: str = ""
+    model: str = ""
+    base_url: str = ""
+    timeout: float | None = None
+
+
+class LlmTestRequest(BaseModel):
+    provider: str | None = None
+    api_key: str = ""
+    model: str = ""
+    base_url: str = ""
+    timeout: float | None = None
+
+
+@app.get("/api/llm/providers")
+def llm_providers() -> dict[str, Any]:
+    """主流厂商预设（地址/默认模型/申请密钥入口）+ 当前配置状态（脱敏）。"""
+    return {"providers": llm_adapter.provider_list(), "status": llm_adapter.status()}
+
+
+@app.get("/api/llm/config")
+def llm_get_config() -> dict[str, Any]:
+    """当前模型配置状态（密钥仅返回掩码）。"""
+    return llm_adapter.status()
+
+
+@app.post("/api/llm/config")
+def llm_save_config(req: LlmConfigRequest) -> dict[str, Any]:
+    """保存模型配置：只填 API Key 即可，地址与模型自动取厂商预设。"""
+    try:
+        st = llm_adapter.save_config(req.provider, req.api_key, req.model,
+                                     req.base_url, req.timeout)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "status": st}
+
+
+@app.post("/api/llm/test")
+def llm_test(req: LlmTestRequest) -> dict[str, Any]:
+    """测试连通性：不改配置、不抛 500，返回 ok/message/latency_ms。"""
+    return llm_adapter.test_connection(req.provider, req.api_key, req.model,
+                                       req.base_url, req.timeout)
+
+
+@app.delete("/api/llm/config")
+def llm_clear_config() -> dict[str, Any]:
+    """清除本机保存的模型配置（不影响环境变量）。"""
+    return {"ok": True, "status": llm_adapter.clear_config()}
+
+
+# --------------------------------------------------------------------------
 # 家长问答 / 提交前清单（只读，不重算引擎档位）
 # --------------------------------------------------------------------------
 class QaRequest(BaseModel):
     question: str
     plan_id: str | None = None
+    use_ai: bool = True
 
 
 @app.post("/api/parent/qa")
 def parent_qa_answer(req: QaRequest) -> dict[str, Any]:
-    """家长自然语言问题 → 先结论后依据的可核对回答。"""
-    return parent_qa.answer(req.question, req.plan_id)
+    """家长自然语言问题 → 先结论后依据的可核对回答。
+
+    AI 只作表述层：统一走 llm_adapter.get_adapter()（界面保存的配置优先，其次
+    旧环境变量）；未配置模型时自动降级为确定性模板；两者都只引用库内/权威证据。
+    """
+    model = llm_adapter.get_adapter() if req.use_ai else None
+    return parent_qa.answer(req.question, req.plan_id, use_ai=req.use_ai, model=model)
+
+
+@app.get("/api/parent/questions")
+def parent_questions() -> dict[str, Any]:
+    """已收录标准问题（按分类），供界面下拉选择与关键词引导。"""
+    out = parent_qa.questions()
+    out["ai"] = llm_adapter.status()
+    return out
 
 
 @app.get("/api/parent/checklist/{plan_id}")
