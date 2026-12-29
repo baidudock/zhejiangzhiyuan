@@ -11,6 +11,7 @@
 """
 from __future__ import annotations
 
+import csv
 import re
 import sqlite3
 from pathlib import Path
@@ -21,13 +22,18 @@ import info_ai
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "data" / "gaokao.db"
 
+ZJZS_URL = "https://www.zjzs.net/col/col27/index.html"
+MOE_URL = "http://www.moe.gov.cn/"
+CHSI_URL = "https://gaokao.chsi.com.cn/"
+
 # 问题里出现这些词时，决定要取哪几类事实。
 _ASPECT_HINTS: list[tuple[str, tuple[str, ...]]] = [
     ("fee", ("学费", "收费", "多少钱", "费用", "住宿费")),
     ("employment", ("就业", "薪资", "工资", "月薪", "落实率", "升学率", "升学", "毕业去向", "保研", "考研")),
     ("gate", ("体检", "色弱", "色盲", "色觉", "单科", "外语", "语种", "口试", "退档", "限制",
               "选考", "选科", "转专业", "男女", "录取规则", "调剂")),
-    ("location", ("校区", "地址", "在哪", "哪个城市", "哪里", "位置", "住宿")),
+    ("location", ("校区", "地址", "在哪", "哪个城市", "哪里", "位置")),
+    ("life", ("食堂", "宿舍", "住宿", "寝室", "校园环境", "学风", "伙食", "生活条件", "空调", "独卫")),
     ("discipline", ("学科", "专业", "王牌", "优势", "评估", "排名", "一流", "双一流", "985", "211",
                     "层次", "性质", "公办", "民办", "实力")),
     ("admission", ("位次", "分数", "录取", "多少分", "投档", "招生", "计划", "名额", "能上", "能报", "线")),
@@ -38,7 +44,8 @@ _MAJOR_STOP = re.compile(
     r"可以|能不能|能上|能报|录取|分数|位次|投档|计划|招生|名额|体检|色弱|色盲|选考|选科|"
     r"单科|外语|语种|口试|退档|限制|要求|校区|地址|在哪|城市|学科|评估|排名|一流|双一流|"
     r"985|211|层次|性质|公办|民办|这个|那个|我家|孩子|考生|请问|一下|大概|左右|今年|去年|"
-    r"2024|2025|2026|年|吗|呢|啊|的|了|在|有|是|和|与|及|或|能|会|要|想|问|请|好|不|我|你|他|她"
+    r"2024|2025|2026|年|吗|呢|啊|的|了|在|有|是|和|与|及|或|能|会|要|想|问|请|好|不|我|你|他|她|"
+    r"报|考|读|填|选"
 )
 
 
@@ -84,7 +91,7 @@ def aspects_of(question: str) -> set[str]:
     q = question or ""
     out = {code for code, hints in _ASPECT_HINTS if any(h in q for h in hints)}
     if not out:
-        out = {"profile", "admission"}
+        out = {"profile"}
     out.add("profile")
     return out
 
@@ -363,6 +370,21 @@ def _charter_facts(con: sqlite3.Connection, sid: str, name: str,
     return facts
 
 
+def _life_facts(con: sqlite3.Connection, sid: str, name: str) -> list[dict[str, Any]]:
+    """食堂/宿舍/校园生活条件：库内没有官方结构化记录，如实给 C 层「不知道」+ 官网入口。"""
+    r = con.execute(
+        "SELECT website,admission_url FROM core_school WHERE school_id=?", (sid,)).fetchone()
+    url = (r["admission_url"] or r["website"]) if r else None
+    return [_fact(
+        id=f"db:life:{sid}", tier="C",
+        title=f"{name} · 食宿/校园生活条件", value=None,
+        org="项目内无结构化记录", source_url=url,
+        table="core_school", row_id=sid,
+        note="库内没有该校食堂、宿舍等生活条件的官方结构化记录（第三方点评/论坛不作为回答依据）；"
+             "请查学校官网、本科招生网或招生章程，以校方当年公布为准",
+    )]
+
+
 def _topic_facts(question: str) -> list[dict[str, Any]]:
     """无具体校名时，支持「省份 + 双一流/985/211」这类权威名单查询。"""
     q = question or ""
@@ -400,23 +422,427 @@ def _topic_facts(question: str) -> list[dict[str, Any]]:
         con.close()
 
 
-def gather(question: str) -> list[dict[str, Any]]:
-    """返回按问题检索到的证据事实（每条带出处）；查不到返回空列表。"""
-    sid, name = find_school(question)
-    if not sid:
-        return _topic_facts(question)
-    aspects = aspects_of(question)
+def _short_prov(p: str) -> str:
+    return (p.replace("省", "").replace("市", "").replace("壮族自治区", "")
+             .replace("回族自治区", "").replace("维吾尔自治区", "")
+             .replace("自治区", "").replace("特别行政区", ""))
+
+
+def _latest_program_year(con: sqlite3.Connection) -> int | None:
+    r = con.execute("SELECT MAX(year) y FROM core_program").fetchone()
+    return int(r["y"]) if r and r["y"] else None
+
+
+def _control_line_facts(con: sqlite3.Connection, question: str) -> list[dict[str, Any]]:
+    """浙江省普通类分段线（一段线/二段线/特控线），来自官方公布并入库的 admit_control_line。"""
+    q = question or ""
+    if not any(k in q for k in ("一段线", "二段线", "特控线", "批次线", "省控线", "控制线", "分数线")):
+        return []
+    years = [int(r[0]) for r in con.execute(
+        "SELECT DISTINCT year FROM admit_control_line ORDER BY year DESC")]
+    if not years:
+        return []
+    m = re.search(r"(20\d{2})", q)
+    year = int(m.group(1)) if m and int(m.group(1)) in years else years[0]
+    rows = con.execute(
+        "SELECT line_name,score,rank_at FROM admit_control_line"
+        " WHERE year=? AND category='普通类'"
+        " ORDER BY CASE line_name WHEN '一段线' THEN 1 WHEN '二段线' THEN 2 ELSE 3 END",
+        (year,)).fetchall()
+    if not rows:
+        return []
+    parts = []
+    for r in rows:
+        s = f"{r['line_name']} {r['score']} 分"
+        if r["rank_at"]:
+            s += f"（累计位次 {r['rank_at']}）"
+        parts.append(s)
+    return [_fact(
+        id=f"db:admit_control_line:{year}", title=f"{year} 年浙江普通类分段线",
+        value="；".join(parts), year=year,
+        org="浙江省教育考试院（库内 admit_control_line）", source_url=ZJZS_URL,
+        table="admit_control_line", row_id=str(year),
+        note="官方公布分数与累计位次；一段线不等于本科线",
+    )]
+
+
+def _region_school_facts(con: sqlite3.Connection, question: str) -> list[dict[str, Any]]:
+    """「杭州有哪些大学」「浙江有哪些师范大学」这类地区/类型院校名单查询。"""
+    q = question or ""
+    if not (any(k in q for k in ("有哪些", "哪些", "名单", "有什么", "什么大学", "什么学校")) and
+            any(k in q for k in ("大学", "学校", "高校", "学院", "本科", "专科", "高职"))):
+        return []
+    provs = [r[0] for r in con.execute(
+        "SELECT DISTINCT province_std FROM core_school WHERE COALESCE(province_std,'')<>''")]
+    hit_prov = ""
+    for p in sorted(provs, key=len, reverse=True):
+        short = _short_prov(p)
+        if p in q or (len(short) >= 2 and short in q):
+            hit_prov = p
+            break
+    cities = [r[0] for r in con.execute(
+        "SELECT DISTINCT city FROM core_school WHERE COALESCE(city,'')<>''")]
+    hit_city = ""
+    for c in sorted(cities, key=len, reverse=True):
+        short = c.rstrip("市")
+        if c in q or (len(short) >= 2 and short in q):
+            hit_city = c
+            break
+    if not hit_prov and not hit_city:
+        return []
+    where = ["COALESCE(merged_into,'')=''"]
+    params: list[Any] = []
+    desc: list[str] = []
+    if hit_city:
+        where.append("city=?")
+        params.append(hit_city)
+        place = hit_city
+    else:
+        where.append("province_std=?")
+        params.append(hit_prov)
+        place = hit_prov
+    if "公办" in q:
+        where.append("ownership='公办'")
+        desc.append("公办")
+    if "民办" in q:
+        where.append("ownership='民办'")
+        desc.append("民办")
+    if "本科" in q:
+        where.append("level='本科'")
+        desc.append("本科")
+    if "专科" in q or "高职" in q:
+        where.append("level='专科'")
+        desc.append("专科")
+    for kw, col, label in (("985", "is_985=1", "985"), ("211", "is_211=1", "211"),
+                           ("双一流", "is_dfc=1", "双一流")):
+        if kw in q:
+            where.append(col)
+            desc.append(label)
+    for st in ("师范", "医药", "理工", "财经", "政法", "农林", "艺术", "语言", "民族", "体育", "军事", "综合"):
+        if st in q:
+            where.append("(school_type=? OR name LIKE ?)")
+            params.extend([st, f"%{st}%"])
+            desc.append(st + "类")
+            break
+    rows = con.execute(
+        "SELECT name FROM core_school WHERE " + " AND ".join(where) + " ORDER BY name",
+        params).fetchall()
+    if not rows:
+        return []
+    names = [r["name"] for r in rows]
+    label = ("、".join(desc) + "高校") if desc else "高校"
+    val = f"{place}{label}共 {len(rows)} 所：" + "、".join(names[:18]) + (" 等" if len(rows) > 18 else "")
+    return [_fact(
+        id=f"db:core_school:region:{place}:{'+'.join(desc) or 'all'}",
+        title=f"{place} · {label}名单（库内）", value=val,
+        org="教育部全国高等学校名单（库内 core_school）", source_url=MOE_URL,
+        table="core_school", row_id=f"{place}:{len(rows)}",
+        note="按教育部全国高等学校名单筛选；院校名单以教育部当年公布为准",
+    )]
+
+
+_MAJOR_GENERIC = {"技术", "工程", "科学", "管理", "方向", "专业", "学校", "大学", "学院", "类"}
+
+
+def _major_keyword(con: sqlite3.Connection, question: str, year: int) -> str:
+    """从问题中提取能在 2026 招生计划里命中的专业关键词（数据驱动，不靠猜）。"""
+    q = _MAJOR_STOP.sub(" ", question or "")
+    toks = [t for t in re.split(r"[^\u4e00-\u9fffA-Za-z0-9]+", q) if len(t) >= 2]
+    bases = [r[0] for r in con.execute(
+        "SELECT DISTINCT base_name FROM core_program WHERE year=? AND COALESCE(base_name,'')<>''",
+        (year,))]
+    for tok in toks[:4]:
+        subs = sorted({tok[i:j] for i in range(len(tok)) for j in range(i + 2, len(tok) + 1)},
+                      key=len, reverse=True)
+        for s in subs[:24]:
+            if s in _MAJOR_GENERIC:
+                continue
+            if not any(s in b for b in bases):
+                continue
+            like = f"%{s}%"
+            cnt = con.execute(
+                "SELECT COUNT(*) FROM core_program WHERE year=?"
+                " AND (base_name LIKE ? OR enroll_name LIKE ?)", (year, like, like)).fetchone()[0]
+            if cnt >= 3:
+                return s
+    return ""
+
+
+def _major_facts(con: sqlite3.Connection, question: str) -> list[dict[str, Any]]:
+    """专业层面事实：招生计划规模、2026 一段录取位次区间、位次靠前院校示例。"""
+    year = _latest_program_year(con)
+    if not year:
+        return []
+    kw = _major_keyword(con, question, year)
+    if not kw:
+        return []
+    like = f"%{kw}%"
+    stat = con.execute(
+        "SELECT COUNT(*) n, COUNT(DISTINCT school_id) ns, COALESCE(SUM(plan_total),0) plan"
+        " FROM core_program WHERE year=? AND (base_name LIKE ? OR enroll_name LIKE ?)",
+        (year, like, like)).fetchone()
+    if not stat or not stat["n"]:
+        return []
+    facts = [_fact(
+        id=f"db:core_program:major:{kw}:{year}",
+        title=f"{year} 年浙江招生 ·「{kw}」相关专业",
+        value=f"{stat['ns']} 所院校、{stat['n']} 个招生单元，合计计划 {int(stat['plan'])} 人",
+        year=year, org="浙江省教育考试院招生计划（库内 core_program）",
+        source_url=ZJZS_URL, table="core_program", row_id=f"major:{kw}:{year}",
+        note="按专业基名/招生名称包含关键词统计，含大类招生",
+    )]
+    rk = con.execute(
+        "SELECT MIN(a.min_rank) best, MAX(a.min_rank) worst, COUNT(*) n"
+        " FROM core_program p JOIN admit_record a ON a.program_id=p.program_id"
+        " WHERE p.year=? AND a.year=? AND a.batch='一段'"
+        "   AND (p.base_name LIKE ? OR p.enroll_name LIKE ?)",
+        (year, year, like, like)).fetchone()
+    if rk and rk["best"] is not None:
+        facts.append(_fact(
+            id=f"db:admit_record:major:{kw}:{year}",
+            title=f"{year} 年「{kw}」相关专业一段录取位次区间",
+            value=f"最低录取位次从 {rk['best']} 到 {rk['worst']}（共 {rk['n']} 条一段录取记录）",
+            year=year, org="浙江省教育考试院投档录取数据（库内 admit_record）",
+            source_url=ZJZS_URL, table="admit_record", row_id=f"major:{kw}:{year}",
+            note="位次数值越小越靠前；不同院校差异大，仅作范围参考",
+        ))
+    top = con.execute(
+        "SELECT s.name, MIN(a.min_rank) best FROM core_program p"
+        " JOIN core_school s ON s.school_id=p.school_id"
+        " JOIN admit_record a ON a.program_id=p.program_id"
+        " WHERE p.year=? AND a.year=? AND a.batch='一段'"
+        "   AND (p.base_name LIKE ? OR p.enroll_name LIKE ?) AND a.min_rank IS NOT NULL"
+        " GROUP BY p.school_id ORDER BY best LIMIT 6",
+        (year, year, like, like)).fetchall()
+    if top:
+        val = "、".join(f"{r['name']}（{r['best']}）" for r in top)
+        facts.append(_fact(
+            id=f"db:admit_record:major:{kw}:{year}:top",
+            title=f"{year} 年「{kw}」一段最低位次较靠前的院校（示例）",
+            value=val, year=year,
+            org="浙江省教育考试院投档录取数据（库内 admit_record）",
+            source_url=ZJZS_URL, table="admit_record", row_id=f"major:{kw}:{year}:top",
+            note="按各校该关键词专业 2026 年一段最低位次升序取前 6，仅作择校参考，不代表综合排名",
+        ))
+    if any(k in (question or "") for k in ("就业", "前景", "薪资", "工资", "工作", "出路")):
+        facts.append(_fact(
+            id=f"db:ref_employment_metric:major:{kw}:none", tier="C",
+            title=f"「{kw}」相关专业官方就业指标", value=None,
+            org="项目内 ref_employment_metric", table="ref_employment_metric",
+            row_id=f"major:{kw}",
+            note="库内没有该专业层面的官方就业指标；培养方向可查教育部专业目录/阳光高考专业库，"
+                 "第三方薪资数据不作为回答依据",
+        ))
+    return facts
+
+
+def _rank_band_facts(con: sqlite3.Connection, question: str) -> list[dict[str, Any]]:
+    """「位次 5000 能上什么学校」「620 分能报哪些学校」：按往年一段最低位次附近给范围参考。"""
+    q = question or ""
+    if not any(k in q for k in ("能上", "能报", "什么学校", "哪些学校", "哪些大学", "冲", "稳", "保")):
+        return []
+    rank: int | None = None
+    m = re.search(r"(?:位次|排名)\s*(\d{3,6})", q) or re.search(r"(\d{3,6})\s*名", q)
+    if m:
+        rank = int(m.group(1))
+    if rank is None:
+        m2 = re.search(r"(\d{3})\s*分", q)
+        if m2:
+            score = int(m2.group(1))
+            r = con.execute(
+                "SELECT cumulative FROM admit_score_rank"
+                " WHERE year=(SELECT MAX(year) FROM admit_score_rank)"
+                "   AND category='普通类' AND score=?", (score,)).fetchone()
+            if r and r["cumulative"]:
+                rank = int(r["cumulative"])
+    if rank is None or rank < 100:
+        return []
+    year = con.execute("SELECT MAX(year) FROM admit_record WHERE batch='一段'").fetchone()[0]
+    if not year:
+        return []
+    lo, hi = int(rank * 0.92), int(rank * 1.12)
+    rows = con.execute(
+        "SELECT s.name, MIN(a.min_rank) best FROM admit_record a"
+        " JOIN core_program p ON p.program_id=a.program_id"
+        " JOIN core_school s ON s.school_id=p.school_id"
+        " WHERE a.year=? AND a.batch='一段' AND a.min_rank BETWEEN ? AND ?"
+        "   AND COALESCE(s.merged_into,'')=''"
+        " GROUP BY s.school_id ORDER BY ABS(MIN(a.min_rank) - ?) LIMIT 8",
+        (year, lo, hi, rank)).fetchall()
+    if not rows:
+        return []
+    facts = _control_line_facts(con, f"{year} 年一段线")
+    val = "、".join(f"{r['name']}（{r['best']}）" for r in rows)
+    facts.append(_fact(
+        id=f"db:admit_record:band:{year}:{rank}",
+        title=f"位次约 {rank} 名附近的院校参考（{year} 年一段最低位次）",
+        value=val, year=year,
+        org="浙江省教育考试院投档录取数据（库内 admit_record）",
+        source_url=ZJZS_URL, table="admit_record", row_id=f"band:{year}:{rank}",
+        note="按 2026 年一段最低位次在考生位次约 0.92–1.12 倍区间筛选，仅作范围参考，"
+             "不构成录取承诺；具体以当年计划和「相对把握度」为准",
+    ))
+    return facts
+
+
+def _authority_source_facts() -> list[dict[str, Any]]:
+    """权威机构官网入口（来自项目 authority_sources 台账），供 AI 回答与用户查证引用。"""
+    want = {
+        "AUTH-ZJZS-001": ("浙江省教育考试院", "https://www.zjzs.net"),
+        "AUTH-MOE-001": ("教育部", "http://www.moe.gov.cn"),
+        "AUTH-CHSI-001": ("教育部阳光高考平台", "https://gaokao.chsi.com.cn"),
+    }
+    out: list[dict[str, Any]] = []
+    path = ROOT / "data" / "registry" / "authority_sources.csv"
+    try:
+        with path.open(encoding="utf-8-sig", newline="") as f:
+            for row in csv.DictReader(f):
+                sid = (row.get("source_id") or "").strip()
+                if sid not in want:
+                    continue
+                name, url = want[sid]
+                types = (row.get("data_types") or "").strip()
+                if len(types) > 80:
+                    types = types[:80] + "…"
+                out.append(_fact(
+                    id=f"authority:{sid}", title=f"{name}官网",
+                    value=f"{url}（{types}）" if types else url,
+                    org=name, source_url=url, table="authority_sources", row_id=sid,
+                    note="权威机构官网入口，可用于核对原文",
+                ))
+    except OSError:
+        pass
+    if not out:
+        out = [_fact(
+            id="authority:AUTH-ZJZS-001", title="浙江省教育考试院官网",
+            value="https://www.zjzs.net", org="浙江省教育考试院",
+            source_url="https://www.zjzs.net", table="authority_sources",
+            row_id="AUTH-ZJZS-001", note="权威机构官网入口",
+        )]
+    return out
+
+
+def find_schools(question: str) -> list[tuple[str, str]]:
+    """识别问题中提到的全部院校（长名优先、互不重叠、按出现顺序），用于多校对比。"""
+    names, _ids = info_ai.school_index()
+    q = question or ""
+    consumed: list[tuple[int, int]] = []
+    hits: list[tuple[int, str]] = []
+    for name in sorted(names, key=len, reverse=True):
+        if len(name) < 4:
+            continue
+        start = 0
+        while True:
+            i = q.find(name, start)
+            if i < 0:
+                break
+            j = i + len(name)
+            if not any(not (j <= a or i >= b) for a, b in consumed):
+                consumed.append((i, j))
+                hits.append((i, name))
+            start = j
+    hits.sort()
+    out: list[tuple[str, str]] = []
+    seen: set[str] = set()
     con = _conn()
     try:
-        facts = _school_profile(con, sid, aspects)
-        if "discipline" in aspects:
-            facts += _discipline_facts(con, sid, name)
-        if "employment" in aspects:
-            facts += _employment_facts(con, sid, name)
-        if "admission" in aspects:
-            facts += _admission_facts(con, sid, name, question)
-        if "gate" in aspects:
-            facts += _charter_facts(con, sid, name, question)
+        for _, nm in hits:
+            sid = names.get(nm)
+            if not sid or sid in seen:
+                continue
+            r = con.execute("SELECT name FROM core_school WHERE school_id=?", (sid,)).fetchone()
+            out.append((sid, r["name"] if r else nm))
+            seen.add(sid)
+    finally:
+        con.close()
+    return out
+
+
+def _multi_school_facts(question: str, schools: list[tuple[str, str]]) -> list[dict[str, Any]]:
+    """多校对比：每校取基本登记 + 学费 + 学科评估 + 2026 一段录取概况，控制总条数。"""
+    aspects = aspects_of(question) | {"fee", "discipline", "admission"}
+    con = _conn()
+    try:
+        facts: list[dict[str, Any]] = []
+        for sid, name in schools[:4]:
+            facts += _school_profile(con, sid, {"profile", "fee", "location"})
+            facts += _discipline_facts(con, sid, name)[:1]
+            adm = _admission_facts(con, sid, name, question)
+            # 多校对比只保留 2026 一段概况，避免明细淹没对比
+            facts += [f for f in adm if "一段录取概况" in f["title"]][:1]
         return facts
+    finally:
+        con.close()
+
+
+def gather_general(question: str) -> list[dict[str, Any]]:
+    """AI 通用参考回答的资料集合：库内证据 + 权威机构官网入口（每条带出处）。
+
+    任何问题都会返回非空列表（最差也会带 3 个权威机构官网入口），供「AI 资讯助手」
+    在规则库/证据检索均未命中时，仍能结合库内信息与权威机构入口给出精要参考。
+    """
+    facts = gather(question)
+    if not facts:
+        sid, name = find_school(question)
+        if sid:
+            con = _conn()
+            try:
+                facts = _school_profile(con, sid, {"profile", "fee", "location"})
+                facts += _discipline_facts(con, sid, name)
+                facts += [f for f in _admission_facts(con, sid, name, question) if "招生计划" in f["title"]][:1]
+            finally:
+                con.close()
+    facts = list(facts) + _authority_source_facts()
+    seen: set[str] = set()
+    out: list[dict[str, Any]] = []
+    for f in facts:
+        if f["id"] in seen:
+            continue
+        seen.add(f["id"])
+        out.append(f)
+    return out[:10]
+
+
+def gather(question: str) -> list[dict[str, Any]]:
+    """返回按问题检索到的证据事实（每条带出处）；查不到返回空列表。"""
+    schools = find_schools(question)
+    if len(schools) >= 2:
+        return _multi_school_facts(question, schools)
+    if len(schools) == 1:
+        sid, name = schools[0]
+        aspects = aspects_of(question)
+        con = _conn()
+        try:
+            facts = _school_profile(con, sid, aspects)
+            # 「XX怎么样」这类无具体主题的泛问：只给基本登记太单薄，补上学科与招生概况。
+            if len(aspects) == 1 and any(k in (question or "") for k in ("怎么样", "怎样", "好不好", "如何", "介绍", "了解")):
+                aspects = aspects | {"discipline", "admission"}
+                facts = _school_profile(con, sid, aspects)
+            if "discipline" in aspects:
+                facts += _discipline_facts(con, sid, name)
+            if "employment" in aspects:
+                facts += _employment_facts(con, sid, name)
+            if "admission" in aspects:
+                adm = _admission_facts(con, sid, name, question)
+                if len(aspects) == 1:
+                    adm = [f for f in adm if "招生计划" in f["title"]][:1]
+                facts += adm
+            if "gate" in aspects:
+                facts += _charter_facts(con, sid, name, question)
+            if "life" in aspects:
+                facts += _life_facts(con, sid, name)
+            return facts
+        finally:
+            con.close()
+    facts = _topic_facts(question)
+    if facts:
+        return facts
+    con = _conn()
+    try:
+        for fn in (_control_line_facts, _region_school_facts, _major_facts, _rank_band_facts):
+            facts = fn(con, question)
+            if facts:
+                return facts
+        return []
     finally:
         con.close()

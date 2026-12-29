@@ -292,6 +292,66 @@ def main() -> int:
     ok("/settings/model" in index_html, "首页提供模型设置入口")
     ok((ROOT / "webapp" / "static" / "model_settings.html").exists(), "模型设置页面存在")
 
+    # ---------- 8. 通用参考回答：未收录问题结合库内信息 + 权威机构官网入口 ----------
+    class GoodGeneral:
+        def generate_general(self, q, facts, draft):
+            return ("浙江高考报名人数属于年度统计口径，库内暂无该数字的可核验记录。"
+                    "建议以浙江省教育考试院和教育部官网公布为准[证据1]。")
+
+    class BadGeneralNum:
+        def generate_general(self, q, facts, draft):
+            return "2026 年浙江高考报名人数为 39.6 万人[证据1]。"
+
+    class BadGeneralWord:
+        def generate_general(self, q, facts, draft):
+            return "浙江工业大学录取概率 99%，保证录取[证据1]。"
+
+    class BadGeneralMajor:
+        def generate_general(self, q, facts, draft):
+            return "可以报考计算机、金融学、临床医学、口腔医学等热门专业，就业前景很好[证据1]。"
+
+    ga = parent_ai.general_answer("浙江高考报名人数多少", model=GoodGeneral())
+    ok(ga["ai_used"] and ga["validation"]["ok"], "通用参考回答：合规模型文本通过校验")
+    ok("教育考试院" in ga["answer"] and "报名人数" in ga["answer"], "通用参考回答采用模型文本")
+    ok(len(ga["citations"]) >= 3 and all(c["source_url"] for c in ga["citations"]),
+       "通用参考回答带权威机构官网出处")
+
+    for name, m in [("编造数字", BadGeneralNum()), ("禁用话术", BadGeneralWord()),
+                    ("编造专业名", BadGeneralMajor())]:
+        bg = parent_ai.general_answer("浙江高考报名人数多少", model=m)
+        ok(bg["degraded"] and not bg["ai_used"], f"通用回答{name}触发降级")
+        ok("39.6" not in bg["answer"] and "录取概率" not in bg["answer"]
+           and "口腔医学" not in bg["answer"], f"通用回答{name}降级后不含问题内容")
+        ok(bg["validation"]["ok"], f"通用回答{name}降级后结构化文本通过校验")
+
+    g0 = parent_qa.answer("浙江高考报名人数多少", use_ai=False)
+    ok(g0["matched"] and g0.get("source_kind") == "general"
+       and g0.get("ai_used") is False, "未收录问题走通用参考回答（未配置模型时也不编造）")
+    ok(len(g0["citations"]) >= 3 and any("zjzs" in (c.get("source_url") or "") for c in g0["citations"]),
+       "通用参考回答附浙江省教育考试院等官网出处")
+    ok(g0.get("validation", {}).get("ok") is True, "通用参考草稿可通过后置校验")
+    ok("教育考试院" in g0["answer"] or "教育部" in g0["answer"], "通用参考回答含权威机构入口")
+
+    for qn, needle in [("杭州有哪些大学", "杭州市高校"),
+                       ("浙江有哪些师范大学", "师范类高校"),
+                       ("位次 5000 能上什么学校", "5000"),
+                       ("一段线是多少", "494"),
+                       ("浙江工业大学怎么样", "浙江工业大学")]:
+        qr = parent_qa.answer(qn, use_ai=False)
+        ok(qr["matched"] and qr.get("source_kind") == "evidence" and needle in qr["answer"],
+           f"未命中规则的问题走库内证据并带出处：{qn}")
+
+    gdot = parent_qa.answer("浙江工业大学和杭州电子科技大学哪个好", use_ai=False)
+    ok(gdot["matched"] and gdot.get("source_kind") == "evidence"
+       and "浙江工业大学" in gdot["answer"] and "杭州电子科技大学" in gdot["answer"],
+       "多校对比问题两所学校信息都出现")
+
+    gen_idx = (ROOT / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
+    ok("source_kind === 'general'" in gen_idx and "AI 通用参考" in gen_idx,
+       "首页展示「AI 通用参考」标注")
+    admit_html2 = (ROOT / "webapp" / "static" / "admit_history.html").read_text(encoding="utf-8")
+    ok("source_kind==='general'" in admit_html2, "查询页同样标注通用参考")
+
     print(f"parent_ai: PASS {PASS} FAIL {FAIL}")
     if old_cfg is None:
         os.environ.pop("GAOKAO_LLM_CONFIG", None)

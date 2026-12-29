@@ -631,6 +631,7 @@ async function askAI(q){
      }).join('')+'</ul>';
     }
     if(d.model_note)html+='<div class="more">表述方式：'+esc(d.model_note)+'</div>';
+    if(d.source_kind==='general')html+='<div class="more">以上为 AI 通用参考（库内信息 + 权威机构官网入口），以官网原文为准。</div>';
    }
    else if(d.suggestions&&d.suggestions.length){sug=d.suggestions;}
   }

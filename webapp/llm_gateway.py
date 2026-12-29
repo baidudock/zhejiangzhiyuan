@@ -55,6 +55,13 @@ SYSTEM_PROMPT = """你是浙江高考志愿平台的表述助手。你必须遵�
 5. 不得把参考值或第三方数据说成官方；不得做跨层比较。
 6. 用简洁中文回答，先结论后依据，不超过 300 字；不要编造链接。"""
 
+GENERAL_PROMPT = """你是浙江高考志愿平台的家长问答助手，面向考生家长解答升学与报考问题。回答必须遵守：
+1. 优先使用【参考信息】中给出的库内记录与权威机构官网入口（浙江省教育考试院、教育部、阳光高考平台）；可以结合普通、稳妥的院校培养常识说明方向，但不得编造具体分数、位次、学费、招生计划、名单、排名或政策条款。
+2. 凡是引用库内数据的句子，句末标注对应编号，如 [证据1]；结论处必须提示「以浙江省教育考试院、教育部、阳光高考平台等官网原文为准」。
+3. 不得出现参考信息中没有的数字；确需举例时用「约」「以当年公布为准」等表述；证据查不到就直说「库内暂无可核验记录」。
+4. 禁止使用「录取概率」「保证录取」「一定能」「必然」「100%」等话术。
+5. 先给结论，再给要点，简洁中文，150 字以内；不要编造链接。"""
+
 # ---------------------------------------------------------------------------
 # 主流厂商预设：选厂商后只需填 API Key（地址与默认模型已内置，可覆盖）
 # ---------------------------------------------------------------------------
@@ -719,6 +726,32 @@ class ModelAdapter:
         if not facts:
             raise ModelUnavailable("没有证据，不调用模型")
         return self.chat(self._messages(question, facts, draft), max_tokens=800, temperature=0.0)
+
+    def generate_general(self, question: str, facts: list[dict[str, Any]], draft: str) -> str:
+        """通用家长问答（规则库未收录）：允许结合常识组织语言，但数据必须来自证据。"""
+        if not facts:
+            raise ModelUnavailable("没有参考信息，不调用模型")
+        return self.chat(self._general_messages(question, facts, draft),
+                         max_tokens=600, temperature=0.2)
+
+    def _general_messages(self, question: str, facts: list[dict[str, Any]],
+                          draft: str) -> list[dict[str, str]]:
+        lines = []
+        for i, f in enumerate(facts, 1):
+            bits = [f"标题={f.get('title') or ''}"]
+            if f.get("value") not in (None, ""):
+                bits.append(f"数值={f.get('value')}{f.get('unit') or ''}")
+            if f.get("org"):
+                bits.append(f"来源={f.get('org')}")
+            if f.get("source_url"):
+                bits.append(f"链接={f.get('source_url')}")
+            if f.get("note"):
+                bits.append(f"说明={f.get('note')}")
+            lines.append(f"[证据{i}] " + "；".join(bits))
+        user = ("【问题】" + question + "\n\n【参考信息】\n" + "\n".join(lines)
+                + "\n\n【参考草稿（库内要点 + 官网入口，可改写但不得改变数据）】\n" + draft)
+        return [{"role": "system", "content": GENERAL_PROMPT},
+                {"role": "user", "content": user}]
 
     def ping(self) -> str:
         """最小连通性探测：只要求模型回 OK。"""

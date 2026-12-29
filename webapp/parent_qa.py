@@ -98,8 +98,29 @@ COMBO_RULES: list[tuple[tuple[str, ...], tuple[str, ...], str, list[str]]] = [
      [ZJZS, "项目内 school_fee_range"]),
 ]
 
-FALLBACK = ("这个问题暂未收录到标准答案，不做猜测。建议查浙江省教育考试院官网原文，"
-            "或在「专业查询」里点开具体招生单元看来源与口径。")
+FALLBACK = ("这个问题暂未收录到标准答案，不做猜测。此问题库内没有可核验记录，"
+            "建议查浙江省教育考试院官网原文，或在「专业查询」里点开具体招生单元看来源与口径。")
+
+# 无校名、无主题的「泛问」（如「食堂怎么样」「宿舍条件怎么样」）：库内确实没有可核验记录。
+GENERIC_PATTERNS = (
+    "怎么样", "怎样", "如何", "好不好", "可以吗", "能吗", "行吗", "有用吗", "值得吗", "重要吗",
+)
+
+
+def _is_generic_question(q: str) -> bool:
+    """是否属于「泛泛而问」：没有院校名，也没有任何主题词/数字/规则词。"""
+    if re.search(r"\d", q):
+        return False
+    for keys, _text, _sources in RULES:
+        if any(k in q for k in keys):
+            return False
+    for keys_a, keys_b, _text, _sources in COMBO_RULES:
+        if any(k in q for k in keys_a) and any(k in q for k in keys_b):
+            return False
+    topic_hints = ("一段线", "二段线", "特控线", "批次线", "省控线", "控制线", "分数线",
+                   "有哪些", "哪些", "名单", "什么大学", "什么学校", "能上", "能报",
+                   "就业", "薪资", "工资", "学费", "收费", "专业", "学科", "报名人数", "人数")
+    return not any(k in q for k in topic_hints)
 
 # 已收录标准问题清单（界面按分类下拉选择 + 关键词引导）。
 # 每个问题都必须能被 `answer()` 命中（test_parent_qa 逐条断言），避免「选项点进去仍说未收录」。
@@ -353,12 +374,25 @@ def answer(question: str, plan_id: str | None = None, use_ai: bool = True,
     sid, _sname = parent_evidence.find_school(q)
     if sid:
         aspects = parent_evidence.aspects_of(q)
-        if aspects & {"fee", "employment", "discipline", "admission", "location"}:
+        if aspects & {"fee", "employment", "discipline", "admission", "location", "life"}:
             facts = parent_evidence.gather(q)
+            # 只有基本登记信息时（如「XX怎么样」），若问题不是在问院校本身则不算证据命中
             if any("院校基本登记信息" not in f["title"] for f in facts):
                 res = parent_ai.answer(q, model=eff_model, facts=facts)
                 if res is not None:
                     return _evidence_out(res)
+
+    # 无校名、但能查到具体数值的主题（分段线数值 / 位次能上什么学校 / 专业 / 地区名单）：
+    # 先于规则库，避免「位次 5000 能上什么学校」被「位次优先」规则抢答。
+    # 例外：标准问题库里「一段线是不是本科线」「学费/民办/独立学院怎么看」这类口径题，
+    # 仍由规则库逐字回答（界面下拉/回填 matched_id 都依赖规则库）。
+    standard_q = any(it["question"] == q for it in QUESTION_BANK)
+    if not sid and not standard_q:
+        facts = parent_evidence.gather(q)
+        if facts:
+            res = parent_ai.answer(q, model=eff_model, facts=facts)
+            if res is not None:
+                return _evidence_out(res)
 
     hit = _match_rule(q)
     if hit is not None:
@@ -368,10 +402,38 @@ def answer(question: str, plan_id: str | None = None, use_ai: bool = True,
     res = parent_ai.answer(q, model=eff_model)
     if res is not None:
         return _evidence_out(res)
-    return {"question": q, "answer": FALLBACK,
-            "sources": [ZJZS], "matched": False, "source_kind": "none",
-            "citations": _citations_from_sources([ZJZS]),
-            "suggestions": _suggest(q)}
+
+    # 泛问（没有任何主题词/院校/数字，查库必然无果）：如实说未收录，不调用模型凑话。
+    if _is_generic_question(q):
+        facts = parent_evidence.gather_general(q)
+        return {"question": q, "answer": FALLBACK,
+                "sources": [c["title"] for c in parent_ai._citations(facts)],
+                "citations": parent_ai._citations(facts), "matched": False,
+                "source_kind": "none", "suggestions": _suggest(q)}
+
+    # 规则库与定向证据都未命中：给出「通用参考回答」——库内要点 + 权威机构官网入口。
+    # 开启 AI 时由模型组织语言（数字/专业名/出处仍要过校验），界面标注为「通用参考」以便区分标准答案。
+    gen = parent_ai.general_answer(q, model=eff_model)
+    out: dict[str, Any] = {
+        "question": q, "answer": gen["answer"],
+        "sources": [c["title"] for c in gen["citations"]],
+        "citations": gen["citations"],
+        "matched": True, "source_kind": "general",
+        "ai_used": gen["ai_used"], "degraded": gen["degraded"],
+        "model_note": gen["model_note"], "validation": gen["validation"],
+        "policy": gen["policy"],
+        "suggestions": _suggest(q),
+    }
+    if plan_id:
+        ov = service.plan_overview(plan_id)
+        if ov:
+            out["plan"] = {"plan_id": plan_id,
+                           "actual_slots": ov.get("actual_slots"),
+                           "n_chase": ov.get("n_chase"),
+                           "n_steady": ov.get("n_steady"),
+                           "n_safe": ov.get("n_safe"),
+                           "boundary_notes": ov.get("boundary_notes", [])}
+    return out
 
 
 def final_checklist(plan_id: str) -> dict[str, Any]:

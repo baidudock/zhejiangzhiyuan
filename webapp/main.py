@@ -878,7 +878,16 @@ def parent_qa_answer(req: QaRequest) -> dict[str, Any]:
     旧环境变量）；未配置模型时自动降级为确定性模板；两者都只引用库内/权威证据。
     """
     model = llm_adapter.get_adapter() if req.use_ai else None
-    return parent_qa.answer(req.question, req.plan_id, use_ai=req.use_ai, model=model)
+    try:
+        return parent_qa.answer(req.question, req.plan_id, use_ai=req.use_ai, model=model)
+    except Exception as exc:  # noqa: BLE001
+        # 兜底：问答链路任何异常都不应让界面只显示报错；返回降级回答 + 建议
+        import parent_qa as _pq
+        return {"question": req.question, "answer": _pq.FALLBACK,
+                "sources": [_pq.ZJZS], "matched": False, "source_kind": "none",
+                "citations": _pq._citations_from_sources([_pq.ZJZS]),
+                "suggestions": _pq._suggest(req.question or ""),
+                "model_note": f"问答服务异常（{type(exc).__name__}），已降级"}
 
 
 @app.get("/api/parent/questions")

@@ -402,7 +402,7 @@
   <section class="view" id="view-qa">
     <div class="card">
       <h2>常见问题</h2>
-      <div class="hint">先给结论，再给依据。只回答已收录、可核对的问题；未收录的直接说明，不编造。</div>
+      <div class="hint">先给结论，再给依据。规则库已收录的问题按标准答案回答；未收录的问题在 AI 接入时按「库内信息 + 权威机构官网入口」给出通用参考并附出处，不编造数据。</div>
       <div class="row-actions" style="margin-bottom:10px">
         <select id="qa-cat" style="max-width:190px" aria-label="问题分类"><option value="">全部分类</option></select>
         <select id="qa-qsel" style="max-width:560px" aria-label="选择已收录的问题"><option value="">选择已收录的问题（按分类）…</option></select>
@@ -1945,7 +1945,7 @@ async function askParent() {
     const r = await api('/api/parent/qa', {method:'POST',
       headers:{'Content-Type':'application/json'}, body:JSON.stringify({question:q, use_ai:useAi})});
     const sug = (r.suggestions || []);
-    const sugHtml = !r.matched ? `<div class="hint" style="margin-top:10px">也可以从上方「分类 → 已收录问题」下拉里直接选。${sug.length ? '相近的可问问题（点一下直接问）：' : ''}</div>
+    const sugHtml = (!r.matched || r.source_kind === 'general') ? `<div class="hint" style="margin-top:10px">也可以从上方「分类 → 已收录问题」下拉里直接选。${sug.length ? '相近的可问问题（点一下直接问）：' : ''}</div>
       ${sug.length ? `<div class="row-actions" style="margin-top:6px">${sug.map(s =>
         `<button class="btn ghost sm qa-sug" data-q="${esc(s.question)}">${esc(s.question)}</button>`).join('')}</div>` : ''}` : '';
     const cites = r.citations || [];
@@ -1958,9 +1958,11 @@ async function askParent() {
     const noteHtml = r.model_note ? `<div class="hint" style="margin-top:8px">表述方式：${esc(r.model_note)}</div>` : '';
     const hitLabel = r.source_kind === 'evidence'
       ? `库内/官方证据回答${r.ai_used ? '（AI 表述，已通过后置校验）' : ''}`
-      : (r.matched
-        ? `已收录问题${r.matched_question ? '：' + esc(r.matched_question) : ''}${r.category ? '（' + esc(r.category) + '）' : ''}`
-        : '未收录问题');
+      : (r.source_kind === 'general'
+        ? `AI 通用参考（库内信息 + 权威机构官网入口${r.ai_used ? '，AI 组织语言' : '，非标准答案'}）`
+        : (r.matched
+          ? `已收录问题${r.matched_question ? '：' + esc(r.matched_question) : ''}${r.category ? '（' + esc(r.category) + '）' : ''}`
+          : '未收录问题'));
     box.innerHTML = `<div class="card"><div style="font-size:14px">${esc(r.answer).replace(/\n/g, '<br>')}</div>
       ${sugHtml}
       ${citeHtml}
