@@ -286,6 +286,38 @@ RECORDS: list[dict[str, Any]] = [
         "usage": "军校招生规则来源登记", "note": "special_rules.json 中 source_url 指向正文公告。",
     },
 
+    # --- 政策原文（2026-12-30 核实：家长问答规则出处逐条对应原文） --------
+    {
+        "source_id": "ZJZS-POLICY-PLAN-2026",
+        "title": "中共浙江省委教育工作领导小组秘书组关于做好2026年普通高校招生工作的通知（含《2026年浙江省普通高校招生工作实施方案》）",
+        "kind": "政策文件", "article_url": f"{ZJZS}/art/2026/5/20/art_45_12293.html",
+        "file_url": f"{ZJZS}/attach/0/a10bee2073f543ec8b0d15f004099d59.docx",
+        "local_path": None, "format": "html+docx", "years": [2026], "segments": [],
+        "dataset": "policy", "batches": [], "manual_batches": [],
+        "usage": "2026 年浙江普通高校招生工作实施方案原文依据",
+        "note": "浙委教组通〔2026〕5号；正文页给出通知全文，附件为《2026年浙江省普通高校招生工作实施方案》.docx 原文。2026-12-30 已核对正文页标题与附件链接。",
+    },
+    {
+        "source_id": "ZJZS-POLICY-VOLUNTEER-2026",
+        "title": "浙江省教育考试院关于做好2026年普通高校招生网上填报志愿工作的通知",
+        "kind": "通知公告", "article_url": f"{ZJZS}/art/2026/6/13/art_156_12376.html",
+        "file_url": None, "local_path": None, "format": "html",
+        "years": [2026], "segments": ["一段", "二段", "提前批"],
+        "dataset": "policy", "batches": [], "manual_batches": [],
+        "usage": "普通类每段不超过80个志愿、提前批5个院校传统志愿×6专业+服从调剂、填报时间与考生位次号原文依据",
+        "note": "2026-12-30 已核对正文页「一、志愿设置（一）普通类」原文。",
+    },
+    {
+        "source_id": "ZJZS-POLICY-LINE-2026",
+        "title": "2026年浙江省普通高校招生各类别分数线",
+        "kind": "分数线公告", "article_url": f"{ZJZS}/art/2026/6/25/art_45_12449.html",
+        "file_url": None, "local_path": None, "format": "html",
+        "years": [2026], "segments": ["一段", "二段"],
+        "dataset": "policy", "batches": [], "manual_batches": [],
+        "usage": "普通类一段线494、二段线266、特殊类型招生控制线594原文依据（对应 admit_control_line）",
+        "note": "2026-12-30 已核对正文页数字与两条注释。",
+    },
+
     # --- 公告 / 入口页 ---------------------------------------------------
     {
         "source_id": "ZJZS-HOTQA-2026", "title": "2026 年高考招生志愿填报热点问答（二段更新版）",

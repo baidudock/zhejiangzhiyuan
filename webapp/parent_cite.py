@@ -18,9 +18,15 @@
 """
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
+
+ROOT = Path(__file__).resolve().parents[1]
+LEDGER_JSON = ROOT / "data" / "registry" / "zjzs_source_ledger.json"
+_LEDGER_CACHE: dict[str, dict[str, Any]] | None = None
 
 # 官方（A 级）原文域名后缀/主机：只有这些域下的 URL 才可以称作「原文」。
 OFFICIAL_HOST_SUFFIXES: tuple[str, ...] = (
@@ -49,6 +55,37 @@ _ORG_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
     ((".edu.cn",), "高校官网"),
     ((".jysd.com",), "校方就业信息平台"),
 )
+
+
+def ledger_url(source_id: str) -> str | None:
+    """取考试院台账中登记的具体原文 URL；未登记或非官方文章页返回 None。"""
+    c = ref_ledger_article(source_id)
+    return c["source_url"] if c else None
+
+
+def ref_ledger_article(source_id: str, *, title: str = "", note: str = "") -> dict[str, Any] | None:
+    """从考试院原件台账取「具体原文页」出处（LEDGER:<source_id>）。
+
+    台账 = `data/registry/zjzs_source_ledger.json`（由 tools/zjzs_source_ledger.py 生成，
+    每条 URL 都经实测核对并受 test_zjzs_source_ledger 守卫）。取不到或不是官方域文章页
+    返回 None，由调用方退回官网入口，绝不编 URL。
+    """
+    global _LEDGER_CACHE
+    if _LEDGER_CACHE is None:
+        try:
+            doc = json.loads(LEDGER_JSON.read_text(encoding="utf-8"))
+            _LEDGER_CACHE = {r["source_id"]: r for r in doc.get("records", [])}
+        except Exception:
+            _LEDGER_CACHE = {}
+    r = _LEDGER_CACHE.get(source_id)
+    if not r:
+        return None
+    url = str(r.get("article_url") or "").strip()
+    if not (url and is_official_url(url) and looks_like_article(url) and not is_third_party_url(url)):
+        return None
+    return make_citation(title=title or str(r.get("title") or source_id),
+                         org=org_of(url) or "浙江省教育考试院", url=url, kind="original",
+                         note=note or ("考试院官网原文页，可逐字核对；台账 " + source_id))
 
 
 def qa_db_template(table: str, row_id: str = "", title: str = "", org: str = "",
@@ -373,38 +410,15 @@ def ref_first_class_major(con: Any) -> dict[str, Any] | None:
                          org=org_of(r["source_url"]), url=r["source_url"], kind="original")
 
 
-# ---------------------------------------------------------------------------
-# 投档规则类（平行志愿 / 退档 / 滑档 / 服从调剂 / 80 志愿 / 一段线 / 位次 / 提前批）
-# 这些规则讲的是「浙江省普通类招生怎么填怎么投」，最贴切的原文是当年普通高校
-# 招生工作实施方案/通知（考试院官网文章页）。库内 ref_admission_mode 已记了该
-# 文件名称（source = 「浙江省2026年普通高校招生工作实施方案」），但未落 URL；
-# 这里只在库内确能找到官方域文章页时才给「原文」，否则由调用方退回官网入口。
-# ---------------------------------------------------------------------------
-def ref_rule_zjzs(con: Any) -> dict[str, Any] | None:
-    """参考原文：库内已落库的浙江省普通高校招生官方文章页（考试院域）。
+def ref_rule_zjzs(con: Any = None) -> dict[str, Any] | None:
+    """参考原文：浙江省教育考试院《高考招生志愿填报热点问答》（2026 二段更新版）。
 
-    取数口径：只认库内 collation 表里确实存在的 zjzs.net 文章页（带 /art/ 或
-    日期编号的具体文章，排除首页/栏目/专题列表页），且该行确实对应招生规则类
-    文件。取不到返回 None，绝不编 URL。
+    覆盖专业平行志愿、1:1 投档、一轮一次投档、退档风险与不能补投、位次口径等。
+    来源由考试院原件台账登记（ZJZS-HOTQA-2026），不再借用军校招生指南顶替普通类规则。
     """
-    # 1) 招生工作实施方案类文件名（ref_admission_mode.source）→ 只用作标题佐证。
-    # 2) 具体文件：库内 ref_special_rule 里的考试院通知原文（公安/军校招生通知），
-    #    确实在 zjzs.net 文章页上；标题按该行 special_type 如实取名。
-    r = _row(con, "SELECT special_type, source_url FROM ref_special_rule"
-                  " WHERE source_url LIKE '%.zjzs.net/%'"
-                  "   AND (source_url LIKE '%/art/%' OR source_url LIKE '%art_%')"
-                  " ORDER BY rule_id LIMIT 1")
-    if not r:
-        return None
-    url = str(r["source_url"] or "").strip()
-    if not (url and is_official_url(url) and looks_like_article(url) and not is_third_party_url(url)):
-        return None
-    st = str(r["special_type"] or "").strip() or "特殊类型"
-    label = {"police": "公安警察院校招生考试工作通知原文",
-             "military": "军校招生考生指南原文"}.get(st, "特殊类型招生通知原文")
-    return make_citation(title=f"浙江省教育考试院 · {label}", org="浙江省教育考试院",
-                         url=url, kind="original",
-                         note="考试院官网文章页（具体原文，可逐字核对）")
+    return ref_ledger_article(
+        "ZJZS-HOTQA-2026",
+        note="浙江省教育考试院官方热点问答原文，专业平行志愿/退档/位次口径可逐字核对")
 
 
 def ref_major_catalog(con: Any) -> dict[str, Any] | None:
@@ -432,16 +446,12 @@ def ref_major_catalog(con: Any) -> dict[str, Any] | None:
                          note="专业名称、专业类别、代码以该原件为准")
 
 
-def ref_admission_plan(con: Any) -> dict[str, Any] | None:
-    """参考原文：提前批/三位一体 — 考试院三位一体专题内的具体通知文章页（zjzs 文章页）。"""
-    r = _row(con, "SELECT source_url FROM ref_special_school_score"
-                  " WHERE source_url LIKE '%.zjzs.net/%' AND source_url LIKE '%/art/%'"
-                  " ORDER BY score_year DESC, school_name LIMIT 1")
-    if not r:
-        return None
-    url = str(r["source_url"] or "").strip()
-    if not (url and is_official_url(url) and looks_like_article(url) and not is_third_party_url(url)):
-        return None
-    return make_citation(title="浙江省教育考试院 · 提前批/特殊类型招生通知原文",
-                         org="浙江省教育考试院", url=url, kind="original",
-                         note="提前批、三位一体、强基等特殊类型招生的官方通知原文")
+def ref_admission_plan(con: Any = None) -> dict[str, Any] | None:
+    """参考原文：浙江省教育考试院《关于做好2026年普通高校招生网上填报志愿工作的通知》。
+
+    明确「提前录取院校设5个院校传统志愿，每所院校设6个专业志愿和专业服从调剂志愿」
+    以及普通类每段不超过 80 个志愿；对应规则库的提前批 / 志愿数量 / 服从调剂。
+    """
+    return ref_ledger_article(
+        "ZJZS-POLICY-VOLUNTEER-2026",
+        note="考试院网上填报志愿通知原文，「一、志愿设置」可逐字核对")

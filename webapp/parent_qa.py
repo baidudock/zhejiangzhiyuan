@@ -33,9 +33,14 @@ REF_EMPLOY = "REF:employment"          # 校方官方就业质量报告原文
 REF_FCM = "REF:first_class_major"      # 一流本科专业建设点名单原文
 REF_DEGREE = "REF:degree_eval"         # 学位中心学科评估公布页入口
 REF_SCHOOL = "REF:school_plan"         # 校方招生计划原文
-REF_RULE_ZJZS = "REF:rule_zjzs"        # 考试院招生规则通知原文（库内 zjzs 文章页）
-REF_ADMIT_PLAN = "REF:admission_plan"  # 提前批/特殊类型招生通知原文
+REF_RULE_ZJZS = "REF:rule_zjzs"        # 考试院热点问答原文（台账 ZJZS-HOTQA-2026）
+REF_ADMIT_PLAN = "REF:admission_plan"  # 网上填报志愿通知原文（台账 ZJZS-POLICY-VOLUNTEER-2026）
 REF_MAJOR_CATALOG = "REF:major_catalog"  # 教育部专业目录原件（.doc 附件原文）
+# 精确对应规则的考试院原文（source_id 见 data/registry/zjzs_source_ledger.json）
+LEDGER_RANK_2026 = "LEDGER:ZJZS-RANK-2026"          # 成绩分数段表（一分一段）
+LEDGER_PLAN_2026 = "LEDGER:ZJZS-POLICY-PLAN-2026"   # 招生工作通知 + 实施方案
+LEDGER_LINE_2026 = "LEDGER:ZJZS-POLICY-LINE-2026"   # 各类别分数线公告
+LEDGER_POLICE_2026 = "LEDGER:ZJZS-POLICE-NOTICE-2026"  # 公安警察院校招生通知
 
 _ZJZS_HOME = "https://www.zjzs.net/"
 _ZJZS_RULES = ZJZS
@@ -55,27 +60,27 @@ def _rule_src(src: str | dict[str, Any]) -> dict[str, Any]:
 RULES: list[tuple[tuple[str, ...], str, list[Any]]] = [
     (("位次", "分数", "哪个重要"),
      "位次优先。跨年分数因试卷难度和人数变化不可直接比，位次才是跨年可比的锚点；投档线是投档后自然形成的结果。",
-     [REF_RULE_ZJZS,
+     [LEDGER_RANK_2026, REF_RULE_ZJZS,
       C.qa_entry(ZJZS, "浙江省教育考试院 · 通知公告栏目（查当年一分一段表、投档线原文）", "浙江省教育考试院"),
       C.qa_db_template("admit_record", title="库内 2026 年投档录取数据（位次口径）")]),
     (("平行志愿",),
      "浙江普通类实行专业平行志愿：1 校 1 专业 = 1 个志愿，按「位次优先、遵循志愿」一轮投档，投档比例 1:1；"
      "档案一旦投出，不再检索后面的志愿。",
-     [REF_RULE_ZJZS,
+     [REF_RULE_ZJZS, LEDGER_PLAN_2026,
       C.qa_entry(ZJZS, "浙江省教育考试院 · 通知公告栏目（查当年普通类招生工作通知原文）", "浙江省教育考试院")]),
     (("80个志愿", "80 个志愿", "几个志愿", "多少个志愿", "志愿数量", "可以填多少"),
      "浙江普通类平行志愿最多可填 80 个，1 校 1 专业 = 1 个志愿；建议按冲/稳/保拉开梯度，保底志愿要留足，"
      "并逐条核对选考、体检、单科、学费等章程门槛。",
-     [REF_RULE_ZJZS,
+     [REF_ADMIT_PLAN, REF_RULE_ZJZS,
       C.qa_entry(ZJZS, "浙江省教育考试院 · 通知公告栏目（查当年志愿填报办法原文）", "浙江省教育考试院")]),
     (("一段线", "本科线"),
      "一段线不等于本科线。浙江一段线按实考人数比例划定，过线不保证本科录取；二段还有剩余计划和征求志愿机会。",
-     [REF_RULE_ZJZS,
+     [LEDGER_LINE_2026,
       C.qa_entry(ZJZS, "浙江省教育考试院 · 通知公告栏目（查当年分段线公告原文）", "浙江省教育考试院"),
       C.qa_db_template("admit_control_line", title="库内历年分段线记录")]),
     (("退档", "第二志愿", "补投"),
      "专业平行志愿一轮一次投档。退档后不会再补投到后面的志愿，只能等下一轮或征求志愿；提前批传统志愿规则不同。",
-     [REF_RULE_ZJZS,
+     [REF_RULE_ZJZS, REF_CHARTER,
       C.qa_entry(ZJZS, "浙江省教育考试院 · 通知公告栏目（查当年投档录取规则原文）", "浙江省教育考试院")]),
     (("滑档",),
      "滑档是指所填志愿的投档线都高于你的位次，档案一个都没投出去；浙江普通类一轮投档，滑档后只能等下一段或征求志愿，"
@@ -84,7 +89,7 @@ RULES: list[tuple[tuple[str, ...], str, list[Any]]] = [
       C.qa_entry(ZJZS, "浙江省教育考试院 · 通知公告栏目（查当年投档录取规则原文）", "浙江省教育考试院")]),
     (("服从调剂", "专业调剂"),
      "普通类专业平行志愿是 1 校 1 专业 = 1 个志愿，没有专业服从调剂；提前批传统志愿（5×6）才涉及服从。",
-     [REF_RULE_ZJZS,
+     [REF_ADMIT_PLAN, REF_RULE_ZJZS,
       C.qa_entry(ZJZS, "浙江省教育考试院 · 通知公告栏目（查当年志愿设置原文）", "浙江省教育考试院")]),
     (("相对把握度", "概率", "99%"),
      "系统的「相对把握度」是排序用的相对位置分，不是录取概率，也不是随机抽签。保档阈值按落库判定，末位仍需看门槛风险。",
@@ -109,7 +114,7 @@ RULES: list[tuple[tuple[str, ...], str, list[Any]]] = [
      [REF_CHARTER, C.qa_db_template("school_fee_range", title="库内校级学费区间（2026）")]),
     (("提前批", "三位一体", "强基"),
      "提前批与后续普通类批次是不同投档轮次；未录取不影响后续，已录取则不再参加后续批次。三位一体/强基需看专门招生简章。",
-     [REF_ADMIT_PLAN,
+     [REF_ADMIT_PLAN, LEDGER_POLICE_2026,
       C.qa_entry(_ZJZS_SPECIAL, "浙江省教育考试院 · 三位一体报考专题（2026）", "浙江省教育考试院"),
       C.qa_entry(_CHSI_HOME, "教育部阳光高考平台（强基计划等特殊类型招生专栏）", "教育部阳光高考平台")]),
     (("核心课程", "培养", "前景", "就业方向"),
@@ -303,7 +308,7 @@ _COMBO_QID: dict[tuple[str, ...], str] = {
 }
 
 
-def _dynamic(q: str) -> tuple[str, str] | None:
+def _dynamic(q: str) -> tuple[str, str, list[Any]] | None:
     """分数↔位次这类能直接查落库表的问答；返回 (回答, 标准问题 id)。"""
     m = re.search(r"(\d{3})\s*分.*(位次|排名)", q)
     if m:
@@ -314,7 +319,9 @@ def _dynamic(q: str) -> tuple[str, str] | None:
         finally:
             con.close()
         return ((f"按 2026 年一分一段表，{score} 分对应累计位次约 {r.get('rank_c', r.get('rank'))}。"
-                 "跨年请以位次而非分数比较。来源：浙江省教育考试院一分一段表。"), "Q16")
+                 "跨年请以位次而非分数比较。来源：浙江省教育考试院一分一段表。"),
+                "Q16", [LEDGER_RANK_2026,
+                        C.qa_db_template("admit_score_rank", title="库内 2026 年一分一段表（位次口径）")])
     m = re.search(r"(?:位次\s*(\d{3,6})|(\d{3,6})\s*名).*?(?:分数|多少分)", q)
     if m:
         rank = int(m.group(1) or m.group(2))
@@ -324,7 +331,9 @@ def _dynamic(q: str) -> tuple[str, str] | None:
         finally:
             con.close()
         return ((f"按 2026 年一分一段表，位次 {rank} 对应分数约 {r.get('score')}。"
-                 "来源：浙江省教育考试院一分一段表。"), "Q17")
+                 "来源：浙江省教育考试院一分一段表。"),
+                "Q17", [LEDGER_RANK_2026,
+                        C.qa_db_template("admit_score_rank", title="库内 2026 年一分一段表（位次口径）")])
     return None
 
 
@@ -357,6 +366,9 @@ def _citation_from_source(src: Any, con: Any = None) -> dict[str, Any]:
         return C.make_citation(title=src.get("title") or "", org=src.get("org") or "",
                                url=url, note=src.get("note") or "")
     s = str(src or "").strip()
+    if s.startswith("LEDGER:"):
+        return C.ref_ledger_article(s[7:]) or C.official_entry(_ZJZS_HOME,
+            title="浙江省教育考试院官网", org="浙江省教育考试院")
     if s.startswith("REF:"):
         got = _ref_from_db(s[4:], con)
         if got:
@@ -472,8 +484,8 @@ def answer(question: str, plan_id: str | None = None, use_ai: bool = True,
                 "source_kind": "none", "citations": [], "suggestions": []}
     dyn = _dynamic(q)
     if dyn is not None:
-        text, qid = dyn
-        return _matched(q, text, [ZJZS], _BY_ID.get(qid), plan_id)
+        text, qid, sources = dyn
+        return _matched(q, text, sources, _BY_ID.get(qid), plan_id)
 
     def _evidence_out(res: dict[str, Any]) -> dict[str, Any]:
         out: dict[str, Any] = {

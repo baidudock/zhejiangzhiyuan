@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import info_ai
+import parent_cite as C
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "data" / "gaokao.db"
@@ -460,7 +461,8 @@ def _control_line_facts(con: sqlite3.Connection, question: str) -> list[dict[str
     return [_fact(
         id=f"db:admit_control_line:{year}", title=f"{year} 年浙江普通类分段线",
         value="；".join(parts), year=year,
-        org="浙江省教育考试院（库内 admit_control_line）", source_url=ZJZS_URL,
+        org="浙江省教育考试院（库内 admit_control_line）",
+        source_url=(C.ledger_url("ZJZS-POLICY-LINE-2026") if year == 2026 else None) or ZJZS_URL,
         table="admit_control_line", row_id=str(year),
         note="官方公布分数与累计位次；一段线不等于本科线",
     )]
@@ -588,7 +590,8 @@ def _major_facts(con: sqlite3.Connection, question: str) -> list[dict[str, Any]]
         title=f"{year} 年浙江招生 ·「{kw}」相关专业",
         value=f"{stat['ns']} 所院校、{stat['n']} 个招生单元，合计计划 {int(stat['plan'])} 人",
         year=year, org="浙江省教育考试院招生计划（库内 core_program）",
-        source_url=ZJZS_URL, table="core_program", row_id=f"major:{kw}:{year}",
+        source_url=(C.ledger_url("ZJZS-POLICY-PLAN-2026") if year == 2026 else None) or ZJZS_URL,
+        table="core_program", row_id=f"major:{kw}:{year}",
         note="按专业基名/招生名称包含关键词统计，含大类招生",
     )]
     rk = con.execute(
@@ -602,8 +605,9 @@ def _major_facts(con: sqlite3.Connection, question: str) -> list[dict[str, Any]]
             id=f"db:admit_record:major:{kw}:{year}",
             title=f"{year} 年「{kw}」相关专业一段录取位次区间",
             value=f"最低录取位次从 {rk['best']} 到 {rk['worst']}（共 {rk['n']} 条一段录取记录）",
-            year=year, org="浙江省教育考试院投档录取数据（库内 admit_record）",
-            source_url=ZJZS_URL, table="admit_record", row_id=f"major:{kw}:{year}",
+            year=year,             org="浙江省教育考试院投档录取数据（库内 admit_record）",
+            source_url=(C.ledger_url("ZJZS-REC-2026-D1") if year == 2026 else None) or ZJZS_URL,
+            table="admit_record", row_id=f"major:{kw}:{year}",
             note="位次数值越小越靠前；不同院校差异大，仅作范围参考",
         ))
     top = con.execute(
@@ -621,7 +625,8 @@ def _major_facts(con: sqlite3.Connection, question: str) -> list[dict[str, Any]]
             title=f"{year} 年「{kw}」一段最低位次较靠前的院校（示例）",
             value=val, year=year,
             org="浙江省教育考试院投档录取数据（库内 admit_record）",
-            source_url=ZJZS_URL, table="admit_record", row_id=f"major:{kw}:{year}:top",
+            source_url=(C.ledger_url("ZJZS-REC-2026-D1") if year == 2026 else None) or ZJZS_URL,
+            table="admit_record", row_id=f"major:{kw}:{year}:top",
             note="按各校该关键词专业 2026 年一段最低位次升序取前 6，仅作择校参考，不代表综合排名",
         ))
     if any(k in (question or "") for k in ("就业", "前景", "薪资", "工资", "工作", "出路")):
@@ -678,7 +683,8 @@ def _rank_band_facts(con: sqlite3.Connection, question: str) -> list[dict[str, A
         title=f"位次约 {rank} 名附近的院校参考（{year} 年一段最低位次）",
         value=val, year=year,
         org="浙江省教育考试院投档录取数据（库内 admit_record）",
-        source_url=ZJZS_URL, table="admit_record", row_id=f"band:{year}:{rank}",
+        source_url=(C.ledger_url("ZJZS-REC-2026-D1") if year == 2026 else None) or ZJZS_URL,
+        table="admit_record", row_id=f"band:{year}:{rank}",
         note="按 2026 年一段最低位次在考生位次约 0.92–1.12 倍区间筛选，仅作范围参考，"
              "不构成录取承诺；具体以当年计划和「相对把握度」为准",
     ))

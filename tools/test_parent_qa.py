@@ -4,6 +4,7 @@
 """
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -187,6 +188,39 @@ def main() -> int:
        "首页出处渲染区分原文/官网入口/库内记录")
     ok("官网入口（非原文页）" in admit_html and "库内记录" in admit_html and "citeKindOf" in admit_html,
        "查询页出处渲染区分原文/官网入口/库内记录")
+
+    # 8) 规则出处必须「按主题精确对应原文」，不能拿军校指南等无关通知顶替普通类规则。
+    #    每条 LEDGER:<source_id> 必须在考试院原件台账里有官方文章页。
+    topic_originals = [
+        ("什么是平行志愿？", "art_45_12576"),                # 热点问答：专业平行志愿/一轮投档/1:1
+        ("80个志愿怎么填？", "art_156_12376"),               # 网上填报志愿通知：每段不超过80个
+        ("本科线", "art_45_12449"),                          # 各类别分数线公告
+        ("位次和分数哪个重要？", "art_155_12471"),           # 成绩分数段表（一分一段）
+        ("620分大概什么位次", "art_155_12471"),              # 动态换算直引一分一段表原文
+        ("退档后还能投到第二个志愿吗？", "art_45_12576"),    # 热点问答：不能补投
+        ("服从调剂是什么意思？", "art_156_12376"),           # 网上填报志愿通知：5×6 传统志愿服从
+        ("提前批没录取会影响普通类吗？", "art_156_12376"),    # 网上填报志愿通知：提前录取设置
+    ]
+    for question, article_marker in topic_originals:
+        got = Q.answer(question)
+        urls = [c.get("source_url") or "" for c in got.get("citations", [])
+                if c.get("kind") == "original"]
+        ok(any(article_marker in u for u in urls),
+           f"「{question}」原文精确命中 {article_marker}（实际：{urls}）")
+
+    ledger_ids = set()
+    for rule in list(Q.RULES) + list(Q.COMBO_RULES):
+        src = rule[2] if len(rule) == 3 else rule[3]
+        for item in src:
+            if isinstance(item, str) and item.startswith("LEDGER:"):
+                ledger_ids.add(item[7:])
+    led = json.loads((ROOT / "data" / "registry" / "zjzs_source_ledger.json").read_text(encoding="utf-8"))
+    by_id = {r["source_id"]: r for r in led.get("records", [])}
+    ok(bool(ledger_ids) and all(
+        sid in by_id and C.is_official_url(by_id[sid].get("article_url") or "")
+        and C.looks_like_article(by_id[sid].get("article_url") or "")
+        for sid in ledger_ids),
+       f"规则引用的 {len(ledger_ids)} 个台账原文全部登记且为官方文章页")
 
     print(f"parent_qa: PASS {PASS} FAIL {FAIL}")
     return 1 if FAIL else 0
