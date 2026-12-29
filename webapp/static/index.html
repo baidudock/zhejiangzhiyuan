@@ -1949,11 +1949,19 @@ async function askParent() {
       ${sug.length ? `<div class="row-actions" style="margin-top:6px">${sug.map(s =>
         `<button class="btn ghost sm qa-sug" data-q="${esc(s.question)}">${esc(s.question)}</button>`).join('')}</div>` : ''}` : '';
     const cites = r.citations || [];
-    const citeHtml = cites.length ? `<div class="hint" style="margin-top:12px"><b>出处</b>（可点开原文核对）：</div>
+    const citeKindOf = c => c.kind || (c.source_url ? (/\.(html?|pdf|docx?|xlsx?|shtml)(\?|$)/i.test(c.source_url) ? 'original' : 'entry') : 'db');
+    const citeHtml = cites.length ? `<div class="hint" style="margin-top:12px"><b>出处</b>（原文可点开逐字核对；「官网入口」「库内记录」会明确标注）：</div>
       <ol class="hint" style="margin:4px 0 0 18px;padding:0">${cites.map(c => {
-        const label = c.source_url ? `<a href="${esc(c.source_url)}" target="_blank" rel="noopener">${esc(c.title)}</a>` : esc(c.title);
-        const meta = [c.org, c.table ? '表 ' + c.table : '', c.tier === 'C' ? '未知（我们不知道）' : ''].filter(Boolean).map(esc).join(' · ');
-        return `<li>${label}${meta ? ' · ' + meta : ''}</li>`;
+        const kind = citeKindOf(c);
+        const label = (kind === 'original' && c.source_url)
+          ? `<a href="${esc(c.source_url)}" target="_blank" rel="noopener"><b>原文</b>：${esc(c.title)} ↗</a>`
+          : (kind === 'entry' && c.source_url)
+            ? `<a href="${esc(c.source_url)}" target="_blank" rel="noopener">官网入口（非原文页）：${esc(c.title)} ↗</a>`
+            : `库内记录：${esc(c.title)}（暂无原文链接）`;
+        const meta = [kind === 'original' ? '具体原文页' : (kind === 'entry' ? '官网入口' : '库内结构化记录'),
+                      c.org, c.table ? '表 ' + c.table : '', c.tier === 'C' ? '未知（我们不知道）' : '']
+          .filter(Boolean).map(esc).join(' · ');
+        return `<li>${label}${meta ? ' · ' + meta : ''}${c.note ? ' · ' + esc(c.note) : ''}</li>`;
       }).join('')}</ol>` : '';
     const noteHtml = r.model_note ? `<div class="hint" style="margin-top:8px">表述方式：${esc(r.model_note)}</div>` : '';
     const hitLabel = r.source_kind === 'evidence'

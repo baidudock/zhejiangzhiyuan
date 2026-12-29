@@ -148,6 +148,46 @@ def main() -> int:
        "清单如实报出需复核项（不一律通过）")
     ok(all(x["detail"] for x in c["checks"]), "每项都有可核对说明")
 
+    # 7) 2026-12-19 出处必须能点开原文（禁止只给网站首页/栏目页充数）：
+    #    - 每条出处都有 kind ∈ {original, entry, db}；
+    #    - original 必须是官方域的文章/原文页，且不是第三方站；
+    #    - entry 只能是官网入口/栏目页（is_entry=True）；
+    #    - db 没有 URL 时必须带说明（note），不允许假链接。
+    import parent_cite as C  # noqa: E402
+
+    # 规则里存的是 source 定义（dict/REF 字符串），要过一遍构造器才算真实 citation。
+    resolved = []
+    for rule in list(Q.RULES):
+        resolved.extend(Q._citations_from_sources(list(rule[2])))
+    for rule in list(Q.COMBO_RULES):
+        resolved.extend(Q._citations_from_sources(list(rule[3])))
+
+    ok(all(c.get("kind") in ("original", "entry", "db") for c in resolved),
+       f"规则出处全部带三分类 kind（{len(resolved)} 条）")
+    orig = [c for c in resolved if c.get("kind") == "original"]
+    ok(all(c.get("source_url") and C.is_official_url(c["source_url"])
+           and C.looks_like_article(c["source_url"]) for c in orig),
+       "原文出处均为官方域文章页（不含首页/栏目页/第三方站）")
+    ok(all(not C.is_third_party_url(c.get("source_url") or "") for c in orig),
+       "原文出处处无第三方站（dxsbb/软科/公众号等）")
+    ent = [c for c in resolved if c.get("kind") == "entry"]
+    ok(all(c.get("is_entry") is True and c.get("source_url") and C.is_official_url(c["source_url"])
+           for c in ent),
+       "官网入口出处均标 is_entry 且为官方域")
+    dbs = [c for c in resolved if c.get("kind") == "db"]
+    ok(all((not c.get("source_url")) and (c.get("note") or "").strip() for c in dbs),
+       "库内记录出处不伪造链接且带说明（note）")
+
+    # 用户吐槽的原句场景：选考要求必须能给出可点开的原文（而不是考试院网站首页）。
+    r_xk = Q.answer("选考科目要求是什么？")
+    xk_orig = [c for c in r_xk["citations"] if c.get("kind") == "original"]
+    ok(bool(xk_orig) and all(C.looks_like_article(c["source_url"]) for c in xk_orig),
+       "选考科目要求题目附可点开的原文页")
+    ok("官网入口（非原文页）" in index_html and "库内记录" in index_html and "citeKindOf" in index_html,
+       "首页出处渲染区分原文/官网入口/库内记录")
+    ok("官网入口（非原文页）" in admit_html and "库内记录" in admit_html and "citeKindOf" in admit_html,
+       "查询页出处渲染区分原文/官网入口/库内记录")
+
     print(f"parent_qa: PASS {PASS} FAIL {FAIL}")
     return 1 if FAIL else 0
 

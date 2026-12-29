@@ -312,22 +312,22 @@ def fallback_text(facts: list[dict[str, Any]]) -> str:
 
 
 def _citations(facts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """证据 → 结构化出处。每条带 kind（原文 / 官网入口 / 库内记录）+ 来源标注。
+
+    2026-12-30 起：第三方链接（dxsbb/huaue/eol/公众号等）不得当原文链接展示，
+    `parent_cite.make_citation` 会把它降级为 db 并在 note 里说明。
+    """
+    import parent_cite as _cite
     out = []
     for i, f in enumerate(facts, 1):
-        out.append({
-            "index": i,
-            "id": f["id"],
-            "tier": f["tier"],
-            "title": f["title"],
-            "value": f.get("value"),
-            "unit": f.get("unit"),
-            "year": f.get("year"),
-            "org": f.get("org") or "",
-            "source_url": f.get("source_url"),
-            "table": f.get("table") or "",
-            "row_id": f.get("row_id") or "",
-            "note": f.get("note") or "",
-        })
+        url = f.get("source_url")
+        c = _cite.make_citation(
+            title=f["title"], org=f.get("org") or "", url=url,
+            tier=f["tier"], table=f.get("table") or "", row_id=f.get("row_id") or "",
+            note=f.get("note") or "", index=i, year=f.get("year"),
+            value=f.get("value"), unit=f.get("unit"), id=f["id"],
+        )
+        out.append(c)
     return out
 
 

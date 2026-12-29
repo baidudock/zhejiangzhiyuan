@@ -624,10 +624,15 @@ async function askAI(q){
     html='<div class="ai-a">'+esc(d.answer).replace(/\n/g,'<br>')+'</div>';
     const cs=d.citations||[];
     if(cs.length){
-     html+='<div class="more"><b>出处</b>（可点开原文核对）：</div><ul class="ai-ev">'+cs.map(c=>{
-      const label=c.source_url?'<a href="'+esc(c.source_url)+'" target="_blank" rel="noopener">'+esc(c.title)+'</a>':esc(c.title);
-      const meta=[c.org,c.table?'表 '+c.table:'',c.tier==='C'?'未知（我们不知道）':''].filter(Boolean).map(esc).join(' · ');
-      return '<li>'+label+(meta?' · '+meta:'')+'</li>';
+     html+='<div class="more"><b>出处</b>（原文可点开逐字核对；「官网入口（非原文页）」「库内记录」会明确标注）：</div><ul class="ai-ev">'+cs.map(c=>{
+      const citeKindOf = (c) => (c.kind==='original'||c.kind==='entry'||c.kind==='db') ? c.kind
+        : (c.source_url ? (/\.(html?|pdf|docx?|xlsx?|shtml)(\?|$)/i.test(c.source_url) ? 'original' : 'entry') : 'db');
+      const kind=citeKindOf(c);
+      const label=(kind==='original'&&c.source_url)?'<a href="'+esc(c.source_url)+'" target="_blank" rel="noopener"><b>原文</b>：'+esc(c.title)+' ↗</a>'
+        :(kind==='entry'&&c.source_url)?'<a href="'+esc(c.source_url)+'" target="_blank" rel="noopener">官网入口（非原文页）：'+esc(c.title)+' ↗</a>'
+        :'库内记录：'+esc(c.title)+'（暂无原文链接）';
+      const meta=[kind==='original'?'具体原文页':(kind==='entry'?'官网入口':'库内结构化记录'),c.org,c.table?'表 '+c.table:'',c.tier==='C'?'未知（我们不知道）':''].filter(Boolean).map(esc).join(' · ');
+      return '<li>'+label+(meta?' · '+meta:'')+(c.note?' · '+esc(c.note):'')+'</li>';
      }).join('')+'</ul>';
     }
     if(d.model_note)html+='<div class="more">表述方式：'+esc(d.model_note)+'</div>';
