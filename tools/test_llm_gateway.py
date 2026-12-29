@@ -48,7 +48,8 @@ class _Mock(BaseHTTPRequestHandler):
         n = int(self.headers.get("Content-Length") or 0)
         raw = self.rfile.read(n).decode("utf-8")
         body = json.loads(raw) if raw else {}
-        _Mock.calls.append({"path": self.path, "headers": dict(self.headers), "body": body})
+        _Mock.calls.append({"method": "POST", "path": self.path,
+                            "headers": dict(self.headers), "body": body})
         if _Mock.mode == "500":
             err = json.dumps({"error": {"message": "mock upstream failure"}}).encode("utf-8")
             self.send_response(500)
@@ -68,10 +69,37 @@ class _Mock(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(data)
 
+    def do_GET(self):
+        _Mock.calls.append({"method": "GET", "path": self.path,
+                            "headers": dict(self.headers), "body": {}})
+        if _Mock.mode == "401":
+            err = json.dumps({"error": {"message": "invalid api key"}}).encode("utf-8")
+            self.send_response(401)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(err)))
+            self.end_headers()
+            self.wfile.write(err)
+            return
+        if self.path.endswith("/models"):
+            out = {"object": "list", "data": [
+                {"id": "mock-a", "object": "model"},
+                {"id": "mock-b", "object": "model"},
+                {"id": "mock-a", "object": "model"},
+            ]}
+        else:
+            out = {"error": {"message": "not found"}}
+        data = json.dumps(out, ensure_ascii=False).encode("utf-8")
+        self.send_response(200 if self.path.endswith("/models") else 404)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
 
 def _clear_env() -> dict[str, str | None]:
     keys = ("GAOKAO_LLM_BASE_URL", "GAOKAO_LLM_API_KEY", "GAOKAO_LLM_MODEL",
-            "GAOKAO_LLM_TIMEOUT", "GAOKAO_LLM_CONFIG")
+            "GAOKAO_LLM_TIMEOUT", "GAOKAO_LLM_CONFIG", "GAOKAO_LLM_PROXY",
+            "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
     old = {k: os.environ.get(k) for k in keys}
     for k in keys:
         os.environ.pop(k, None)
@@ -82,6 +110,8 @@ def main() -> int:
     tmpdir = tempfile.mkdtemp(prefix="gaokao_gw_test_")
     old_env = _clear_env()
     os.environ["GAOKAO_LLM_CONFIG"] = str(Path(tmpdir) / "llm_config.json")
+    # 代理识别隔离：测试强制直连，避免本机真实 VPN/系统代理干扰断言（代理逻辑单独测）。
+    os.environ["GAOKAO_LLM_PROXY"] = "direct"
     srv = ThreadingHTTPServer(("127.0.0.1", 0), _Mock)
     port = srv.server_address[1]
     threading.Thread(target=srv.serve_forever, daemon=True).start()
@@ -220,15 +250,67 @@ def main() -> int:
            "system 消息被提升为 Anthropic system 参数")
         ok(c2["body"]["max_tokens"] > 0, "Anthropic 请求携带 max_tokens")
 
-        # ---------- 6. 连接测试（成功/失败/缺 Key，不抛异常） ----------
-        t_ant = G.test_connection("anthropic", "", "", "", None)
-        ok(t_ant["ok"], "Anthropic 连接测试通过")
+        # ---------- 5b. 自动获取全部模型列表（GET /models） ----------
+        _Mock.calls.clear()
+        lm_ant = G.list_models("anthropic", "", "", None)
+        ok(lm_ant["ok"] and lm_ant["models"] == ["mock-a", "mock-b"] and lm_ant["count"] == 2,
+           "Anthropic 获取模型列表并去重")
+        g1 = _Mock.calls[-1]
+        h1 = {k.lower(): v for k, v in g1["headers"].items()}
+        ok(g1["method"] == "GET" and g1["path"] == "/v1/models", "模型列表请求 GET /v1/models")
+        ok(h1.get("x-api-key") == "sk-ant-secret-123456"
+           and h1.get("anthropic-version") == "2023-06-01",
+           "Anthropic 模型列表携带 x-api-key 与 anthropic-version")
+        ok("sk-ant-secret" not in json.dumps(lm_ant, ensure_ascii=False),
+           "模型列表结果不含密钥")
+
         G.save_config("custom", "sk-custom-key-123456", "mock-model", base)
+        _Mock.calls.clear()
+        lm = G.list_models("custom", "", "", None)
+        ok(lm["ok"] and lm["models"] == ["mock-a", "mock-b"],
+           "OpenAI 兼容获取模型列表（去重保持顺序）")
+        g2 = _Mock.calls[-1]
+        ok(g2["method"] == "GET" and g2["path"] == "/v1/models"
+           and g2["headers"].get("Authorization") == "Bearer sk-custom-key-123456",
+           "OpenAI 兼容模型列表携带 Bearer 鉴权")
+        lm_exp = G.list_models("openai", "sk-explicit-key-123456", base, None)
+        ok(lm_exp["ok"] and lm_exp["models"] == ["mock-a", "mock-b"],
+           "未保存配置时可用表单 Key 获取模型列表")
+        ok(_Mock.calls[-1]["headers"].get("Authorization") == "Bearer sk-explicit-key-123456",
+           "表单 Key 生效于模型列表请求")
+
+        _Mock.mode = "401"
+        lm_401 = G.list_models("custom", "", "", None)
+        ok(lm_401["ok"] is False and "HTTP 401" in lm_401["message"]
+           and "invalid api key" in lm_401["message"],
+           "模型列表鉴权失败返回可读原因")
+        ok("sk-custom-key" not in json.dumps(lm_401, ensure_ascii=False),
+           "模型列表失败信息不泄露密钥")
+        _Mock.mode = "ok"
+
+        ok(G._extract_model_ids([{"id": "a"}, "b", {"name": "c"}, {"id": "a"}]) == ["a", "b", "c"],
+           "兼容顶层数组/字符串/name 字段并去重")
+        ok(G._extract_model_ids({"models": [{"name": "qwen2.5:7b"}, {"name": "llama3.1:8b"}]})
+           == ["qwen2.5:7b", "llama3.1:8b"], "兼容 Ollama models/name 形态")
+        ok(G._extract_model_ids({"data": []}) == [] and G._extract_model_ids({}) == [],
+           "空模型列表不报错")
+        lm_nokey = G.list_models("deepseek", "", "", None)
+        ok(lm_nokey["ok"] is False and "API Key" in lm_nokey["message"],
+           "未填 Key 获取模型列表给出提示且不发请求")
+        lm_unknown = G.list_models("nope", "", "", None)
+        ok(lm_unknown["ok"] is False and "未知" in lm_unknown["message"],
+           "未知厂商获取模型列表给出提示")
+
+        # ---------- 6. 连接测试（成功/失败/缺 Key，不抛异常） ----------
         t_ok = G.test_connection("custom", "", "", "", None)
         ok(t_ok["ok"] and t_ok["provider"] == "custom" and t_ok["latency_ms"] >= 0,
            "连接测试使用已保存 Key 返回成功与耗时")
         ok("sk-custom-key" not in json.dumps(t_ok, ensure_ascii=False),
            "连接测试结果不含密钥")
+        G.save_config("anthropic", "sk-ant-secret-123456", "claude-test", base)
+        t_ant = G.test_connection("anthropic", "", "", "", None)
+        ok(t_ant["ok"], "Anthropic 连接测试通过")
+        G.save_config("custom", "sk-custom-key-123456", "mock-model", base)
         _Mock.mode = "500"
         t_bad = G.test_connection("custom", "", "", "", None)
         ok(t_bad["ok"] is False and "HTTP 500" in t_bad["message"],
@@ -259,6 +341,94 @@ def main() -> int:
         for k in ("GAOKAO_LLM_BASE_URL", "GAOKAO_LLM_API_KEY", "GAOKAO_LLM_MODEL"):
             os.environ.pop(k, None)
 
+        # ---------- 7b. VPN / 代理自动识别与路由 ----------
+        ok(G.normalize_proxy("127.0.0.1:7890") == "http://127.0.0.1:7890",
+           "代理地址自动补齐 http:// 前缀")
+        ok(G.normalize_proxy("http=127.0.0.1:7890;https=127.0.0.1:7891") == "http://127.0.0.1:7891",
+           "兼容 Windows ProxyServer 分协议写法")
+        ok(G.normalize_proxy("socks5://127.0.0.1:1080") == "",
+           "SOCKS 地址不被误当作 HTTP 代理")
+        ok(G.normalize_proxy("direct") == "" and G.normalize_proxy("") == "",
+           "direct/空值规整为空（直连）")
+        ok(G.detect_proxy()["mode"] == "direct", "GAOKAO_LLM_PROXY=direct 时强制直连")
+
+        os.environ.pop("GAOKAO_LLM_PROXY", None)
+        os.environ["HTTPS_PROXY"] = "127.0.0.1:7890"
+        d_env = G.detect_proxy(probe=False)
+        ok(d_env["mode"] == "env" and d_env["proxy"] == "http://127.0.0.1:7890",
+           "识别环境变量 HTTPS_PROXY")
+        os.environ.pop("HTTPS_PROXY", None)
+
+        old_sys = G._system_proxy
+        old_probe = G._probe_local_proxy
+        try:
+            G._system_proxy = lambda: {"proxy": "http://127.0.0.1:7897", "source": "Windows 系统代理"}
+            d_sys = G.detect_proxy(probe=False)
+            ok(d_sys["mode"] == "system" and d_sys["proxy"] == "http://127.0.0.1:7897",
+               "识别 Windows 系统代理（VPN 客户端开启系统代理）")
+            G._system_proxy = lambda: None
+            G._probe_local_proxy = lambda *a, **k: (7890, "Clash / Mihomo")
+            d_loc = G.detect_proxy(probe=True)
+            ok(d_loc["mode"] == "local" and d_loc["proxy"] == "http://127.0.0.1:7890",
+               "未开系统代理时探测本机常见代理端口")
+            G._probe_local_proxy = lambda *a, **k: None
+            d_dir = G.detect_proxy(probe=True)
+            ok(d_dir["mode"] == "direct" and d_dir["proxy"] == "",
+               "未检测到 VPN/代理时自动直连")
+        finally:
+            G._system_proxy = old_sys
+            G._probe_local_proxy = old_probe
+        os.environ["GAOKAO_LLM_PROXY"] = "direct"
+
+        ok(G.resolve_proxy("direct")["proxy"] == "", "界面配置直连时不使用代理")
+        ok(G.resolve_proxy("127.0.0.1:7890")["proxy"] == "http://127.0.0.1:7890"
+           and G.resolve_proxy("127.0.0.1:7890")["mode"] == "manual",
+           "界面配置手动代理时规整并生效")
+
+        st_p = G.save_config("custom", "sk-proxy-key-123456", "mock-model", base, None,
+                             "127.0.0.1:7890")
+        ok(st_p["proxy"] == "http://127.0.0.1:7890", "保存配置时记录并规整代理设置")
+        try:
+            G.save_config("custom", "sk-proxy-key-123456", "mock-model", base, None,
+                          "socks5://127.0.0.1:1080")
+            ok(False, "SOCKS 代理应被拒绝")
+        except ValueError as exc:
+            ok("HTTP/HTTPS" in str(exc), "SOCKS 代理被拒绝并提示改用 HTTP 代理端口")
+        ok(G.load_config().get("proxy") == "http://127.0.0.1:7890",
+           "SOCKS 拒绝后原代理设置未被破坏")
+
+        # 真实走代理：目标为非本机域名，请求应以绝对地址到达代理服务器
+        _Mock.calls.clear()
+        G.save_config("custom", "sk-proxy-key-123456", "mock-model",
+                      "http://example.invalid/v1", None, f"http://127.0.0.1:{port}")
+        ad_p = G.get_adapter()
+        ok(ad_p.chat([{"role": "user", "content": "hi"}]) == "OK from openai",
+           "配置代理后模型请求可经代理完成")
+        ok(_Mock.calls and _Mock.calls[-1]["path"] == "http://example.invalid/v1/chat/completions",
+           "请求以绝对地址发往代理服务器（证明走了代理）")
+        ok(_Mock.calls[-1]["headers"].get("Authorization") == "Bearer sk-proxy-key-123456",
+           "经代理请求仍携带鉴权头")
+
+        # 本机地址始终直连：即使配置了不可用代理，本地 mock/Ollama 仍可访问
+        _Mock.calls.clear()
+        G.save_config("custom", "sk-proxy-key-123456", "mock-model", base, None,
+                      "http://127.0.0.1:1")
+        ad_l = G.get_adapter()
+        ok(ad_l.chat([{"role": "user", "content": "hi"}]) == "OK from openai",
+           "本机地址绕过代理直连，Ollama/mock 不受 VPN 影响")
+        ok(_Mock.calls[-1]["path"] == "/v1/chat/completions", "本机直连请求为相对路径")
+        ok(G._is_local_url("http://127.0.0.1:11434/v1")
+           and G._is_local_url("http://localhost:11434/v1")
+           and not G._is_local_url("https://api.openai.com/v1"),
+           "本机地址判定正确（127.0.0.1 / localhost 直连）")
+
+        st_proxy = G.status()
+        ok("proxy_detected" in st_proxy and "proxy_effective" in st_proxy,
+           "状态接口返回代理识别结果与生效代理")
+        ok(st_proxy["proxy_effective"]["proxy"] == "http://127.0.0.1:1",
+           "状态返回当前生效代理")
+        G.clear_config()
+
         # ---------- 8. HTTP 接口（供界面与业务调用） ----------
         client = TestClient(webapp_main.app)
         r = client.get("/api/llm/providers")
@@ -272,9 +442,21 @@ def main() -> int:
         ok(bad.status_code == 400 and "API Key" in bad.json()["detail"],
            "POST /api/llm/config 缺 Key 返回 400")
         sv = client.post("/api/llm/config", json={"provider": "deepseek",
-                                                 "api_key": "sk-http-secret-123456"})
+                                                 "api_key": "sk-http-secret-123456",
+                                                 "proxy": "127.0.0.1:7890"})
         ok(sv.status_code == 200 and sv.json()["status"]["configured"],
            "POST /api/llm/config 只填 Key 保存成功")
+        ok(sv.json()["status"]["proxy"] == "http://127.0.0.1:7890",
+           "POST /api/llm/config 可保存并规整代理设置")
+        pv = client.post("/api/llm/config", json={"provider": "deepseek",
+                                                  "api_key": "sk-http-secret-123456",
+                                                  "proxy": "socks5://127.0.0.1:1080"})
+        ok(pv.status_code == 400 and "HTTP/HTTPS" in pv.json()["detail"],
+           "POST /api/llm/config 拒绝 SOCKS 代理并提示")
+        pr = client.get("/api/llm/proxy")
+        ok(pr.status_code == 200 and pr.json()["detected"]["mode"] == "direct"
+           and pr.json()["effective"]["proxy"] == "http://127.0.0.1:7890",
+           "GET /api/llm/proxy 返回识别结果与生效代理")
         ok("sk-http-secret" not in sv.text, "保存接口响应不含明文密钥")
         gc = client.get("/api/llm/config")
         ok(gc.status_code == 200 and gc.json()["model"] == "deepseek-chat"
@@ -285,12 +467,26 @@ def main() -> int:
         tt = client.post("/api/llm/test", json={})
         ok(tt.status_code == 200 and tt.json()["ok"] is True,
            "POST /api/llm/test 使用已保存配置测试成功")
+        lm_api = client.post("/api/llm/models", json={})
+        ok(lm_api.status_code == 200 and lm_api.json()["ok"] is True
+           and lm_api.json()["models"] == ["mock-a", "mock-b"],
+           "POST /api/llm/models 返回可用模型列表")
+        ok("sk-http-key" not in lm_api.text, "模型列表接口响应不含密钥")
+        lm_bad = client.post("/api/llm/models", json={"provider": "deepseek", "api_key": ""})
+        ok(lm_bad.status_code == 200 and lm_bad.json()["ok"] is False
+           and "API Key" in lm_bad.json()["message"],
+           "模型列表接口缺 Key 时返回可读提示")
         dl = client.delete("/api/llm/config")
         ok(dl.status_code == 200 and dl.json()["status"]["configured"] is False,
            "DELETE /api/llm/config 清除配置")
         page = client.get("/settings/model")
         ok(page.status_code == 200 and "统一模型接口" in page.text,
            "GET /settings/model 模型设置页可访问")
+        ok('id="btn-models"' in page.text and "/api/llm/models" in page.text,
+           "模型设置页有「自动获取全部模型」按钮并调用列表接口")
+        ok('id="proxy-mode"' in page.text and 'id="btn-proxy-detect"' in page.text
+           and "/api/llm/proxy" in page.text,
+           "模型设置页有 VPN/代理自动识别控件与重新识别按钮")
     finally:
         srv.shutdown()
         srv.server_close()

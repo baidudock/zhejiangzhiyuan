@@ -17,6 +17,11 @@
     优先级：界面保存的配置 > 环境变量。
   - **只作表述层**：任何网络/协议/解析失败都抛 `ModelUnavailable`，由调用方
     降级，不影响主流程。
+  - **自动识别 VPN/代理**：请求自动跟随环境变量代理、Windows 系统代理
+    （IE/系统设置里的 VPN 代理），未开启时探测本机常见代理端口
+    （Clash 7890/7897、v2rayN 10809、Surge 6152、sing-box 2080 等）；
+    本机地址（127.0.0.1 / localhost，如 Ollama）始终直连。界面可切「自动/直连/手动」，
+    也可用环境变量 `GAOKAO_LLM_PROXY=direct` 或 `http://127.0.0.1:7890` 强制指定。
 
 配置文件路径可用环境变量 `GAOKAO_LLM_CONFIG` 覆盖（测试隔离用）。
 """
@@ -24,8 +29,10 @@ from __future__ import annotations
 
 import json
 import os
+import socket
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime
 from pathlib import Path
@@ -227,6 +234,159 @@ def provider_list() -> list[dict[str, Any]]:
     return [dict(p) for p in PROVIDERS]
 
 
+# ---------------------------------------------------------------------------
+# VPN / 代理自动识别（环境变量 > 系统代理 > 本机常见代理端口）
+# ---------------------------------------------------------------------------
+COMMON_PROXY_PORTS: tuple[tuple[int, str], ...] = (
+    (7890, "Clash / Mihomo"),
+    (7897, "Clash Verge"),
+    (10809, "v2rayN"),
+    (6152, "Surge"),
+    (2080, "sing-box"),
+    (8118, "Privoxy"),
+)
+
+
+def normalize_proxy(value: str) -> str:
+    """把各种写法规整为 http(s)://host:port；SOCKS/无效值返回空串。
+
+    支持：127.0.0.1:7890、http://127.0.0.1:7890、
+          Windows 的 "http=127.0.0.1:7890;https=127.0.0.1:7890"。
+    """
+    v = (value or "").strip()
+    if not v:
+        return ""
+    if v.lower() in ("direct", "none", "off", "0", "false"):
+        return ""
+    if ";" in v or "=" in v:
+        parts: dict[str, str] = {}
+        for seg in v.split(";"):
+            if "=" in seg:
+                k, _, val = seg.partition("=")
+                parts[k.strip().lower()] = val.strip()
+        v = parts.get("https") or parts.get("http") or ""
+    if not v:
+        return ""
+    if v.lower().startswith("socks"):
+        return ""  # 标准库不支持 SOCKS，需使用 VPN 客户端的 HTTP 代理端口
+    if "://" not in v:
+        v = "http://" + v
+    if not (v.lower().startswith("http://") or v.lower().startswith("https://")):
+        return ""
+    return v.rstrip("/")
+
+
+def _system_proxy() -> dict[str, str] | None:
+    """读取 Windows 系统代理（VPN 客户端开启「系统代理」时写入的注册表项）。"""
+    if os.name != "nt":
+        return None
+    try:
+        import winreg  # type: ignore[import-not-found]
+    except ImportError:
+        return None
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Internet Settings",
+        ) as key:
+            try:
+                enabled, _ = winreg.QueryValueEx(key, "ProxyEnable")
+            except OSError:
+                enabled = 0
+            if not enabled:
+                return None
+            try:
+                server, _ = winreg.QueryValueEx(key, "ProxyServer")
+            except OSError:
+                return None
+    except OSError:
+        return None
+    url = normalize_proxy(str(server or ""))
+    if not url:
+        return None
+    return {"proxy": url, "source": "Windows 系统代理"}
+
+
+def _probe_local_proxy(host: str = "127.0.0.1",
+                       timeout: float = 0.1) -> tuple[int, str] | None:
+    """未开系统代理时，探测本机常见 VPN/代理客户端监听端口（只做 TCP connect）。"""
+    for port, name in COMMON_PROXY_PORTS:
+        try:
+            with socket.create_connection((host, port), timeout=timeout):
+                return port, name
+        except OSError:
+            continue
+    return None
+
+
+def _proxy_info(mode: str, proxy: str, source: str) -> dict[str, Any]:
+    if proxy:
+        label = f"已使用代理 {proxy}（{source}）"
+    else:
+        label = f"直连（{source}）" if source else "直连"
+    return {"mode": mode, "proxy": proxy, "source": source, "label": label}
+
+
+def detect_proxy(probe: bool = True) -> dict[str, Any]:
+    """自动识别当前 VPN/代理设置（不发起任何模型请求）。"""
+    override = (os.environ.get("GAOKAO_LLM_PROXY") or "").strip()
+    if override:
+        if override.lower() == "direct":
+            return _proxy_info("direct", "", "环境变量 GAOKAO_LLM_PROXY=direct")
+        url = normalize_proxy(override)
+        if url:
+            return _proxy_info("env", url, "环境变量 GAOKAO_LLM_PROXY")
+        return _proxy_info("direct", "", "GAOKAO_LLM_PROXY 无效（仅支持 HTTP/HTTPS 代理），已直连")
+    for name in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"):
+        raw = (os.environ.get(name) or "").strip()
+        if raw:
+            url = normalize_proxy(raw)
+            if url:
+                return _proxy_info("env", url, f"环境变量 {name}")
+    sys_p = _system_proxy()
+    if sys_p:
+        return _proxy_info("system", sys_p["proxy"], sys_p["source"])
+    if probe:
+        found = _probe_local_proxy()
+        if found:
+            port, name = found
+            return _proxy_info("local", f"http://127.0.0.1:{port}",
+                               f"本机代理端口 {port}（{name}）")
+    return _proxy_info("direct", "", "未检测到 VPN/代理")
+
+
+def resolve_proxy(setting: str | None = None) -> dict[str, Any]:
+    """解析生效代理：界面配置（直连/手动）> 自动识别。"""
+    if setting is None:
+        setting = str(load_config().get("proxy") or "")
+    s = (setting or "").strip()
+    if s.lower() == "direct":
+        return _proxy_info("direct", "", "界面配置：直连")
+    if s:
+        url = normalize_proxy(s)
+        if url:
+            return _proxy_info("manual", url, "界面配置：手动指定代理")
+        return _proxy_info("direct", "", "界面配置的代理地址无效（仅支持 HTTP/HTTPS），已直连")
+    return detect_proxy()
+
+
+def _is_local_url(url: str) -> bool:
+    try:
+        host = (urllib.parse.urlparse(url).hostname or "").lower()
+    except ValueError:
+        return False
+    return host in ("127.0.0.1", "localhost", "::1") or host.startswith("127.")
+
+
+def _open_url(req: urllib.request.Request, timeout: float,
+              proxy_setting: str | None = None):
+    """统一发请求：非本机地址按生效代理路由，本机地址始终直连（Ollama/mock 不受影响）。"""
+    proxy = "" if _is_local_url(req.full_url) else resolve_proxy(proxy_setting)["proxy"]
+    handler = urllib.request.ProxyHandler({"http": proxy, "https": proxy} if proxy else {})
+    opener = urllib.request.build_opener(handler)
+    return opener.open(req, timeout=timeout)
+
+
 def mask_key(key: str) -> str:
     k = (key or "").strip()
     if not k:
@@ -246,7 +406,7 @@ def load_config() -> dict[str, Any]:
     if not isinstance(data, dict):
         return {}
     out: dict[str, Any] = {}
-    for k in ("provider", "api_key", "model", "base_url"):
+    for k in ("provider", "api_key", "model", "base_url", "proxy"):
         v = data.get(k)
         if isinstance(v, str) and v.strip():
             out[k] = v.strip()
@@ -270,10 +430,12 @@ def _coerce_timeout(value: Any, fallback: float = 20.0) -> float:
 
 
 def save_config(provider: str, api_key: str = "", model: str = "",
-                base_url: str = "", timeout: Any = None) -> dict[str, Any]:
+                base_url: str = "", timeout: Any = None,
+                proxy: str | None = None) -> dict[str, Any]:
     """保存厂商配置：只填 API Key 即可，地址/模型用预设默认值。
 
     - api_key 留空且厂商不变时沿用已保存的 Key（界面「留空表示不修改」）。
+    - proxy：None=保留原设置；""=自动识别 VPN/代理；"direct"=直连；URL=手动指定。
     - 返回脱敏后的 status()，绝不返回明文密钥。
     """
     preset = get_provider(provider)
@@ -298,11 +460,27 @@ def save_config(provider: str, api_key: str = "", model: str = "",
         raise ValueError("请填写模型名")
     tmo = _coerce_timeout(timeout, float(existing.get("timeout") or 20.0) if same else 20.0)
 
+    if proxy is None:
+        proxy_val = str(existing.get("proxy") or "")
+    else:
+        raw_proxy = (proxy or "").strip()
+        if not raw_proxy:
+            proxy_val = ""  # 自动识别
+        elif raw_proxy.lower() == "direct":
+            proxy_val = "direct"
+        else:
+            norm = normalize_proxy(raw_proxy)
+            if not norm:
+                raise ValueError("代理地址仅支持 HTTP/HTTPS（如 http://127.0.0.1:7890），"
+                                 "SOCKS 端口请改填 VPN 客户端的 HTTP 代理端口")
+            proxy_val = norm
+
     cfg = {
         "provider": preset["id"],
         "api_key": key,
         "model": mdl,
         "base_url": url,
+        "proxy": proxy_val,
         "timeout": tmo,
         "updated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     }
@@ -373,13 +551,16 @@ class ModelAdapter:
     """统一模型适配器：`chat(messages)` 通用对话，`generate(...)` 家长问答表述。"""
 
     def __init__(self, base_url: str, api_key: str, model: str, timeout: float = 20.0,
-                 protocol: str = "openai", provider: str = "custom") -> None:
+                 protocol: str = "openai", provider: str = "custom",
+                 proxy_setting: str | None = None) -> None:
         self.base_url = (base_url or "").strip().rstrip("/")
         self.api_key = (api_key or "").strip()
         self.model = (model or "").strip()
         self.timeout = float(timeout or 20.0)
         self.protocol = protocol if protocol in ("openai", "anthropic") else "openai"
         self.provider = provider
+        # None/"" = 自动识别 VPN/代理；"direct" = 直连；URL = 手动指定
+        self.proxy_setting = proxy_setting
 
     # ---- 请求构造 ----
     def _endpoint(self, suffix: str) -> str:
@@ -434,7 +615,7 @@ class ModelAdapter:
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:
+            with _open_url(req, self.timeout, self.proxy_setting) as resp:
                 body = resp.read().decode("utf-8", errors="replace")
         except urllib.error.HTTPError as exc:
             raise ModelUnavailable(_http_error_message(exc)) from exc
@@ -530,7 +711,8 @@ def from_config() -> ModelAdapter | None:
     if preset["requires_key"] and not key:
         return None
     return ModelAdapter(base_url, key, model, float(cfg.get("timeout") or 20.0),
-                        protocol=preset["protocol"], provider=preset["id"])
+                        protocol=preset["protocol"], provider=preset["id"],
+                        proxy_setting=str(cfg.get("proxy") or "") or None)
 
 
 def get_adapter() -> ModelAdapter | None:
@@ -579,6 +761,10 @@ def status() -> dict[str, Any]:
             "base_url": "", "protocol": "", "key_masked": "", "source": "", "updated_at": "",
         }
     info["config_path"] = str(config_path())
+    cfg_proxy = str(cfg.get("proxy") or "") if cfg else ""
+    info["proxy"] = cfg_proxy
+    info["proxy_detected"] = detect_proxy()
+    info["proxy_effective"] = resolve_proxy(cfg_proxy or None)
     info["note"] = (
         f"AI 表述已启用：{info['provider_name']} · {info['model']}"
         "（只引用库内/官方证据，通过后置校验后输出）"
@@ -621,7 +807,8 @@ def test_connection(provider: str | None = None, api_key: str = "", model: str =
     except ValueError as exc:
         return {"ok": False, "message": str(exc), "latency_ms": 0, "provider": pid, "model": mdl}
     tmo = min(tmo, 30.0)
-    adapter = ModelAdapter(url, key, mdl, tmo, protocol=preset["protocol"], provider=pid)
+    adapter = ModelAdapter(url, key, mdl, tmo, protocol=preset["protocol"], provider=pid,
+                           proxy_setting=str(saved.get("proxy") or "") or None)
     t0 = time.monotonic()
     try:
         reply = adapter.ping()
@@ -636,3 +823,116 @@ def test_connection(provider: str | None = None, api_key: str = "", model: str =
         ms = int((time.monotonic() - t0) * 1000)
         return {"ok": False, "message": f"测试失败：{type(exc).__name__}", "latency_ms": ms,
                 "provider": pid, "model": mdl}
+
+
+# ---------------------------------------------------------------------------
+# 自动获取模型列表（GET {base_url}/models，兼容各厂商返回形态）
+# ---------------------------------------------------------------------------
+def _extract_model_ids(data: Any) -> list[str]:
+    """从各厂商 /models 返回中提取去重后的模型 ID（保持接口顺序）。
+
+    兼容：{"data":[{"id":...}]}（OpenAI 兼容 / Anthropic）、
+          {"models":[{"name":...}]}（Ollama 等）、顶层数组、纯字符串数组。
+    """
+    items: Any = None
+    if isinstance(data, list):
+        items = data
+    elif isinstance(data, dict):
+        for key in ("data", "models", "result", "items"):
+            v = data.get(key)
+            if isinstance(v, list):
+                items = v
+                break
+    out: list[str] = []
+    seen: set[str] = set()
+    for it in items or []:
+        mid = ""
+        if isinstance(it, str):
+            mid = it.strip()
+        elif isinstance(it, dict):
+            for k in ("id", "name", "model", "model_name"):
+                v = it.get(k)
+                if isinstance(v, str) and v.strip():
+                    mid = v.strip()
+                    break
+        if mid and mid not in seen:
+            seen.add(mid)
+            out.append(mid)
+    return out
+
+
+def list_models(provider: str | None = None, api_key: str = "",
+                base_url: str = "", timeout: Any = None,
+                proxy: str | None = None) -> dict[str, Any]:
+    """自动获取厂商可用模型列表：GET {base_url}/models。
+
+    - 缺省回退已保存配置（同厂商时复用已保存的 Key / 地址 / 超时）。
+    - 不抛异常、不改配置；返回 {ok, models, count, message, latency_ms, provider}。
+    - 密钥只进请求头，响应/错误信息不回显。
+    """
+    saved = load_config()
+    pid = (provider or "").strip() or str(saved.get("provider") or "")
+    preset = get_provider(pid)
+    if preset is None:
+        return {"ok": False, "models": [], "count": 0, "latency_ms": 0, "provider": pid,
+                "message": f"未知的模型厂商：{pid or '（未选择）'}"}
+    same = saved.get("provider") == pid
+    key = (api_key or "").strip()
+    if key in MASKED_TOKENS:
+        key = ""
+    if not key and same:
+        key = str(saved.get("api_key") or "")
+    if preset["requires_key"] and not key:
+        return {"ok": False, "models": [], "count": 0, "latency_ms": 0, "provider": pid,
+                "message": "请填写 API Key（或先保存配置）后再获取模型列表"}
+    url = (base_url or "").strip() or (str(saved.get("base_url") or "") if same else "") or preset["base_url"]
+    if not url:
+        return {"ok": False, "models": [], "count": 0, "latency_ms": 0, "provider": pid,
+                "message": "请填写接口地址（Base URL）"}
+    try:
+        tmo = _coerce_timeout(timeout, float(saved.get("timeout") or 15.0) if same else 15.0)
+    except ValueError as exc:
+        return {"ok": False, "models": [], "count": 0, "latency_ms": 0, "provider": pid,
+                "message": str(exc)}
+    tmo = min(tmo, 30.0)
+    base = url.rstrip("/")
+    models_url = base if base.endswith("/models") else f"{base}/models"
+    headers = {"Accept": "application/json"}
+    if preset["protocol"] == "anthropic":
+        if key:
+            headers["x-api-key"] = key
+        headers["anthropic-version"] = "2023-06-01"
+    elif key:
+        headers["Authorization"] = f"Bearer {key}"
+    req = urllib.request.Request(models_url, headers=headers, method="GET")
+    proxy_setting = (proxy.strip() if isinstance(proxy, str) and proxy.strip()
+                     else str(saved.get("proxy") or "")) or None
+    t0 = time.monotonic()
+    try:
+        with _open_url(req, tmo, proxy_setting) as resp:
+            body = resp.read().decode("utf-8", errors="replace")
+    except urllib.error.HTTPError as exc:
+        ms = int((time.monotonic() - t0) * 1000)
+        return {"ok": False, "models": [], "count": 0, "latency_ms": ms, "provider": pid,
+                "message": _http_error_message(exc)}
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        ms = int((time.monotonic() - t0) * 1000)
+        return {"ok": False, "models": [], "count": 0, "latency_ms": ms, "provider": pid,
+                "message": f"模型接口不可达：{type(exc).__name__}"}
+    try:
+        data = json.loads(body)
+    except ValueError:
+        ms = int((time.monotonic() - t0) * 1000)
+        return {"ok": False, "models": [], "count": 0, "latency_ms": ms, "provider": pid,
+                "message": "模型列表返回格式无法解析"}
+    models = _extract_model_ids(data)
+    if pid == "gemini":
+        # Gemini 原生返回带 "models/" 前缀，聊天接口用不带前缀的模型名
+        models = [m[7:] if m.startswith("models/") else m for m in models]
+        models = list(dict.fromkeys(models))
+    ms = int((time.monotonic() - t0) * 1000)
+    if not models:
+        return {"ok": False, "models": [], "count": 0, "latency_ms": ms, "provider": pid,
+                "message": "接口未返回可用模型列表"}
+    return {"ok": True, "models": models, "count": len(models), "latency_ms": ms,
+            "provider": pid, "message": f"已获取 {len(models)} 个模型"}

@@ -791,6 +791,7 @@ class LlmConfigRequest(BaseModel):
     model: str = ""
     base_url: str = ""
     timeout: float | None = None
+    proxy: str | None = None
 
 
 class LlmTestRequest(BaseModel):
@@ -799,6 +800,14 @@ class LlmTestRequest(BaseModel):
     model: str = ""
     base_url: str = ""
     timeout: float | None = None
+
+
+class LlmModelsRequest(BaseModel):
+    provider: str | None = None
+    api_key: str = ""
+    base_url: str = ""
+    timeout: float | None = None
+    proxy: str | None = None
 
 
 @app.get("/api/llm/providers")
@@ -818,10 +827,18 @@ def llm_save_config(req: LlmConfigRequest) -> dict[str, Any]:
     """保存模型配置：只填 API Key 即可，地址与模型自动取厂商预设。"""
     try:
         st = llm_adapter.save_config(req.provider, req.api_key, req.model,
-                                     req.base_url, req.timeout)
+                                     req.base_url, req.timeout, req.proxy)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return {"ok": True, "status": st}
+
+
+@app.get("/api/llm/proxy")
+def llm_proxy() -> dict[str, Any]:
+    """自动识别当前 VPN/代理设置（环境变量 / Windows 系统代理 / 本机常见代理端口）。"""
+    return {"detected": llm_adapter.detect_proxy(),
+            "effective": llm_adapter.resolve_proxy(),
+            "setting": llm_adapter.status().get("proxy", "")}
 
 
 @app.post("/api/llm/test")
@@ -829,6 +846,13 @@ def llm_test(req: LlmTestRequest) -> dict[str, Any]:
     """测试连通性：不改配置、不抛 500，返回 ok/message/latency_ms。"""
     return llm_adapter.test_connection(req.provider, req.api_key, req.model,
                                        req.base_url, req.timeout)
+
+
+@app.post("/api/llm/models")
+def llm_list_models(req: LlmModelsRequest) -> dict[str, Any]:
+    """自动获取厂商可用模型列表（GET {base_url}/models），供界面下拉选择。"""
+    return llm_adapter.list_models(req.provider, req.api_key, req.base_url,
+                                   req.timeout, req.proxy)
 
 
 @app.delete("/api/llm/config")

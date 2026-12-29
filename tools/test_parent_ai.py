@@ -166,7 +166,9 @@ def main() -> int:
 
     # ---------- 5. 模型适配器：未配置不发请求；配置后走 OpenAI 兼容接口 ----------
     old_env = {k: os.environ.pop(k, None) for k in
-               ("GAOKAO_LLM_BASE_URL", "GAOKAO_LLM_API_KEY", "GAOKAO_LLM_MODEL")}
+               ("GAOKAO_LLM_BASE_URL", "GAOKAO_LLM_API_KEY", "GAOKAO_LLM_MODEL",
+                "GAOKAO_LLM_PROXY")}
+    os.environ["GAOKAO_LLM_PROXY"] = "direct"  # 隔离本机 VPN/代理设置
     try:
         ok(llm_adapter.from_env() is None, "未配置环境变量时不创建模型适配器")
         ok(llm_adapter.status()["configured"] is False, "状态显示未配置")
