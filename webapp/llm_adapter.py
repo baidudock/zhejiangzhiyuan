@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from llm_gateway import (  # noqa: F401
+    GENERAL_PROMPT,
     PROVIDERS,
     SYSTEM_PROMPT,
     ModelAdapter,
@@ -32,7 +33,7 @@ from llm_gateway import (  # noqa: F401
 OpenAICompatAdapter = ModelAdapter
 
 __all__ = [
-    "PROVIDERS", "SYSTEM_PROMPT", "ModelAdapter", "ModelUnavailable",
+    "GENERAL_PROMPT", "PROVIDERS", "SYSTEM_PROMPT", "ModelAdapter", "ModelUnavailable",
     "OpenAICompatAdapter", "clear_config", "config_path", "detect_proxy", "from_config",
     "from_env", "get_adapter", "get_provider", "list_models", "load_config", "mask_key",
     "normalize_proxy", "provider_list", "resolve_proxy", "save_config", "status",
