@@ -17,10 +17,11 @@
     优先级：界面保存的配置 > 环境变量。
   - **只作表述层**：任何网络/协议/解析失败都抛 `ModelUnavailable`，由调用方
     降级，不影响主流程。
-  - **自动识别 VPN/代理**：请求自动跟随环境变量代理、Windows 系统代理
-    （IE/系统设置里的 VPN 代理），未开启时探测本机常见代理端口
-    （Clash 7890/7897、v2rayN 10809、Surge 6152、sing-box 2080 等）；
-    本机地址（127.0.0.1 / localhost，如 Ollama）始终直连。界面可切「自动/直连/手动」，
+  - **自动识别 VPN/代理**：优先读取电脑的 Windows 系统代理（VPN 客户端开启
+    「系统代理」时写入），其次探测本机常见代理端口（Clash 7890/7897、
+    v2rayN 10809、Surge 6152、sing-box 2080 等），最后才兜底环境变量
+    HTTP(S)_PROXY；本机地址（127.0.0.1 / localhost，如 Ollama）始终直连。
+    自动模式下代理不可用时自动回退直连一次。界面可切「自动/直连/手动」，
     也可用环境变量 `GAOKAO_LLM_PROXY=direct` 或 `http://127.0.0.1:7890` 强制指定。
 
 配置文件路径可用环境变量 `GAOKAO_LLM_CONFIG` 覆盖（测试隔离用）。
@@ -328,7 +329,14 @@ def _proxy_info(mode: str, proxy: str, source: str) -> dict[str, Any]:
 
 
 def detect_proxy(probe: bool = True) -> dict[str, Any]:
-    """自动识别当前 VPN/代理设置（不发起任何模型请求）。"""
+    """自动识别当前 VPN/代理设置（不发起任何模型请求）。
+
+    优先级（面向桌面使用：优先认「电脑的 VPN 设置」）：
+      1. GAOKAO_LLM_PROXY 显式覆盖
+      2. Windows 系统代理（VPN 客户端开启「系统代理」写入的注册表项）
+      3. 本机常见 VPN/代理端口探测（Clash / v2rayN / Surge / sing-box 等）
+      4. 环境变量 HTTP(S)_PROXY / ALL_PROXY（含运行环境注入的代理，兜底）
+    """
     override = (os.environ.get("GAOKAO_LLM_PROXY") or "").strip()
     if override:
         if override.lower() == "direct":
@@ -337,12 +345,6 @@ def detect_proxy(probe: bool = True) -> dict[str, Any]:
         if url:
             return _proxy_info("env", url, "环境变量 GAOKAO_LLM_PROXY")
         return _proxy_info("direct", "", "GAOKAO_LLM_PROXY 无效（仅支持 HTTP/HTTPS 代理），已直连")
-    for name in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"):
-        raw = (os.environ.get(name) or "").strip()
-        if raw:
-            url = normalize_proxy(raw)
-            if url:
-                return _proxy_info("env", url, f"环境变量 {name}")
     sys_p = _system_proxy()
     if sys_p:
         return _proxy_info("system", sys_p["proxy"], sys_p["source"])
@@ -352,6 +354,12 @@ def detect_proxy(probe: bool = True) -> dict[str, Any]:
             port, name = found
             return _proxy_info("local", f"http://127.0.0.1:{port}",
                                f"本机代理端口 {port}（{name}）")
+    for name in ("HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "HTTP_PROXY", "http_proxy"):
+        raw = (os.environ.get(name) or "").strip()
+        if raw:
+            url = normalize_proxy(raw)
+            if url:
+                return _proxy_info("env", url, f"环境变量 {name}")
     return _proxy_info("direct", "", "未检测到 VPN/代理")
 
 
@@ -378,13 +386,47 @@ def _is_local_url(url: str) -> bool:
     return host in ("127.0.0.1", "localhost", "::1") or host.startswith("127.")
 
 
-def _open_url(req: urllib.request.Request, timeout: float,
-              proxy_setting: str | None = None):
-    """统一发请求：非本机地址按生效代理路由，本机地址始终直连（Ollama/mock 不受影响）。"""
-    proxy = "" if _is_local_url(req.full_url) else resolve_proxy(proxy_setting)["proxy"]
-    handler = urllib.request.ProxyHandler({"http": proxy, "https": proxy} if proxy else {})
-    opener = urllib.request.build_opener(handler)
-    return opener.open(req, timeout=timeout)
+def _proxy_candidates(url: str, setting: str | None = None) -> list[tuple[str, str]]:
+    """按生效配置生成尝试顺序：本机/直连/手动只有一项；自动模式=识别到的代理→直连回退。"""
+    if _is_local_url(url):
+        return [("直连", "")]
+    s = (setting or "").strip()
+    if s.lower() == "direct":
+        return [("直连", "")]
+    if s:
+        url_p = normalize_proxy(s)
+        return [(f"经代理 {url_p}", url_p)] if url_p else [("直连", "")]
+    det = detect_proxy()
+    out: list[tuple[str, str]] = []
+    if det.get("proxy"):
+        out.append((f"经代理 {det['proxy']}", str(det["proxy"])))
+    out.append(("直连", ""))
+    return out
+
+
+def _send(req: urllib.request.Request, timeout: float,
+          proxy_setting: str | None = None) -> tuple[bytes, str]:
+    """发请求并返回 (响应体, 实际路由说明)。
+
+    - 自动模式下若识别到的代理不可用（超时/拒绝/隧道失败），自动回退直连再试一次；
+    - 手动指定代理/直连时严格按用户选择，不偷偷换路由；
+    - 上游返回 HTTP 状态码（HTTPError）说明已连到服务器，不重试，直接上抛。
+    """
+    errors: list[str] = []
+    for label, proxy in _proxy_candidates(req.full_url, proxy_setting):
+        handler = urllib.request.ProxyHandler({"http": proxy, "https": proxy} if proxy else {})
+        opener = urllib.request.build_opener(handler)
+        try:
+            with opener.open(req, timeout=timeout) as resp:
+                return resp.read(), label
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            reason = getattr(exc, "reason", exc)
+            detail = " ".join(str(reason or type(exc).__name__).split())[:120]
+            errors.append(f"{label}：{detail}")
+            continue
+    raise ModelUnavailable("模型接口不可达（" + "；".join(errors) + "）")
 
 
 def mask_key(key: str) -> str:
@@ -561,6 +603,7 @@ class ModelAdapter:
         self.provider = provider
         # None/"" = 自动识别 VPN/代理；"direct" = 直连；URL = 手动指定
         self.proxy_setting = proxy_setting
+        self.last_route = ""
 
     # ---- 请求构造 ----
     def _endpoint(self, suffix: str) -> str:
@@ -615,12 +658,15 @@ class ModelAdapter:
             method="POST",
         )
         try:
-            with _open_url(req, self.timeout, self.proxy_setting) as resp:
-                body = resp.read().decode("utf-8", errors="replace")
+            raw_body, route = _send(req, self.timeout, self.proxy_setting)
+            body = raw_body.decode("utf-8", errors="replace")
         except urllib.error.HTTPError as exc:
             raise ModelUnavailable(_http_error_message(exc)) from exc
+        except ModelUnavailable:
+            raise
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             raise ModelUnavailable(f"模型接口不可达：{type(exc).__name__}") from exc
+        self.last_route = route
         try:
             return json.loads(body)
         except ValueError as exc:
@@ -813,16 +859,17 @@ def test_connection(provider: str | None = None, api_key: str = "", model: str =
     try:
         reply = adapter.ping()
         ms = int((time.monotonic() - t0) * 1000)
-        return {"ok": True, "message": f"连接成功（模型回复：{reply[:40]}）",
-                "latency_ms": ms, "provider": pid, "model": mdl}
+        route = adapter.last_route or "直连"
+        return {"ok": True, "message": f"连接成功（{route}，模型回复：{reply[:40]}）",
+                "latency_ms": ms, "provider": pid, "model": mdl, "route": route}
     except ModelUnavailable as exc:
         ms = int((time.monotonic() - t0) * 1000)
         return {"ok": False, "message": str(exc), "latency_ms": ms,
-                "provider": pid, "model": mdl}
+                "provider": pid, "model": mdl, "route": ""}
     except Exception as exc:  # noqa: BLE001
         ms = int((time.monotonic() - t0) * 1000)
         return {"ok": False, "message": f"测试失败：{type(exc).__name__}", "latency_ms": ms,
-                "provider": pid, "model": mdl}
+                "provider": pid, "model": mdl, "route": ""}
 
 
 # ---------------------------------------------------------------------------
@@ -909,12 +956,16 @@ def list_models(provider: str | None = None, api_key: str = "",
                      else str(saved.get("proxy") or "")) or None
     t0 = time.monotonic()
     try:
-        with _open_url(req, tmo, proxy_setting) as resp:
-            body = resp.read().decode("utf-8", errors="replace")
+        raw_body, route = _send(req, tmo, proxy_setting)
+        body = raw_body.decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
         ms = int((time.monotonic() - t0) * 1000)
         return {"ok": False, "models": [], "count": 0, "latency_ms": ms, "provider": pid,
                 "message": _http_error_message(exc)}
+    except ModelUnavailable as exc:
+        ms = int((time.monotonic() - t0) * 1000)
+        return {"ok": False, "models": [], "count": 0, "latency_ms": ms, "provider": pid,
+                "message": str(exc)}
     except (urllib.error.URLError, TimeoutError, OSError) as exc:
         ms = int((time.monotonic() - t0) * 1000)
         return {"ok": False, "models": [], "count": 0, "latency_ms": ms, "provider": pid,

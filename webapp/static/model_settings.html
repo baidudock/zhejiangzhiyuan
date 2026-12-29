@@ -145,7 +145,7 @@
       2. <b>优先级</b>：本页保存的配置 &gt; 旧环境变量（<code>GAOKAO_LLM_BASE_URL</code> / <code>GAOKAO_LLM_API_KEY</code> / <code>GAOKAO_LLM_MODEL</code>）。<br>
       3. <b>协议</b>：绝大多数厂商走 OpenAI 兼容接口；Claude 走 Anthropic 原生接口；Ollama 本机离线无需 Key。<br>
       4. <b>安全</b>：密钥不回显明文、不写日志、不进仓库；「清除配置」只删本机文件，不影响环境变量。<br>
-      5. <b>VPN / 代理自动识别</b>：自动读取环境变量代理、Windows 系统代理，未开启时探测本机常见代理端口（Clash 7890/7897、v2rayN 10809、Surge 6152、sing-box 2080 等）；本机地址（Ollama / 127.0.0.1）始终直连。也可用 <code>GAOKAO_LLM_PROXY=direct</code> 或 <code>http://127.0.0.1:7890</code> 强制指定。<br>
+      5. <b>VPN / 代理自动识别</b>：优先读取电脑的 Windows 系统代理（VPN 客户端开启「系统代理」时），其次探测本机常见代理端口（Clash 7890/7897、v2rayN 10809、Surge 6152、sing-box 2080 等），最后才兜底环境变量代理；自动模式下代理不可用会自动回退直连一次；本机地址（Ollama / 127.0.0.1）始终直连。也可用 <code>GAOKAO_LLM_PROXY=direct</code> 或 <code>http://127.0.0.1:7890</code> 强制指定。<br>
       6. <b>家长问答路径</b>：<code>POST /api/parent/qa</code> → 证据检索（活库+权威机构）→ 统一模型接口改写 → 后置校验 → 不通过自动降级。
     </div>
   </div>
@@ -261,6 +261,10 @@ function renderProxy(st) {
   const parts = [];
   if (eff.label) parts.push('当前生效：' + eff.label);
   if (mode === '' && det.label && det.label !== eff.label) parts.push('自动识别：' + det.label);
+  if (mode === '') parts.push('自动识别顺序：电脑 Windows 系统代理（VPN）→ 本机常见 VPN 端口 → 环境变量代理');
+  if (mode === '' && det.mode === 'env' && /\/\/(127\.0\.0\.1|localhost)[:/]/i.test(det.proxy || '')) {
+    parts.push('注意：当前识别到的环境变量代理（' + det.proxy + '）可能是运行环境注入的，并非电脑系统 VPN；可在 Windows 开启 VPN 的「系统代理」，或改选「手动指定代理」填 VPN 客户端端口');
+  }
   if (mode === 'direct') parts.push('直连模式下 OpenAI / Claude / Gemini 等海外厂商可能无法访问');
   if (mode === 'manual') parts.push('仅支持 HTTP/HTTPS 代理端口（如 Clash 的 7890 / 7897）');
   $('#proxy-detect-note').textContent = parts.join('；');
@@ -328,7 +332,11 @@ async function save(alsoTest) {
     if (t.ok) {
       showMsg('ok', `已保存并连接成功（${t.model}，${t.latency_ms} ms）：${t.message}`);
     } else {
-      showMsg('err', `配置已保存，但连接测试未通过：${t.message}\n配置仍会保留；可检查 API Key / 模型名 / 网络后重新测试。`);
+      const overseas = ['openai', 'anthropic', 'gemini', 'openrouter'].includes(body.provider);
+      const tip = overseas
+        ? '\n提示：该厂商为海外服务，需要本机 VPN 可用。请确认 VPN 已开启「系统代理」，或在「VPN / 代理」改选「手动指定代理」填 VPN 的 HTTP 代理端口（如 Clash 7890）；也可改用 DeepSeek / 通义 / 智谱 / Kimi 等国内厂商。'
+        : '\n提示：可检查 API Key / 模型名 / 网络，或在「VPN / 代理」切换直连 / 手动代理后重试。';
+      showMsg('err', `配置已保存，但连接测试未通过：${t.message}${tip}`);
     }
   } catch (e) {
     showMsg('err', '操作失败：' + e.message);

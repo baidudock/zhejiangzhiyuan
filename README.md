@@ -77,10 +77,11 @@
   「自动获取全部模型」从厂商 `/models` 接口拉取全部可用模型后下拉选择。
 - **协议统一**：OpenAI 兼容（`/chat/completions`）与 Anthropic 原生（`/messages`）由
   `webapp/llm_gateway.py` 统一封装，业务侧只调 `get_adapter()` / `chat()` / `generate()`。
-- **VPN / 代理自动识别**：请求自动跟随环境变量代理、Windows 系统代理（VPN 客户端开启
-  「系统代理」时），未开启时探测本机常见代理端口（Clash 7890/7897、v2rayN 10809、Surge 6152、
-  sing-box 2080 等）；本机地址（Ollama / 127.0.0.1）始终直连。界面可切「自动 / 直连 / 手动」，
-  也可用 `GAOKAO_LLM_PROXY=direct` 或 `http://127.0.0.1:7890` 强制指定。
+- **VPN / 代理自动识别**：优先读取电脑的 Windows 系统代理（VPN 客户端开启「系统代理」时），
+  其次探测本机常见代理端口（Clash 7890/7897、v2rayN 10809、Surge 6152、sing-box 2080 等），
+  最后才兜底环境变量代理；自动模式下代理不可用会自动回退直连一次；本机地址（Ollama / 127.0.0.1）
+  始终直连。界面可切「自动 / 直连 / 手动」，也可用 `GAOKAO_LLM_PROXY=direct` 或
+  `http://127.0.0.1:7890` 强制指定。
 - **配置与安全**：配置保存在本机 `data/local/llm_config.json`（`data/*` 已忽略，不入库）；
   接口与状态只返回掩码，不回传明文、不写日志。仍兼容旧环境变量
   `GAOKAO_LLM_BASE_URL` / `GAOKAO_LLM_API_KEY` / `GAOKAO_LLM_MODEL`（优先级：界面配置 > 环境变量）。

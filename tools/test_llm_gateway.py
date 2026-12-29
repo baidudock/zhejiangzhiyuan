@@ -305,6 +305,7 @@ def main() -> int:
         t_ok = G.test_connection("custom", "", "", "", None)
         ok(t_ok["ok"] and t_ok["provider"] == "custom" and t_ok["latency_ms"] >= 0,
            "连接测试使用已保存 Key 返回成功与耗时")
+        ok(t_ok.get("route") == "直连", "连接测试返回实际使用的路由")
         ok("sk-custom-key" not in json.dumps(t_ok, ensure_ascii=False),
            "连接测试结果不含密钥")
         G.save_config("anthropic", "sk-ant-secret-123456", "claude-test", base)
@@ -352,38 +353,68 @@ def main() -> int:
            "direct/空值规整为空（直连）")
         ok(G.detect_proxy()["mode"] == "direct", "GAOKAO_LLM_PROXY=direct 时强制直连")
 
-        os.environ.pop("GAOKAO_LLM_PROXY", None)
-        os.environ["HTTPS_PROXY"] = "127.0.0.1:7890"
-        d_env = G.detect_proxy(probe=False)
-        ok(d_env["mode"] == "env" and d_env["proxy"] == "http://127.0.0.1:7890",
-           "识别环境变量 HTTPS_PROXY")
-        os.environ.pop("HTTPS_PROXY", None)
-
         old_sys = G._system_proxy
         old_probe = G._probe_local_proxy
+        os.environ.pop("GAOKAO_LLM_PROXY", None)
         try:
-            G._system_proxy = lambda: {"proxy": "http://127.0.0.1:7897", "source": "Windows 系统代理"}
+            G._system_proxy = lambda: None
+            G._probe_local_proxy = lambda *a, **k: None
+            os.environ["HTTPS_PROXY"] = "127.0.0.1:7890"
+            d_env = G.detect_proxy(probe=True)
+            ok(d_env["mode"] == "env" and d_env["proxy"] == "http://127.0.0.1:7890",
+               "无系统代理/本机端口时兜底识别环境变量 HTTPS_PROXY")
+
+            # 电脑系统代理优先于运行环境注入的环境变量代理
+            G._system_proxy = lambda: {"proxy": "http://localhost:15236",
+                                       "source": "Windows 系统代理"}
             d_sys = G.detect_proxy(probe=False)
-            ok(d_sys["mode"] == "system" and d_sys["proxy"] == "http://127.0.0.1:7897",
-               "识别 Windows 系统代理（VPN 客户端开启系统代理）")
+            ok(d_sys["mode"] == "system" and d_sys["proxy"] == "http://localhost:15236",
+               "电脑 Windows 系统代理（VPN）优先于环境变量代理")
+
+            # 本机常见代理端口优先于环境变量代理
             G._system_proxy = lambda: None
             G._probe_local_proxy = lambda *a, **k: (7890, "Clash / Mihomo")
             d_loc = G.detect_proxy(probe=True)
             ok(d_loc["mode"] == "local" and d_loc["proxy"] == "http://127.0.0.1:7890",
-               "未开系统代理时探测本机常见代理端口")
+               "未开系统代理时优先探测本机常见代理端口（仍优先于环境变量）")
+
             G._probe_local_proxy = lambda *a, **k: None
+            os.environ.pop("HTTPS_PROXY", None)
             d_dir = G.detect_proxy(probe=True)
             ok(d_dir["mode"] == "direct" and d_dir["proxy"] == "",
                "未检测到 VPN/代理时自动直连")
         finally:
             G._system_proxy = old_sys
             G._probe_local_proxy = old_probe
+            os.environ.pop("HTTPS_PROXY", None)
         os.environ["GAOKAO_LLM_PROXY"] = "direct"
 
         ok(G.resolve_proxy("direct")["proxy"] == "", "界面配置直连时不使用代理")
         ok(G.resolve_proxy("127.0.0.1:7890")["proxy"] == "http://127.0.0.1:7890"
            and G.resolve_proxy("127.0.0.1:7890")["mode"] == "manual",
            "界面配置手动代理时规整并生效")
+
+        ok(G._proxy_candidates("https://api.openai.com/v1", "direct") == [("直连", "")],
+           "直连模式候选仅直连")
+        ok(G._proxy_candidates("http://127.0.0.1:11434/v1", "http://127.0.0.1:7890")
+           == [("直连", "")],
+           "本机地址（Ollama）始终直连，不进入代理候选")
+        old_sys = G._system_proxy
+        old_probe = G._probe_local_proxy
+        try:
+            G._system_proxy = lambda: None
+            G._probe_local_proxy = lambda *a, **k: None
+            os.environ.pop("GAOKAO_LLM_PROXY", None)
+            os.environ["HTTPS_PROXY"] = "http://127.0.0.1:7890"
+            cand = G._proxy_candidates("https://api.openai.com/v1", "")
+            ok(cand[0] == ("经代理 http://127.0.0.1:7890", "http://127.0.0.1:7890")
+               and cand[-1] == ("直连", ""),
+               "自动模式候选：识别到的代理优先，直连作为回退")
+            os.environ.pop("HTTPS_PROXY", None)
+        finally:
+            G._system_proxy = old_sys
+            G._probe_local_proxy = old_probe
+            os.environ["GAOKAO_LLM_PROXY"] = "direct"
 
         st_p = G.save_config("custom", "sk-proxy-key-123456", "mock-model", base, None,
                              "127.0.0.1:7890")
@@ -408,6 +439,30 @@ def main() -> int:
            "请求以绝对地址发往代理服务器（证明走了代理）")
         ok(_Mock.calls[-1]["headers"].get("Authorization") == "Bearer sk-proxy-key-123456",
            "经代理请求仍携带鉴权头")
+
+        # 自动模式走识别到的代理（GAOKAO_LLM_PROXY 显式指定代理）
+        _Mock.calls.clear()
+        os.environ["GAOKAO_LLM_PROXY"] = f"http://127.0.0.1:{port}"
+        G.save_config("custom", "sk-proxy-key-123456", "mock-model",
+                      "http://example.invalid/v1", None, "")
+        ad_auto = G.get_adapter()
+        ok(ad_auto.chat([{"role": "user", "content": "hi"}]) == "OK from openai",
+           "自动模式经识别到的代理完成请求")
+        ok(ad_auto.last_route.startswith("经代理")
+           and _Mock.calls[-1]["path"] == "http://example.invalid/v1/chat/completions",
+           "自动模式记录实际路由为经代理")
+        os.environ["GAOKAO_LLM_PROXY"] = "direct"
+
+        # 手动代理不可用：不偷偷回退，错误信息包含路由与原因
+        G.save_config("custom", "sk-proxy-key-123456", "mock-model",
+                      "http://example.invalid/v1", None, "http://127.0.0.1:1")
+        try:
+            G.get_adapter().chat([{"role": "user", "content": "hi"}])
+            ok(False, "手动代理不可用应抛 ModelUnavailable")
+        except G.ModelUnavailable as exc:
+            msg = str(exc)
+            ok("模型接口不可达" in msg and "经代理 http://127.0.0.1:1" in msg,
+               "手动代理不可用时错误信息标明路由与原因（不偷偷改路由）")
 
         # 本机地址始终直连：即使配置了不可用代理，本地 mock/Ollama 仍可访问
         _Mock.calls.clear()
