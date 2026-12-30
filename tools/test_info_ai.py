@@ -120,6 +120,28 @@ ok(r.json()["validation"]["ok"], "API 回答通过校验")
 ok(client.post("/api/info/ask", json={"question": "短", "limit": 5}).status_code == 422,
    "过短问题被请求模型拒绝")
 
+# /api/info/ask 与家长问答同源收口 get_adapter()
+from unittest.mock import patch  # noqa: E402
+sentinel = object()
+seen: list[Any] = []
+
+
+def _capture(question, limit=5, model=None):
+    seen.append(model)
+    return {"question": question, "text": "stub", "validation": {"ok": True, "errors": []},
+            "evidence": [], "model_note": ""}
+
+
+with patch.object(main.llm_adapter, "get_adapter", return_value=sentinel), \
+        patch.object(main.info_ai_mod, "answer_question", side_effect=_capture):
+    r_on = client.post("/api/info/ask", json={"question": "院校认知有哪些权威信息？", "use_ai": True})
+    r_off = client.post("/api/info/ask", json={"question": "院校认知有哪些权威信息？", "use_ai": False})
+ok(r_on.status_code == 200 and r_off.status_code == 200
+   and seen == [sentinel, None],
+   "/api/info/ask 收口 get_adapter()，且支持 use_ai 开关")
+ok("ask-useai" in client.get("/info").text and "ask-model-note" in client.get("/info").text,
+   "信息中心界面展示 AI 辅助表述开关与模型状态说明")
+
 src = (ROOT / "webapp" / "info_ai.py").read_text(encoding="utf-8")
 ok("mode=ro" in src, "P4 只读打开业务库")
 ok("write_text" not in src and "INSERT INTO" not in src and "UPDATE " not in src,

@@ -71,6 +71,7 @@
   .ask-answer{margin-top:10px;padding:11px;border-radius:8px;background:#f8fafc;font-size:13px;white-space:pre-wrap;line-height:1.6}
   .ask-evidence{margin-top:8px;font-size:11px;color:var(--muted);word-break:break-all}
   .ask-evidence a{color:var(--a);text-decoration:none;margin-right:8px}
+  .ask-note{margin-top:6px;font-size:11px;color:var(--muted)}
   .foot{margin-top:18px;padding:14px 16px;background:#fff;border:1px solid var(--line);border-radius:12px;color:var(--muted);font-size:12px}
   .foot b{color:var(--warn)}
   @media(max-width:1050px){.grid{grid-template-columns:1fr}.list{max-height:none}header{display:block}.stamp{text-align:left;margin-top:10px}}
@@ -101,9 +102,11 @@
     <div class="ask-row">
       <input id="ask-q" value="浙江药科职业大学2024届就业率是多少？" aria-label="提问">
       <button id="ask-btn">提问</button>
+      <label style="font-size:12px;white-space:nowrap"><input type="checkbox" id="ask-useai" checked> AI 辅助表述</label>
     </div>
     <div class="ask-answer" id="ask-answer">等待提问。所有数字都将回查到证据，跨层比较与无来源数字会被后置校验拒绝。</div>
     <div class="ask-evidence" id="ask-evidence"></div>
+    <div class="ask-note" id="ask-model-note"></div>
   </section>
 
   <div class="foot">口径提醒：<b>不把第三方薪酬、问卷满意度、D 级榜单写成官方就业指标</b>；专业热度只展示可核验代理指标，不冒充就业率；缺失数据不以同校/同类校数值顶替。</div>
@@ -232,24 +235,28 @@
   const askInput = document.getElementById('ask-q');
   const askAnswer = document.getElementById('ask-answer');
   const askEvidence = document.getElementById('ask-evidence');
+  const askNote = document.getElementById('ask-model-note');
   askBtn.onclick = async function(){
     const q = askInput.value.trim();
     if(!q) return;
     askAnswer.textContent = '正在检索证据并校验…';
     askEvidence.textContent = '';
+    if(askNote) askNote.textContent = '';
     if(location.protocol === 'file:'){
       askAnswer.textContent = '当前是本地静态预览，无法调用问诊服务。通过 /info 页面访问即可使用；模型不可用时会自动降级为结构化结果 + 原文链接。';
       return;
     }
     try{
+      const useAi = document.getElementById('ask-useai') ? document.getElementById('ask-useai').checked : true;
       const res = await fetch('/api/info/ask',{
         method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({question:q, limit:5})
+        body:JSON.stringify({question:q, limit:5, use_ai:useAi})
       });
       if(!res.ok) throw new Error('HTTP ' + res.status);
       const data = await res.json();
       const check = data.validation || {};
       askAnswer.textContent = data.text + '\n\n[后置校验] ' + (check.ok ? '通过：数字均可回查，禁止项未命中。' : '未通过：' + (check.errors || []).join('；'));
+      if(askNote) askNote.textContent = data.model_note || '';
       askEvidence.textContent = '';
       (data.evidence || []).forEach(function(ev){
         const line = el('div');

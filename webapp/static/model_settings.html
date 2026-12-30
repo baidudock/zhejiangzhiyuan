@@ -103,7 +103,7 @@
       <div class="field">
         <label for="timeout">超时（秒，3–120）</label>
         <input type="number" id="timeout" min="3" max="120" step="1" value="20">
-        <div class="hint">模型响应慢时可调大，默认 20 秒</div>
+        <div class="hint" id="timeout-hint">国内厂商默认 20 秒；海外厂商默认 45 秒（建议 30–60 秒），响应慢时可调大</div>
       </div>
     </div>
 
@@ -177,6 +177,15 @@ async function api(url, opt) {
 function currentProvider() {
   return PROVIDERS.find(p => p.id === $('#provider').value) || null;
 }
+function defaultTimeout(p) {
+  return (p && (p.overseas || Number(p.default_timeout) >= 30)) ? 45 : 20;
+}
+function applyTimeoutForProvider(p, keepValue) {
+  if (!keepValue || !$('#timeout').value) $('#timeout').value = defaultTimeout(p);
+  $('#timeout-hint').textContent = (p && p.overseas)
+    ? '海外厂商默认 45 秒（建议 30–60 秒）；网络慢可调大，并确认本机 VPN 已开启「系统代理」或手动指定代理端口'
+    : '国内厂商默认 20 秒；响应慢时可调大';
+}
 function applyProvider(pid, keepValues) {
   const p = PROVIDERS.find(x => x.id === pid) || PROVIDERS[0];
   if (!p) return;
@@ -195,6 +204,7 @@ function applyProvider(pid, keepValues) {
   $('#model-chips').innerHTML = (p.models || []).map(m =>
     `<span class="chip" data-m="${esc(m)}">${esc(m)}</span>`).join('');
   $('#model-chips').querySelectorAll('.chip').forEach(c => c.onclick = () => { $('#model').value = c.dataset.m; });
+  applyTimeoutForProvider(p, keepValues && !!(STATUS && STATUS.timeout));
   const ph = $('#apikey');
   if (STATUS && STATUS.configured && STATUS.provider === p.id) {
     ph.placeholder = '已保存（' + (STATUS.key_masked || '****') + '），留空表示不修改';
@@ -226,6 +236,7 @@ function renderStatus(st) {
     bits.push(`<span><b>密钥</b><span class="kv">${esc(st.key_masked || '—')}</span></span>`);
     bits.push(`<span><b>来源</b>${esc(st.source || '')}</span>`);
     if (st.base_url) bits.push(`<span><b>地址</b><span class="kv">${esc(st.base_url)}</span></span>`);
+    if (st.timeout) bits.push(`<span><b>超时</b>${esc(st.timeout)} 秒${st.overseas ? '（海外，建议 30–60 秒）' : ''}</span>`);
   }
   bits.push(`<span><b>配置文件</b><span class="kv">${esc(st.config_path || '')}</span></span>`);
   $('#st-detail').innerHTML = bits.join('');
@@ -234,6 +245,7 @@ function renderStatus(st) {
     applyProvider(st.provider, true);
     $('#model').value = st.model || '';
     $('#baseurl').value = st.base_url || '';
+    if (st.timeout) $('#timeout').value = st.timeout;
     if (st.source === '环境变量') {
       $('#key-hint').textContent = '当前生效的是环境变量配置；保存本页配置后将优先使用本页配置。';
     }
@@ -277,7 +289,7 @@ function payload() {
     api_key: ($('#apikey').value || '').trim(),
     model: ($('#model').value || '').trim(),
     base_url: ($('#baseurl').value || '').trim(),
-    timeout: Number($('#timeout').value || 20),
+    timeout: Number($('#timeout').value || defaultTimeout(currentProvider())),
     proxy: proxySetting(),
   };
 }
@@ -289,7 +301,6 @@ async function load() {
     $('#provider').innerHTML = PROVIDERS.map(p =>
       `<option value="${esc(p.id)}">${esc(p.name)}${p.requires_key ? '' : '（无需 Key）'}</option>`).join('');
     const st = r.status || {};
-    $('#timeout').value = 20;
     renderStatus(st);
   } catch (e) {
     showMsg('err', '加载失败：' + e.message);
@@ -334,7 +345,7 @@ async function save(alsoTest) {
     } else {
       const overseas = ['openai', 'anthropic', 'gemini', 'openrouter'].includes(body.provider);
       const tip = overseas
-        ? '\n提示：该厂商为海外服务，需要本机 VPN 可用。请确认 VPN 已开启「系统代理」，或在「VPN / 代理」改选「手动指定代理」填 VPN 的 HTTP 代理端口（如 Clash 7890）；也可改用 DeepSeek / 通义 / 智谱 / Kimi 等国内厂商。'
+        ? '\n提示：该厂商为海外服务，需要本机 VPN 可用。请确认 VPN 已开启「系统代理」，或在「VPN / 代理」改选「手动指定代理」填 VPN 的 HTTP 代理端口（如 Clash 7890）；海外线路建议「超时」设为 45 秒（30–60 秒）后重试；也可改用 DeepSeek / 通义 / 智谱 / Kimi 等国内厂商。'
         : '\n提示：可检查 API Key / 模型名 / 网络，或在「VPN / 代理」切换直连 / 手动代理后重试。';
       showMsg('err', `配置已保存，但连接测试未通过：${t.message}${tip}`);
     }
@@ -364,7 +375,7 @@ async function fetchModels() {
       provider: p.id,
       api_key: key,
       base_url: ($('#baseurl').value || '').trim(),
-      timeout: Number($('#timeout').value || 20),
+      timeout: Number($('#timeout').value || defaultTimeout(currentProvider())),
       proxy: proxySetting(),
     };
     const r = await api('/api/llm/models', {

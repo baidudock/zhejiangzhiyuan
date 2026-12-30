@@ -169,6 +169,27 @@ def main() -> int:
            "沿用后密钥未丢失")
 
         ok(G.save_config("ollama", "")["configured"] is True, "Ollama 无 Key 也可保存")
+        # 海外厂商默认超时 45s（30–60s），国内默认 20s
+        plist = {p["id"]: p for p in G.provider_list()}
+        ok(all(plist[k]["overseas"] is True and plist[k]["default_timeout"] == 45.0
+               for k in ("openai", "anthropic", "gemini", "openrouter"))
+           and plist["deepseek"]["overseas"] is False
+           and plist["deepseek"]["default_timeout"] == 20.0,
+           "厂商预设标注海外属性与默认超时（海外 45s / 国内 20s）")
+        st_ov = G.save_config("openai", "sk-overseas-test-123456")
+        ok(st_ov["timeout"] == 45.0 and G.get_adapter().timeout == 45.0
+           and st_ov["overseas"] is True and "30–60 秒" in st_ov["timeout_hint"],
+           "海外厂商默认超时 45 秒并给出界面提示")
+        st_ov_short = G.save_config("openai", "", timeout=20)
+        ok(st_ov_short["timeout"] == 20.0 and "30–60 秒" in st_ov_short["note"],
+           "海外厂商显式设 20 秒时状态提示建议调大")
+        st_cn = G.save_config("deepseek", "sk-cn-test-123456")
+        ok(st_cn["timeout"] == 20.0 and st_cn["overseas"] is False
+           and G.get_adapter().timeout == 20.0,
+           "切回国内厂商默认超时 20 秒")
+        ok(G.default_timeout_for_url("https://api.openai.com/v1") == 45.0
+           and G.default_timeout_for_url("https://api.deepseek.com/v1") == 20.0,
+           "环境变量接入按域名区分海外/国内默认超时")
         G.clear_config()
         try:
             G.save_config("deepseek", "")
@@ -542,6 +563,9 @@ def main() -> int:
         ok('id="proxy-mode"' in page.text and 'id="btn-proxy-detect"' in page.text
            and "/api/llm/proxy" in page.text,
            "模型设置页有 VPN/代理自动识别控件与重新识别按钮")
+        ok('id="timeout-hint"' in page.text and '30–60 秒' in page.text
+           and 'defaultTimeout' in page.text,
+           "模型设置页按厂商切换默认超时并提示海外 30–60 秒")
     finally:
         srv.shutdown()
         srv.server_close()

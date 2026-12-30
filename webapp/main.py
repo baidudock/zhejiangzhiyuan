@@ -136,6 +136,7 @@ class PhysicalOption(BaseModel):
 class InfoAskRequest(BaseModel):
     question: str = Field(..., min_length=2, max_length=200, description="家长/考生提问")
     limit: int = Field(5, ge=1, le=20, description="最多返回多少条结构化证据")
+    use_ai: bool = Field(True, description="已配置模型时是否用 AI 组织表述（仍经后置校验）")
 
 
 class AdmitExportRequest(BaseModel):
@@ -260,8 +261,9 @@ def info_center_entries(topic: str, tier: str,
 
 @app.post("/api/info/ask")
 def info_ask(req: InfoAskRequest) -> dict[str, Any]:
-    """P4：确定性工具取数 + 后置校验；默认不调用外部模型。"""
-    return info_ai_mod.answer_question(req.question, limit=req.limit)
+    """P4：确定性工具取数 + 后置校验；已配置模型时与家长问答同源走 get_adapter()。"""
+    model = llm_adapter.get_adapter() if req.use_ai else None
+    return info_ai_mod.answer_question(req.question, limit=req.limit, model=model)
 
 
 @app.get("/channels", response_class=HTMLResponse)

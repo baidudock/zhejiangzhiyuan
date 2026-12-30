@@ -224,6 +224,26 @@ PROVIDERS: list[dict[str, Any]] = [
 
 _BY_ID = {p["id"]: p for p in PROVIDERS}
 
+# 国内厂商默认 20s；海外厂商网络波动大，默认 45s（建议 30–60s）
+DEFAULT_TIMEOUT = 20.0
+OVERSEAS_DEFAULT_TIMEOUT = 45.0
+OVERSEAS_PROVIDERS = frozenset({"openai", "anthropic", "gemini", "openrouter"})
+OVERSEAS_HOSTS = ("openai.com", "anthropic.com", "googleapis.com", "openrouter.ai")
+
+
+def is_overseas(provider_id: str) -> bool:
+    return (provider_id or "").strip() in OVERSEAS_PROVIDERS
+
+
+def default_timeout(provider_id: str) -> float:
+    return OVERSEAS_DEFAULT_TIMEOUT if is_overseas(provider_id) else DEFAULT_TIMEOUT
+
+
+def default_timeout_for_url(base_url: str) -> float:
+    """环境变量接入时按接口域名判断国内/海外默认超时。"""
+    u = (base_url or "").lower()
+    return OVERSEAS_DEFAULT_TIMEOUT if any(h in u for h in OVERSEAS_HOSTS) else DEFAULT_TIMEOUT
+
 
 # ---------------------------------------------------------------------------
 # 配置读写（本地文件，密钥不落仓库、不进日志、不通过接口返回明文）
@@ -239,7 +259,8 @@ def get_provider(provider_id: str) -> dict[str, Any] | None:
 
 def provider_list() -> list[dict[str, Any]]:
     """厂商预设（不含任何密钥），供界面下拉与提示使用。"""
-    return [dict(p) for p in PROVIDERS]
+    return [dict(p, overseas=is_overseas(p["id"]),
+                 default_timeout=default_timeout(p["id"])) for p in PROVIDERS]
 
 
 # ---------------------------------------------------------------------------
@@ -507,7 +528,8 @@ def save_config(provider: str, api_key: str = "", model: str = "",
         raise ValueError("请填写接口地址（Base URL）")
     if not mdl:
         raise ValueError("请填写模型名")
-    tmo = _coerce_timeout(timeout, float(existing.get("timeout") or 20.0) if same else 20.0)
+    tmo = _coerce_timeout(timeout, float(existing.get("timeout") or default_timeout(preset["id"]))
+                          if same else default_timeout(preset["id"]))
 
     if proxy is None:
         proxy_val = str(existing.get("proxy") or "")
@@ -770,9 +792,9 @@ def from_env() -> ModelAdapter | None:
     if not (base_url and api_key and model):
         return None
     try:
-        timeout = float(os.environ.get("GAOKAO_LLM_TIMEOUT") or 20)
+        timeout = float(os.environ.get("GAOKAO_LLM_TIMEOUT") or default_timeout_for_url(base_url))
     except ValueError:
-        timeout = 20.0
+        timeout = default_timeout_for_url(base_url)
     return ModelAdapter(base_url, api_key, model, timeout, protocol="openai", provider="env")
 
 
@@ -789,7 +811,8 @@ def from_config() -> ModelAdapter | None:
         return None
     if preset["requires_key"] and not key:
         return None
-    return ModelAdapter(base_url, key, model, float(cfg.get("timeout") or 20.0),
+    return ModelAdapter(base_url, key, model,
+                        float(cfg.get("timeout") or default_timeout(preset["id"])),
                         protocol=preset["protocol"], provider=preset["id"],
                         proxy_setting=str(cfg.get("proxy") or "") or None)
 
@@ -844,12 +867,25 @@ def status() -> dict[str, Any]:
     info["proxy"] = cfg_proxy
     info["proxy_detected"] = detect_proxy()
     info["proxy_effective"] = resolve_proxy(cfg_proxy or None)
-    info["note"] = (
+    overseas = is_overseas(str(info.get("provider") or ""))
+    tmo = (float(cfg.get("timeout") or default_timeout(str(cfg.get("provider") or "")))
+           if cfg and info.get("source") == "界面配置" else None)
+    info["overseas"] = overseas
+    info["timeout"] = tmo
+    info["default_timeout"] = default_timeout(str(info.get("provider") or "")) if info["configured"] else DEFAULT_TIMEOUT
+    info["timeout_hint"] = (
+        "海外厂商默认 45 秒（建议 30–60 秒）；连接慢可在「超时」调大，并确认本机 VPN 系统代理已开启"
+        if overseas else "国内厂商默认 20 秒；响应慢时可调大"
+    )
+    note = (
         f"AI 表述已启用：{info['provider_name']} · {info['model']}"
         "（只引用库内/官方证据，通过后置校验后输出）"
         if info["configured"] else
         "未配置外部模型：使用确定性模板与结构化出处（可在「模型设置」填 API Key 启用）"
     )
+    if overseas and tmo is not None and tmo < 30:
+        note += "；海外厂商建议超时 30–60 秒（当前 " + f"{int(tmo)} 秒，可在模型设置调大）"
+    info["note"] = note
     return info
 
 
