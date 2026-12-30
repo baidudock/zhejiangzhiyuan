@@ -67,6 +67,11 @@ def _fact(**kwargs: Any) -> dict[str, Any]:
     return base
 
 
+def _original_url(citation: dict[str, Any] | None, fallback: str = ZJZS_URL) -> str:
+    """按年份/主题从考试院原件台账取具体原文页；取不到才退回官网入口。"""
+    return str(citation.get("source_url") or "") if citation else fallback
+
+
 def find_school(question: str) -> tuple[str | None, str]:
     """从问题里识别院校（含更名旧称、口语简称），返回 (school_id, 规范校名)。"""
     names, _ids = info_ai.school_index()
@@ -244,6 +249,14 @@ def _admission_facts(con: sqlite3.Connection, sid: str, name: str,
     year = yr_row["y"] if yr_row and yr_row["y"] else None
     if not year:
         return []
+    # 问题明确点名某一往年且活库确有该校该年记录时，按该年真实数据回答并挂该年原文。
+    m = re.search(r"(20\d{2})", question or "")
+    if m:
+        want = int(m.group(1))
+        if want <= year and con.execute(
+                "SELECT 1 FROM core_program WHERE school_id=? AND year=? LIMIT 1",
+                (sid, want)).fetchone():
+            year = want
     facts: list[dict[str, Any]] = []
     plan = con.execute(
         "SELECT COUNT(*) n, COALESCE(SUM(plan_total),0) total FROM core_program"
@@ -253,8 +266,9 @@ def _admission_facts(con: sqlite3.Connection, sid: str, name: str,
             id=f"db:core_program:{sid}:{year}", title=f"{name} · {year} 年招生计划",
             value=f"{plan['n']} 个招生单元，计划 {int(plan['total'])} 人", year=year,
             org="浙江省教育考试院招生计划（库内 core_program）",
+            source_url=_original_url(C.ref_plan_policy(year)),
             table="core_program", row_id=f"{sid}:{year}",
-            note="招生单元数与计划数来自当年招生计划",
+            note="招生单元数与计划数来自当年招生计划；出处为当年招生工作通知/实施方案原文",
         ))
     kws = _major_keywords(question, name)
     prog_rows: list[sqlite3.Row] = []
@@ -280,6 +294,7 @@ def _admission_facts(con: sqlite3.Connection, sid: str, name: str,
                 title=f"{r['enroll_name']}（{r['year']} 年录取）",
                 value=val, year=r["year"],
                 org="浙江省教育考试院投档录取数据（库内 admit_record）",
+                source_url=_original_url(C.ref_admit_record(r["year"], r["batch"] or "一段")),
                 table="admit_record", row_id=r["program_id"],
                 note=f"招生计划 {r['plan_total']} 人" if r["plan_total"] else "",
             ))
@@ -297,6 +312,7 @@ def _admission_facts(con: sqlite3.Connection, sid: str, name: str,
                 value=(f"{agg['n']} 个招生单元，最低录取位次从 {agg['best']} 到 {agg['worst']}，"
                        f"合计计划 {int(agg['plan'])} 人"),
                 year=year, org="浙江省教育考试院投档录取数据（库内 admit_record）",
+                source_url=_original_url(C.ref_admit_record(year, "一段")),
                 table="admit_record", row_id=f"{sid}:{year}:一段",
                 note="位次数值越小越靠前；各专业差异大，具体专业请点名查询",
             ))
@@ -456,7 +472,7 @@ def _control_line_facts(con: sqlite3.Connection, question: str) -> list[dict[str
         id=f"db:admit_control_line:{year}", title=f"{year} 年浙江普通类分段线",
         value="；".join(parts), year=year,
         org="浙江省教育考试院（库内 admit_control_line）",
-        source_url=(C.ledger_url("ZJZS-POLICY-LINE-2026") if year == 2026 else None) or ZJZS_URL,
+        source_url=_original_url(C.ref_control_line(year)),
         table="admit_control_line", row_id=str(year),
         note="官方公布分数与累计位次；一段线不等于本科线",
     )]
@@ -584,7 +600,7 @@ def _major_facts(con: sqlite3.Connection, question: str) -> list[dict[str, Any]]
         title=f"{year} 年浙江招生 ·「{kw}」相关专业",
         value=f"{stat['ns']} 所院校、{stat['n']} 个招生单元，合计计划 {int(stat['plan'])} 人",
         year=year, org="浙江省教育考试院招生计划（库内 core_program）",
-        source_url=(C.ledger_url("ZJZS-POLICY-PLAN-2026") if year == 2026 else None) or ZJZS_URL,
+        source_url=_original_url(C.ref_plan_policy(year)),
         table="core_program", row_id=f"major:{kw}:{year}",
         note="按专业基名/招生名称包含关键词统计，含大类招生",
     )]
@@ -600,7 +616,7 @@ def _major_facts(con: sqlite3.Connection, question: str) -> list[dict[str, Any]]
             title=f"{year} 年「{kw}」相关专业一段录取位次区间",
             value=f"最低录取位次从 {rk['best']} 到 {rk['worst']}（共 {rk['n']} 条一段录取记录）",
             year=year,             org="浙江省教育考试院投档录取数据（库内 admit_record）",
-            source_url=(C.ledger_url("ZJZS-REC-2026-D1") if year == 2026 else None) or ZJZS_URL,
+            source_url=_original_url(C.ref_admit_record(year, "一段")),
             table="admit_record", row_id=f"major:{kw}:{year}",
             note="位次数值越小越靠前；不同院校差异大，仅作范围参考",
         ))
@@ -619,7 +635,7 @@ def _major_facts(con: sqlite3.Connection, question: str) -> list[dict[str, Any]]
             title=f"{year} 年「{kw}」一段最低位次较靠前的院校（示例）",
             value=val, year=year,
             org="浙江省教育考试院投档录取数据（库内 admit_record）",
-            source_url=(C.ledger_url("ZJZS-REC-2026-D1") if year == 2026 else None) or ZJZS_URL,
+            source_url=_original_url(C.ref_admit_record(year, "一段")),
             table="admit_record", row_id=f"major:{kw}:{year}:top",
             note="按各校该关键词专业 2026 年一段最低位次升序取前 6，仅作择校参考，不代表综合排名",
         ))
@@ -659,6 +675,13 @@ def _rank_band_facts(con: sqlite3.Connection, question: str) -> list[dict[str, A
     year = con.execute("SELECT MAX(year) FROM admit_record WHERE batch='一段'").fetchone()[0]
     if not year:
         return []
+    m3 = re.search(r"(20\d{2})", q)
+    if m3:
+        want = int(m3.group(1))
+        if want <= year and con.execute(
+                "SELECT 1 FROM admit_record WHERE year=? AND batch='一段' LIMIT 1",
+                (want,)).fetchone():
+            year = want
     lo, hi = int(rank * 0.92), int(rank * 1.12)
     rows = con.execute(
         "SELECT s.name, MIN(a.min_rank) best FROM admit_record a"
@@ -677,9 +700,9 @@ def _rank_band_facts(con: sqlite3.Connection, question: str) -> list[dict[str, A
         title=f"位次约 {rank} 名附近的院校参考（{year} 年一段最低位次）",
         value=val, year=year,
         org="浙江省教育考试院投档录取数据（库内 admit_record）",
-        source_url=(C.ledger_url("ZJZS-REC-2026-D1") if year == 2026 else None) or ZJZS_URL,
+        source_url=_original_url(C.ref_admit_record(year, "一段")),
         table="admit_record", row_id=f"band:{year}:{rank}",
-        note="按 2026 年一段最低位次在考生位次约 0.92–1.12 倍区间筛选，仅作范围参考，"
+        note=f"按 {year} 年一段最低位次在考生位次约 0.92–1.12 倍区间筛选，仅作范围参考，"
              "不构成录取承诺；具体以当年计划和「相对把握度」为准",
     ))
     return facts

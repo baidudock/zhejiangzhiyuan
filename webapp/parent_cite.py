@@ -26,6 +26,7 @@ from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 LEDGER_JSON = ROOT / "data" / "registry" / "zjzs_source_ledger.json"
+_LEDGER_DOC: dict[str, Any] | None = None
 _LEDGER_CACHE: dict[str, dict[str, Any]] | None = None
 
 # 官方（A 级）原文域名后缀/主机：只有这些域下的 URL 才可以称作「原文」。
@@ -63,6 +64,16 @@ def ledger_url(source_id: str) -> str | None:
     return c["source_url"] if c else None
 
 
+def _ledger_doc() -> dict[str, Any]:
+    global _LEDGER_DOC
+    if _LEDGER_DOC is None:
+        try:
+            _LEDGER_DOC = json.loads(LEDGER_JSON.read_text(encoding="utf-8"))
+        except Exception:
+            _LEDGER_DOC = {}
+    return _LEDGER_DOC
+
+
 def ref_ledger_article(source_id: str, *, title: str = "", note: str = "") -> dict[str, Any] | None:
     """从考试院原件台账取「具体原文页」出处（LEDGER:<source_id>）。
 
@@ -72,11 +83,7 @@ def ref_ledger_article(source_id: str, *, title: str = "", note: str = "") -> di
     """
     global _LEDGER_CACHE
     if _LEDGER_CACHE is None:
-        try:
-            doc = json.loads(LEDGER_JSON.read_text(encoding="utf-8"))
-            _LEDGER_CACHE = {r["source_id"]: r for r in doc.get("records", [])}
-        except Exception:
-            _LEDGER_CACHE = {}
+        _LEDGER_CACHE = {r["source_id"]: r for r in _ledger_doc().get("records", [])}
     r = _LEDGER_CACHE.get(source_id)
     if not r:
         return None
@@ -86,6 +93,50 @@ def ref_ledger_article(source_id: str, *, title: str = "", note: str = "") -> di
     return make_citation(title=title or str(r.get("title") or source_id),
                          org=org_of(url) or "浙江省教育考试院", url=url, kind="original",
                          note=note or ("考试院官网原文页，可逐字核对；台账 " + source_id))
+
+
+def ref_ledger_article_by(*, dataset: str, year: int | None = None,
+                          segment: str | None = None, kind: str | None = None,
+                          title: str = "", note: str = "") -> dict[str, Any] | None:
+    """按「数据集 + 年份 + 批次」从台账取该年对应的具体原文页。
+
+    匹配条件是台账字段精确命中（years / segments / dataset / kind），不做年份推断；
+    找不到（或未登记原文页）返回 None，由调用方退回官网入口，绝不编 URL。
+    """
+    for r in _ledger_doc().get("records", []):
+        if r.get("dataset") != dataset:
+            continue
+        years = r.get("years") or []
+        if year is not None and year not in [int(y) for y in years if str(y).isdigit()]:
+            continue
+        if segment and segment not in (r.get("segments") or []):
+            continue
+        if kind and r.get("kind") != kind:
+            continue
+        c = ref_ledger_article(str(r.get("source_id") or ""), title=title, note=note)
+        if c:
+            return c
+    return None
+
+
+def ref_control_line(year: int) -> dict[str, Any] | None:
+    """浙江省普通类分段线公告原文（对应当年 admit_control_line）。"""
+    return ref_ledger_article_by(dataset="policy", kind="分数线公告", year=year)
+
+
+def ref_admit_record(year: int, segment: str = "一段") -> dict[str, Any] | None:
+    """浙江省普通类平行投档分数线原文（对应当年 admit_record）。"""
+    return ref_ledger_article_by(dataset="record", year=year, segment=segment)
+
+
+def ref_score_rank(year: int) -> dict[str, Any] | None:
+    """浙江省成绩分数段表（一分一段）原文（对应当年 admit_score_rank）。"""
+    return ref_ledger_article_by(dataset="score_rank", year=year)
+
+
+def ref_plan_policy(year: int) -> dict[str, Any] | None:
+    """浙江省当年普通高校招生工作通知/实施方案原文（招生计划政策依据）。"""
+    return ref_ledger_article_by(dataset="policy", kind="政策文件", year=year)
 
 
 def qa_db_template(table: str, row_id: str = "", title: str = "", org: str = "",
