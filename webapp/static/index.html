@@ -422,6 +422,22 @@
       <div id="qa-answer"></div>
     </div>
     <div class="card">
+      <h2>未收录问题频次（按周沉淀）</h2>
+      <div class="hint">自动记录真实提问中「未收录 / 通用参考」的问句，仅保存清洗后的问句与命中分类，不保存个人隐私或完整数据库；按周汇总高频待补问题，供人工按「问题 → 数据字段 → 来源 → 回答模板」增补题库。</div>
+      <div class="row-actions" style="margin:10px 0">
+        <select id="qa-stat-window" aria-label="统计窗口" style="max-width:160px">
+          <option value="7">近 7 天</option>
+          <option value="30" selected>近 30 天</option>
+          <option value="0">全部</option>
+        </select>
+        <button class="btn" id="qa-stat-refresh">刷新统计</button>
+        <button class="btn ghost" id="qa-stat-ledger">生成本周候选台账</button>
+        <span class="hint" id="qa-stat-note"></span>
+      </div>
+      <div id="qa-stat-body"><div class="hint">加载中…</div></div>
+      <div id="qa-stat-ledger-body"></div>
+    </div>
+    <div class="card">
       <h2>提交前核对清单</h2>
       <div class="hint">从已生成方案里逐项核对：志愿数、风险标记、体检、章程可追溯、末五档位。</div>
       <div class="row-actions" style="margin-bottom:16px">
@@ -2017,6 +2033,57 @@ $('#qa-qsel').onchange = () => {
 };
 loadQaBank();
 $('#qa-check').onclick = runChecklist;
+
+async function loadQaStats() {
+  const box = $('#qa-stat-body');
+  if (!box) return;
+  const days = Number($('#qa-stat-window') ? $('#qa-stat-window').value : 30);
+  const qs = days > 0 ? '?days=' + days + '&limit=20' : '?limit=20';
+  try {
+    const r = await api('/api/parent/unmatched-stats' + qs);
+    const note = $('#qa-stat-note');
+    if (note) note.textContent = `累计 ${fmt(r.total_events)} 条 · ${fmt(r.unique_questions)} 种问法`;
+    if (!r.top || !r.top.length) {
+      box.innerHTML = '<div class="hint">当前统计窗口内暂无未收录提问。</div>';
+      return;
+    }
+    box.innerHTML = `<div class="wrap"><table><thead><tr>
+      <th>高频未收录问法</th><th>次数</th><th>命中类型</th><th>相近已收录题</th>
+    </tr></thead><tbody>${r.top.map(t =>
+      `<tr><td>${esc(t.sample_question)}</td><td>${fmt(t.count)}</td>
+       <td>${esc((t.source_kinds || []).join(' / '))}</td>
+       <td>${esc((t.suggestions || []).join('、')) || '—'}</td></tr>`).join('')}
+    </tbody></table></div>
+    <div class="hint">口径：只统计「未收录 / 通用参考」问句，按去礼貌前缀与标点的归一化问句聚簇；「数据字段 / 来源 / 回答模板」需人工核定，不自动猜测。</div>`;
+  } catch (e) { box.innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
+}
+async function loadQaLedger() {
+  const box = $('#qa-stat-ledger-body');
+  if (!box) return;
+  box.innerHTML = '<div class="hint">生成中…</div>';
+  try {
+    const r = await api('/api/parent/unmatched-ledger?save=1');
+    if (!r.rows || !r.rows.length) {
+      box.innerHTML = '<div class="hint">本周暂无可沉淀的候选问题。</div>';
+      return;
+    }
+    box.innerHTML = `<div class="hint" style="margin-top:12px"><b>本周候选台账（${esc(r.week)}）</b>
+      ${r.saved ? '已沉淀至 ' + esc(r.saved) : ''}
+      <a id="qa-ledger-dl" href="#" download="parent_qa_ledger_${esc(r.week)}.json">下载 JSON</a></div>
+      <div class="wrap"><table><thead><tr><th>问题</th><th>次数</th><th>数据字段</th><th>来源</th><th>回答模板</th></tr></thead>
+      <tbody>${r.rows.map(x => `<tr><td>${esc(x['问题'])}</td><td>${fmt(x['出现次数'])}</td>
+        <td>${esc(x['数据字段'] || '待人工核定')}</td><td>${esc(x['来源'] || '待人工核定')}</td>
+        <td>${esc(x['回答模板'] || '待人工核定')}</td></tr>`).join('')}</tbody></table></div>`;
+    const dl = $('#qa-ledger-dl');
+    if (dl) dl.onclick = () => {
+      dl.href = 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(r, null, 2));
+    };
+  } catch (e) { box.innerHTML = `<div class="banner err">${esc(e.message)}</div>`; }
+}
+if ($('#qa-stat-refresh')) $('#qa-stat-refresh').onclick = loadQaStats;
+if ($('#qa-stat-window')) $('#qa-stat-window').onchange = loadQaStats;
+if ($('#qa-stat-ledger')) $('#qa-stat-ledger').onclick = loadQaLedger;
+loadQaStats();
 
 /* ---------- 一页纸报告（家长端） ---------- */
 const LEVEL_CN = {high:'必须处理', medium:'建议核对', ok:'无问题'};

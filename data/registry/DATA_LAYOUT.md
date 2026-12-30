@@ -16,7 +16,7 @@
 | `data/employment/` | 就业报告原件、OCR 页、状态与候选清单 | 否 | `reports/`、`ocr_pages/` |
 | `data/police/` | 军警体检/计划证据与页面缓存 | 否 | `web/`、军校图片 |
 | `data/registry/` | **权威源台账 + 目录约定 + 资产映射** | 否 | `authority_sources.csv`、`zjzs_source_ledger.json/.csv`（考试院原件台账）、`school_website_candidates.json`（G-WEB 官网线索与站点自证结果） |
-| `data/audit/` | 准确性/权威性审计报告 | 可保留最近 N 份 | `authority_audit_*.json` |
+| `data/audit/` | 准确性/权威性审计报告、家长问答未收录问题埋点与每周候选台账 | 可保留最近 N 份 | `authority_audit_*.json`、`parent_qa_unmatched.jsonl`、`parent_qa_weekly_*.json` |
 | `data/slim/` | 瘦身体检报告 | 可保留最近 N 份 | `slim_report_*.json` |
 | `data/archive/` | 项目内归档（不推荐主用） | — | 仅当没有外部归档目录时 |
 | `data/exports/` | 面向家长/学生的导出物 | 是（可再生成） | CSV/MD/JSON 方案 |

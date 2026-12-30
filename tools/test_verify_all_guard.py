@@ -97,7 +97,8 @@ def main() -> int:
     ci_plan = V.build_plan("ci")
     ci_names = [n for n, _, _, _ in ci_plan]
     check("ci 层含 L0 compileall", "compileall" in ci_names)
-    check("ci 层含 9 项纯逻辑 + 本自检", len(ci_names) == 1 + len(V.CI_LOGIC_TESTS),
+    check(f"ci 层含 {len(V.CI_LOGIC_TESTS)} 项纯逻辑（含本自检）",
+          len(ci_names) == 1 + len(V.CI_LOGIC_TESTS),
           str(ci_names))
     check("ci 层不含 healthcheck", "healthcheck" not in ci_names)
     check("ci 层不含 data_authority_audit", "data_authority_audit" not in ci_names)

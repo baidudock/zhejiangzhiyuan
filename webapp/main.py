@@ -46,6 +46,7 @@ sys.path.insert(0, str(ROOT / "webapp"))
 import service  # noqa: E402
 import analysis  # noqa: E402
 import parent_qa  # noqa: E402
+import parent_telemetry  # noqa: E402
 import llm_adapter  # noqa: E402
 import parent_report as parent_report_mod  # noqa: E402
 import catalog  # noqa: E402
@@ -879,15 +880,20 @@ def parent_qa_answer(req: QaRequest) -> dict[str, Any]:
     """
     model = llm_adapter.get_adapter() if req.use_ai else None
     try:
-        return parent_qa.answer(req.question, req.plan_id, use_ai=req.use_ai, model=model)
+        out = parent_qa.answer(req.question, req.plan_id, use_ai=req.use_ai, model=model)
     except Exception as exc:  # noqa: BLE001
         # 兜底：问答链路任何异常都不应让界面只显示报错；返回降级回答 + 建议
         import parent_qa as _pq
-        return {"question": req.question, "answer": _pq.FALLBACK,
-                "sources": [_pq.ZJZS], "matched": False, "source_kind": "none",
-                "matched_by": "general", "citations": _pq._citations_from_sources([_pq.ZJZS]),
-                "suggestions": _pq._suggest(req.question or ""),
-                "model_note": f"问答服务异常（{type(exc).__name__}），已降级"}
+        out = {"question": req.question, "answer": _pq.FALLBACK,
+               "sources": [_pq.ZJZS], "matched": False, "source_kind": "none",
+               "matched_by": "general", "citations": _pq._citations_from_sources([_pq.ZJZS]),
+               "suggestions": _pq._suggest(req.question or ""),
+               "model_note": f"问答服务异常（{type(exc).__name__}），已降级"}
+    # P3-8 频次埋点：只记未收录 / 通用参考，写盘失败绝不影响问答返回
+    ev = parent_telemetry.record(out)
+    if ev:
+        out["tracked"] = True
+    return out
 
 
 @app.get("/api/parent/questions")
@@ -896,6 +902,31 @@ def parent_questions() -> dict[str, Any]:
     out = parent_qa.questions()
     out["ai"] = llm_adapter.status()
     return out
+
+
+@app.get("/api/parent/unmatched-stats")
+def parent_unmatched_stats(days: int | None = Query(default=30, ge=1, le=3650),
+                           week: str | None = None, limit: int = Query(default=20, ge=1, le=100)) -> dict[str, Any]:
+    """未收录问题频次统计（按归一化问句聚簇，供界面查询与每周补题库）。"""
+    return parent_telemetry.summarize(days=days, week=week, limit=limit)
+
+
+@app.get("/api/parent/unmatched-ledger")
+def parent_unmatched_ledger(week: str | None = None,
+                            save: bool = Query(default=False)) -> dict[str, Any]:
+    """P3-8 候选台账：问题 → 数据字段 → 来源 → 回答模板（后三列留空待人工核定）。
+
+    `save=1` 时同时落一份周报审计 JSON 到 data/audit/（仅统计与候选台账，不导出完整库）。
+    """
+    wk = week or parent_telemetry._iso_week(parent_telemetry._local_now().date())
+    if save:
+        rep = parent_telemetry.write_weekly_report(week=wk)
+        out = rep["candidate_ledger"]
+        out["saved"] = str((parent_telemetry.AUDIT_DIR / f"parent_qa_weekly_{wk}.json")
+                           .relative_to(ROOT)).replace("\\", "/")
+        return out
+    summary = parent_telemetry.summarize(week=wk)
+    return parent_telemetry.template_candidates(summary, week=wk)
 
 
 @app.get("/api/parent/checklist/{plan_id}")
