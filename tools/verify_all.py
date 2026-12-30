@@ -21,7 +21,7 @@
 
 双层护栏（2026-12-24）：
   * GitHub Actions CI（.github/workflows/validate.yml，仓库不含 data/ 活库）：
-    跑 --tier ci（L0 + 10 项纯逻辑，不碰活库），与本地共用单一入口与双判定。
+    跑 --tier ci（L0 + 11 项纯逻辑，不碰活库），与本地共用单一入口与双判定。
   * 本地定时任务（自备 data/gaokao.db 活库）：跑 --tier core（L0+L1+L2+L3 核心），
     产出 verify_all_latest.json 供 /verify 界面查询。
 
@@ -134,6 +134,7 @@ CI_LOGIC_TESTS = [
     "test_schema_guard_atomic.py",
     "test_verify_all_guard.py",
     "test_parent_qa_telemetry.py",
+    "test_school_aliases.py",
 ]
 # 文档↔活库对齐 & 负向守卫（必须「能抓不能只过」，是门禁可信度的基石）
 ALIGNMENT_TESTS = [
@@ -252,7 +253,7 @@ def build_plan(tier: str) -> list[tuple[str, str, str, list[str]]]:
     plan.append(("data_authority_audit", "L1", "authority",
                  [sys.executable, str(TOOLS / "data_authority_audit.py"), "--strict"]))
     if tier == "core":
-        # 快速门禁：L0 + L1 + L2 对齐/负向 + CI 10 项纯逻辑 + 核心功能回归
+        # 快速门禁：L0 + L1 + L2 对齐/负向 + CI 11 项纯逻辑 + 核心功能回归
         core_extra = (ALIGNMENT_TESTS + NEGATIVE_TESTS + CI_LOGIC_TESTS + [
             "test_admit_query.py", "test_recommend.py", "test_recommend_ui_picker.py",
             "test_parent_qa.py", "test_parent_ai.py", "test_llm_gateway.py", "test_parent_perspective.py",

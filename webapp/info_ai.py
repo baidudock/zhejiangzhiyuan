@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 import info_center
+import school_aliases
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "data" / "gaokao.db"
@@ -37,7 +38,7 @@ class ModelAdapter(Protocol):
     def generate(self, question: str, facts: list[dict[str, Any]], draft: str) -> str: ...
 
 
-_SCHOOL_CACHE: dict[str, Any] = {"sig": None, "names": {}, "ids": {}}
+_SCHOOL_CACHE: dict[str, Any] = {"sig": None, "names": {}, "ids": {}, "canonical": {}}
 
 
 def _db_sig() -> tuple[int, int] | None:
@@ -59,14 +60,17 @@ def school_index() -> tuple[dict[str, str], set[str]]:
     con = sqlite3.connect(f"file:{DB.resolve()}?mode=ro", uri=True)
     names: dict[str, str] = {}
     ids: set[str] = set()
+    canonical: dict[str, str] = {}
     try:
         for sid, name, raw, short, merged in con.execute(
                 "SELECT school_id, name, name_raw, short_name, merged_into FROM core_school"):
-            canonical = merged or sid
-            ids.add(canonical)
+            canonical_id = merged or sid
+            ids.add(canonical_id)
+            if name:
+                canonical.setdefault(canonical_id, str(name).strip())
             for key in (name, raw, short):
                 if key:
-                    names[str(key).strip()] = canonical
+                    names[str(key).strip()] = canonical_id
         # 更名旧称 → 现行院校（core_school_alias）；现行名优先，别名不覆盖
         merged_map = {r[0]: r[1] for r in con.execute(
             "SELECT school_id, merged_into FROM core_school"
@@ -82,8 +86,17 @@ def school_index() -> tuple[dict[str, str], set[str]]:
                 ids.add(canon)
     finally:
         con.close()
-    _SCHOOL_CACHE.update(sig=sig, names=names, ids=ids)
+    # 口语化简称（浙工大 / 杭电 / 浙师大 …）：只并入活库中确实存在的院校
+    for alias, sid in school_aliases.build_alias_index(names).items():
+        names.setdefault(alias, sid)
+    _SCHOOL_CACHE.update(sig=sig, names=names, ids=ids, canonical=canonical)
     return names, ids
+
+
+def school_canonicals() -> dict[str, str]:
+    """规范 school_id → 活库院校全称（按 mtime 失效）。"""
+    school_index()
+    return dict(_SCHOOL_CACHE["canonical"])
 
 
 def detect_intent(question: str) -> dict[str, Any]:
@@ -104,11 +117,8 @@ def detect_intent(question: str) -> dict[str, Any]:
     elif "权威" in q or "官方" in q or "过闸" in q:
         tier = "A"
     names, _ids = school_index()
-    matched = ""
-    for name in sorted(names, key=len, reverse=True):
-        if len(name) >= 4 and name in q:
-            matched = name
-            break
+    hits = school_aliases.resolve_in_question(q, names, _SCHOOL_CACHE["canonical"])
+    matched = hits[0]["canonical"] if hits else ""
     intent: dict[str, Any] = {"topic": topic, "tier": tier, "school": matched,
                               "kind": "school" if matched else "topic"}
     ym = re.search(r"(20\d{2})", q)

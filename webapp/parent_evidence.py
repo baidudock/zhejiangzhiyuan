@@ -19,6 +19,7 @@ from typing import Any
 
 import info_ai
 import parent_cite as C
+import school_aliases
 
 ROOT = Path(__file__).resolve().parents[1]
 DB = ROOT / "data" / "gaokao.db"
@@ -67,23 +68,16 @@ def _fact(**kwargs: Any) -> dict[str, Any]:
 
 
 def find_school(question: str) -> tuple[str | None, str]:
-    """从问题里识别院校（含更名旧称），返回 (school_id, 规范校名)。"""
+    """从问题里识别院校（含更名旧称、口语简称），返回 (school_id, 规范校名)。"""
     names, _ids = info_ai.school_index()
-    q = question or ""
-    matched = ""
-    for name in sorted(names, key=len, reverse=True):
-        if len(name) >= 4 and name in q:
-            matched = name
-            break
-    if not matched:
+    hits = school_aliases.resolve_in_question(question, names, info_ai.school_canonicals())
+    if not hits:
         return None, ""
-    sid = names.get(matched)
-    if not sid:
-        return None, ""
+    sid = hits[0]["school_id"]
     con = _conn()
     try:
         r = con.execute("SELECT name FROM core_school WHERE school_id=?", (sid,)).fetchone()
-        return sid, (r["name"] if r else matched)
+        return sid, (r["name"] if r else hits[0]["canonical"])
     finally:
         con.close()
 
@@ -729,36 +723,18 @@ def _authority_source_facts() -> list[dict[str, Any]]:
 
 
 def find_schools(question: str) -> list[tuple[str, str]]:
-    """识别问题中提到的全部院校（长名优先、互不重叠、按出现顺序），用于多校对比。"""
+    """识别问题中提到的全部院校（含口语简称，长名优先、互不重叠、按出现顺序），用于多校对比。"""
     names, _ids = info_ai.school_index()
-    q = question or ""
-    consumed: list[tuple[int, int]] = []
-    hits: list[tuple[int, str]] = []
-    for name in sorted(names, key=len, reverse=True):
-        if len(name) < 4:
-            continue
-        start = 0
-        while True:
-            i = q.find(name, start)
-            if i < 0:
-                break
-            j = i + len(name)
-            if not any(not (j <= a or i >= b) for a, b in consumed):
-                consumed.append((i, j))
-                hits.append((i, name))
-            start = j
-    hits.sort()
+    hits = school_aliases.resolve_in_question(question, names, info_ai.school_canonicals())
+    if not hits:
+        return []
     out: list[tuple[str, str]] = []
-    seen: set[str] = set()
     con = _conn()
     try:
-        for _, nm in hits:
-            sid = names.get(nm)
-            if not sid or sid in seen:
-                continue
+        for h in hits:
+            sid = h["school_id"]
             r = con.execute("SELECT name FROM core_school WHERE school_id=?", (sid,)).fetchone()
-            out.append((sid, r["name"] if r else nm))
-            seen.add(sid)
+            out.append((sid, r["name"] if r else h["canonical"]))
     finally:
         con.close()
     return out
