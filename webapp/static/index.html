@@ -1970,7 +1970,7 @@ async function askParent() {
         ? `AI 通用参考（库内信息 + 权威机构官网入口${r.ai_used ? '，AI 组织语言' : '，非标准答案'}）`
         : (r.matched
           ? `已收录问题${r.matched_question ? '：' + esc(r.matched_question) : ''}${r.category ? '（' + esc(r.category) + '）' : ''}`
-          : '未收录问题'));
+          : '未收录问题（附权威官网入口）'));
     box.innerHTML = `<div class="card"><div style="font-size:14px">${esc(r.answer).replace(/\n/g, '<br>')}</div>
       ${sugHtml}
       ${citeHtml}
@@ -2009,7 +2009,10 @@ $('#qa-qsel').onchange = () => {
   if (!id) { $('#qa-hint').textContent = ''; return; }
   const it = qaBankItems().find(x => x.id === id);
   if (!it) return;
-  $('#qa-hint').textContent = '关键词：' + (it.hints || []).join(' / ');
+  const aliases = (it.aliases || []).slice(0, 3);
+  $('#qa-hint').textContent = '关键词：' + (it.hints || []).join(' / ')
+    + (aliases.length ? ' ｜ 常见问法：' + aliases.join(' / ') : '')
+    + (it.answer_type ? ' ｜ 类型：' + ({rule:'已收录规则', evidence:'库内证据', none:'库内暂无+官网入口'}[it.answer_type] || it.answer_type) : '');
   qaAsk(it.question);
 };
 loadQaBank();

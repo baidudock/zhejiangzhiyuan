@@ -10,11 +10,17 @@
 """
 from __future__ import annotations
 
+import json
 import re
+import unicodedata
+from pathlib import Path
 from typing import Any
 
 import parent_cite as C
 import service
+
+ROOT = Path(__file__).resolve().parents[1]
+QUESTION_BANK_JSON = ROOT / "docs" / "家长问答-题库草案.json"
 
 ZJZS = "https://www.zjzs.net/col/col27/index.html"
 MOE = "http://www.moe.gov.cn/"
@@ -185,50 +191,22 @@ def _is_generic_question(q: str) -> bool:
                    "就业", "薪资", "工资", "学费", "收费", "专业", "学科", "报名人数", "人数")
     return not any(k in q for k in topic_hints)
 
-# 已收录标准问题清单（界面按分类下拉选择 + 关键词引导）。
-# 每个问题都必须能被 `answer()` 命中（test_parent_qa 逐条断言），避免「选项点进去仍说未收录」。
-QUESTION_BANK: list[dict[str, Any]] = [
-    {"id": "Q01", "category": "投档与批次",
-     "question": "什么是平行志愿？", "hints": ["平行志愿", "一轮投档", "投档规则"]},
-    {"id": "Q02", "category": "投档与批次",
-     "question": "普通类最多可以填多少个志愿？", "hints": ["80个志愿", "志愿数量", "几个志愿"]},
-    {"id": "Q03", "category": "投档与批次",
-     "question": "退档后还能投到第二个志愿吗？", "hints": ["退档", "补投", "第二志愿", "征求志愿"]},
-    {"id": "Q04", "category": "投档与批次",
-     "question": "什么情况下会滑档？", "hints": ["滑档", "没投出去", "保底"]},
-    {"id": "Q05", "category": "投档与批次",
-     "question": "普通类有专业服从调剂吗？", "hints": ["服从调剂", "专业调剂"]},
-    {"id": "Q06", "category": "投档与批次",
-     "question": "提前批没录取会影响普通类吗？", "hints": ["提前批", "三位一体", "强基"]},
-    {"id": "Q07", "category": "投档与批次",
-     "question": "一段线就是本科线吗？", "hints": ["一段线", "本科线", "二段"]},
-    {"id": "Q08", "category": "门槛与限制",
-     "question": "我家孩子色弱，会被退档吗？", "hints": ["色弱", "色盲", "体检", "退档"]},
-    {"id": "Q09", "category": "门槛与限制",
-     "question": "选考科目不符合会被退档吗？", "hints": ["选考", "选科", "科目要求", "退档"]},
-    {"id": "Q10", "category": "门槛与限制",
-     "question": "单科成绩或外语语种不符会被退档吗？", "hints": ["单科", "外语", "语种", "口试"]},
-    {"id": "Q11", "category": "门槛与限制",
-     "question": "学费没交或民办高校会被退档吗？", "hints": ["学费", "民办", "独立学院", "办学性质"]},
-    {"id": "Q12", "category": "门槛与限制",
-     "question": "选考科目要求是什么？", "hints": ["选考", "科目", "选科要求"]},
-    {"id": "Q13", "category": "门槛与限制",
-     "question": "体检（色弱/色盲）怎么判定？", "hints": ["体检", "色弱", "色盲", "色觉"]},
-    {"id": "Q14", "category": "门槛与限制",
-     "question": "这个学校学费多少、办学性质怎么看？", "hints": ["学费", "民办", "独立学院"]},
-    {"id": "Q15", "category": "分数与位次",
-     "question": "分数和位次哪个更重要？", "hints": ["位次", "分数", "哪个重要"]},
-    {"id": "Q16", "category": "分数与位次",
-     "question": "620 分大概什么位次？", "hints": ["分数查位次", "一分一段", "620分"]},
-    {"id": "Q17", "category": "分数与位次",
-     "question": "位次 5800 名大概多少分？", "hints": ["位次查分数", "一分一段", "5800名"]},
-    {"id": "Q18", "category": "口径与就业",
-     "question": "「相对把握度」是录取概率吗？", "hints": ["相对把握度", "概率", "99%"]},
-    {"id": "Q19", "category": "口径与就业",
-     "question": "就业率和毕业去向落实率是一回事吗？", "hints": ["就业率", "毕业去向落实率", "口径"]},
-    {"id": "Q20", "category": "口径与就业",
-     "question": "这个专业学什么、就业方向怎么样？", "hints": ["核心课程", "培养", "前景", "就业方向"]},
-]
+# 已收录标准问题清单（100 条 / 6 类 / 599 个别问法）。
+# 权威数据源 = docs/家长问答-题库草案.json（配套 CSV 供人工审阅），
+# 与代码同源加载，题号、题干、分类、别名、答案类型、出处不再双份维护。
+def _load_question_bank() -> list[dict[str, Any]]:
+    doc = json.loads(QUESTION_BANK_JSON.read_text(encoding="utf-8"))
+    out: list[dict[str, Any]] = []
+    for it in doc["items"]:
+        d = dict(it)
+        d["hints"] = list(it["hints"])
+        d["aliases"] = list(it["aliases"])
+        d["sources"] = list(it["sources"])
+        out.append(d)
+    return out
+
+
+QUESTION_BANK: list[dict[str, Any]] = _load_question_bank()
 
 
 def questions() -> dict[str, Any]:
@@ -241,7 +219,10 @@ def questions() -> dict[str, Any]:
             idx[c] = {"category": c, "items": []}
             cats.append(idx[c])
         idx[c]["items"].append({"id": it["id"], "question": it["question"],
-                                "hints": list(it["hints"])})
+                                "hints": list(it["hints"]),
+                                "aliases": list(it["aliases"]),
+                                "alias_count": len(it["aliases"]),
+                                "answer_type": it["answer_type"]})
     return {"total": len(QUESTION_BANK), "categories": cats,
             "note": "下拉按分类选择已收录的标准问题；也可以自由输入。未收录的问题不会编造，只给相近的可问问题。"}
 
@@ -264,6 +245,8 @@ def _suggest(q: str, limit: int = 3) -> list[dict[str, str]]:
     q_bigrams -= _SUGGEST_STOP_BIGRAMS
     scored: list[tuple[int, int, dict[str, Any]]] = []
     for i, it in enumerate(QUESTION_BANK):
+        if it["answer_type"] == "none":
+            continue  # 未收录题不进建议，保证点进去都有确定答案
         score = 0
         for h in it["hints"]:
             if h and h in q:
@@ -276,11 +259,161 @@ def _suggest(q: str, limit: int = 3) -> list[dict[str, str]]:
         if score >= 4:
             scored.append((-score, i, it))
     scored.sort()
+    if not scored:
+        # 未收录题若只命中 none 类，仍给最相近的几个可回答标准题作引导。
+        for i, it in enumerate(QUESTION_BANK):
+            if it["answer_type"] == "none":
+                continue
+            qq = _cjk(it["question"])
+            score = 5 * sum(1 for h in it["hints"] if h and h in q)
+            score += 2 * len(q_bigrams & {qq[j:j + 2] for j in range(len(qq) - 1)})
+            score += sum(1 for ch in set(q_cjk) if ch not in _SUGGEST_STOP and ch in qq)
+            if score > 0:
+                scored.append((-score, i, it))
+        scored.sort()
     return [{"id": it["id"], "category": it["category"], "question": it["question"]}
             for _, _, it in scored[:limit]]
 
 
 _BY_ID: dict[str, dict[str, Any]] = {it["id"]: it for it in QUESTION_BANK}
+
+# ---------------------------------------------------------------------------
+# 别名索引：一条标准问题 + 5–10 个常见别问法映射到同一个 id（2026-12-30 蓝图落地）
+# ---------------------------------------------------------------------------
+_POLITE_PREFIXES = ("请问一下", "请问", "老师好", "老师", "您好", "想问一下", "想问下",
+                    "问一下", "我家孩子", "孩子", "帮我看看")
+
+
+def _norm_q(s: str) -> str:
+    """归一化问句：全半角统一、去礼貌前缀、去空白标点，便于别名精确/包含匹配。"""
+    s = unicodedata.normalize("NFKC", s or "").strip()
+    changed = True
+    while changed and s:
+        changed = False
+        for p in _POLITE_PREFIXES:
+            if s.startswith(p) and len(s) > len(p):
+                s = s[len(p):].lstrip("，,。.、！!？? ")
+                changed = True
+                break
+    return re.sub(r"[^\u4e00-\u9fffA-Za-z0-9]+", "", s).lower()
+
+
+def _build_alias_index() -> tuple[dict[str, tuple[str, str]], list[tuple[str, str, str]]]:
+    """返回 (精确索引, 子串索引)：key → (id, "question"/"alias")。
+
+    冲突按「更具体的那条」优先：标准问题 > 别名；同层取题干更长者。
+    """
+    exact: dict[str, tuple[str, str]] = {}
+    substr: list[tuple[str, str, str]] = []
+    # 标准问题先入索引（优先级最高）
+    for it in QUESTION_BANK:
+        k = _norm_q(it["question"])
+        if k and len(k) >= 4 and k not in exact:
+            exact[k] = (it["id"], "question")
+    # 别名：同一归一化别名只归属一个 id
+    for it in QUESTION_BANK:
+        for a in it["aliases"]:
+            k = _norm_q(a)
+            if len(k) < 4 or k in exact:
+                continue
+            exact[k] = (it["id"], "alias")
+            substr.append((k, it["id"], "alias"))
+    # 题干也纳入子串索引（如「请问什么是平行志愿啊」包含题干）
+    for it in QUESTION_BANK:
+        k = _norm_q(it["question"])
+        if len(k) >= 4:
+            substr.append((k, it["id"], "question"))
+    substr.sort(key=lambda x: -len(x[0]))
+    return exact, substr
+
+
+_ALIAS_EXACT, _ALIAS_SUBSTR = _build_alias_index()
+
+
+def _match_alias(q: str) -> tuple[dict[str, Any], str] | None:
+    """按归一化精确 → 别名包含匹配已收录题目；返回 (题目, "alias"/"question")。"""
+    nq = _norm_q(q)
+    if not nq:
+        return None
+    hit = _ALIAS_EXACT.get(nq)
+    if hit:
+        return _BY_ID[hit[0]], "alias"
+    # 别名长度 ≥ 4 才允许包含匹配；多个命中取最长别名（最具体），
+    # 且要求问句与别名长度差不超过 12 字，防止超长无关问句被 4 字别名误吸。
+    best: tuple[int, str, str] | None = None
+    for k, qid, _kind in _ALIAS_SUBSTR:
+        if len(k) < 4:
+            continue
+        if k in nq and len(nq) - len(k) <= 12:
+            if best is None or len(k) > best[0]:
+                best = (len(k), qid, "alias")
+        elif nq in k and len(k) - len(nq) <= 12:
+            if best is None or len(nq) > best[0]:
+                best = (len(nq), qid, "alias")
+    if best:
+        return _BY_ID[best[1]], best[2]
+    return None
+
+
+# ---------------------------------------------------------------------------
+# 题库出处映射：AUTH-* → 具体原文页 / 官网入口；库表:* → 库内结构化记录。
+# 按题目主题从考试院原文台账选最贴切的原文，不把网站首页冒充原文。
+# ---------------------------------------------------------------------------
+_AUTH_ORG: dict[str, tuple[str, str]] = {
+    "AUTH-ZJZS-001": ("www.zjzs.net", "浙江省教育考试院"),
+    "AUTH-ZJGOV-001": ("www.zj.gov.cn", "浙江省人民政府"),
+    "AUTH-MOE-001": ("www.moe.gov.cn", "中华人民共和国教育部"),
+    "AUTH-CHSI-001": ("gaokao.chsi.com.cn", "教育部阳光高考平台"),
+    "AUTH-CHSI-CATALOG-001": ("xz.chsi.com.cn", "教育部学信网专业库"),
+    "AUTH-MOE-VOC-CATALOG-001": ("www.moe.gov.cn", "中华人民共和国教育部"),
+    "AUTH-EDU-SCHOOL-001": ("gaokao.chsi.com.cn", "高校官方招生网"),
+    "AUTH-ZJEDU-001": ("jyt.zj.gov.cn", "浙江省教育厅"),
+    "AUTH-ZJZS-LINKS-001": ("www.zjzs.net", "浙江省教育考试院"),
+}
+
+
+def _zjzs_original_for(text: str) -> dict[str, Any] | None:
+    """按题目主题从考试院台账选对应原文页（取不到返回 None → 退回官网入口）。"""
+    sid = "ZJZS-HOTQA-2026"  # 默认：高考招生志愿填报热点问答（覆盖绝大多数口径）
+    if any(k in text for k in ("军校", "军检", "报考流程")) and "提前批" not in text[:4]:
+        sid = "ZJZS-MILITARY-GUIDE-2026"
+    elif any(k in text for k in ("公安", "警察", "体能")):
+        sid = "ZJZS-POLICE-NOTICE-2026"
+    elif any(k in text for k in ("分数线", "一段线", "二段线", "特控线", "分段线")):
+        sid = "ZJZS-POLICY-LINE-2026"
+    elif any(k in text for k in ("一分一段", "分数段表", "位次", "分数")):
+        sid = "ZJZS-RANK-2026"
+    elif any(k in text for k in ("平行投档", "投档线", "最低位次")):
+        sid = "ZJZS-REC-2026-D1"
+    elif any(k in text for k in ("网上填报", "密码", "提交", "80 个", "80个", "志愿填报时间", "提前批")):
+        sid = "ZJZS-POLICY-VOLUNTEER-2026"
+    elif any(k in text for k in ("章程", "选考", "学费", "中外合作", "校区")):
+        sid = "ZJZS-POLICY-PLAN-2026"
+    return C.ref_ledger_article(sid)
+
+
+def _auth_citation(auth: str, con: Any, text: str = "") -> dict[str, Any] | None:
+    host, org = _AUTH_ORG.get(auth, ("", ""))
+    if not host:
+        return None
+    if auth == "AUTH-ZJZS-001":
+        if any(k in text for k in ("就业", "升学", "保研", "毕业去向", "月薪", "薪资")):
+            return C.ref_employment_report(con) or C.ref_ledger_article("ZJZS-HOTQA-2026")
+        return _zjzs_original_for(text) or C.official_entry(host, title="浙江省教育考试院官网", org=org)
+    if auth == "AUTH-MOE-001":
+        if any(k in text for k in ("双高", "高职")):
+            return C.ref_dual_high(con) or C.official_entry(host, title="教育部官网", org=org)
+        if any(k in text for k in ("985", "211", "双一流", "名单", "高校", "层次", "性质")):
+            return C.ref_official_list(con) or C.official_entry(host, title="教育部官网", org=org)
+        return C.official_entry(host, title="中华人民共和国教育部官网", org=org)
+    if auth in ("AUTH-CHSI-CATALOG-001", "AUTH-MOE-VOC-CATALOG-001"):
+        return C.ref_major_catalog(con) or C.official_entry(host, title="教育部专业目录公布页", org=org)
+    if auth == "AUTH-EDU-SCHOOL-001":
+        return C.ref_charter_article(con) or C.official_entry(
+            "gaokao.chsi.com.cn", title="教育部阳光高考平台 · 高校招生章程", org="教育部阳光高考平台")
+    path = "/col/col15/index.html" if auth == "AUTH-ZJZS-LINKS-001" else "/"
+    return C.official_entry(host, path=path, title=org + (" · 友情链接目录" if path != "/" else "官网"),
+                            org=org)
 
 # 规则 → 标准问题 id 的显式映射（界面回填「已收录问题」用；不靠关键词反查，避免撞车）。
 # test_parent_qa 断言：每条 RULES / COMBO_RULES 都有映射，且映射指向的问题确实能命中。
@@ -306,6 +439,39 @@ _COMBO_QID: dict[tuple[str, ...], str] = {
     ("单科", "外语", "语种", "口试"): "Q10",
     ("学费", "民办", "独立学院", "办学性质"): "Q11",
 }
+
+
+# 题库里其余 answer_type=rule 的题目也补进 RULES + _RULE_QID，
+# 让「规则题必有显式映射」成立，且在别名未精确覆盖时仍有关键词兜底。
+def _extend_rules_from_bank() -> None:
+    mapped = set(_RULE_QID.values()) | set(_COMBO_QID.values())
+    used = set(_RULE_QID)
+    for it in QUESTION_BANK:
+        if it["answer_type"] != "rule" or it["id"] in mapped:
+            continue
+        # 关键词至少 4 个汉字（或 3 字符含数字/字母），避免「浙江」「报名」「专业」
+        # 这类 2 字词在宽泛兜底里串台（蓝图 §10 第 5 条同源纪律）。
+        keys = tuple(dict.fromkeys(
+            h.strip() for h in it["hints"]
+            if isinstance(h, str) and (len(h.strip()) >= 4
+                                       or (len(h.strip()) >= 3 and re.search(r"[\dA-Za-z]", h)))))
+        if not keys:
+            cand = _norm_q(it["question"])
+            keys = (cand[:8],) if len(cand) >= 6 else ()
+        if not keys:
+            continue
+        # 与已有规则撞键时用题干片段/题号消歧，保证每条 rule 题都有显式映射
+        if keys in used:
+            cand = _norm_q(it["question"])[:10]
+            keys = tuple(dict.fromkeys((*keys, cand)))
+        if keys in used:
+            keys = (*keys, it["id"].lower())
+        RULES.append((keys, it["answer"], it["sources"]))
+        _RULE_QID[keys] = it["id"]
+        used.add(keys)
+
+
+_extend_rules_from_bank()
 
 
 def _dynamic(q: str) -> tuple[str, str, list[Any]] | None:
@@ -337,7 +503,7 @@ def _dynamic(q: str) -> tuple[str, str, list[Any]] | None:
     return None
 
 
-def _citation_from_source(src: Any, con: Any = None) -> dict[str, Any]:
+def _citation_from_source(src: Any, con: Any = None, context: dict[str, Any] | None = None) -> dict[str, Any]:
     """把一条规则出处还原成结构化引用：kind ∈ original / entry / db。
 
     - dict 带 "original"/"entry"/"table"：直接构造（文章页判定在下方统一复核）。
@@ -366,6 +532,19 @@ def _citation_from_source(src: Any, con: Any = None) -> dict[str, Any]:
         return C.make_citation(title=src.get("title") or "", org=src.get("org") or "",
                                url=url, note=src.get("note") or "")
     s = str(src or "").strip()
+    if s.startswith("AUTH-"):
+        text = ""
+        if context:
+            text = " ".join([str(context.get("question", "")),
+                             " ".join(context.get("hints") or []),
+                             " ".join((context.get("aliases") or [])[:3])])
+        return _auth_citation(s, con, text) or C.official_entry(_ZJZS_HOME,
+            title="浙江省教育考试院官网", org="浙江省教育考试院")
+    if s.startswith("库表:"):
+        table = s[3:].strip()
+        return C.make_citation(title=f"库内 {table} 记录", org="项目内落库表",
+                               url=None, kind="db", table=table,
+                               note="库内结构化记录（暂无原文链接）")
     if s.startswith("LEDGER:"):
         return C.ref_ledger_article(s[7:]) or C.official_entry(_ZJZS_HOME,
             title="浙江省教育考试院官网", org="浙江省教育考试院")
@@ -412,7 +591,7 @@ def _ref_from_db(kind: str, con: Any = None) -> dict[str, Any] | None:
                 pass
 
 
-def _citations_from_sources(sources: list[Any]) -> list[dict[str, Any]]:
+def _citations_from_sources(sources: list[Any], context: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """把规则库的来源整理成结构化出处（界面可点击核对）。
 
     2026-12-30 起每条出处带 kind：
@@ -426,24 +605,31 @@ def _citations_from_sources(sources: list[Any]) -> list[dict[str, Any]]:
     except Exception:
         con = None
     try:
-        out = [_citation_from_source(s, con) for s in sources]
+        out = [_citation_from_source(s, con, context) for s in sources]
     finally:
         if con is not None:
             try:
                 con.close()
             except Exception:
                 pass
+    if not out and context is not None:
+        # 平台自述类题目（无外部权威源）：如实标「库内/平台口径」，不伪造外链。
+        out.append(C.make_citation(title="平台功能与口径说明（项目内规则）",
+                                   org="项目内口径", url=None, kind="db",
+                                   note="平台自身功能说明，非外部政策文件；政策以考试院原文为准"))
     return C.finalize(out)
 
 
 def _matched(q: str, text: str, sources: list[Any], item: dict[str, Any] | None,
-             plan_id: str | None = None) -> dict[str, Any]:
-    cites = _citations_from_sources(sources)
+             plan_id: str | None = None, matched_by: str = "rule",
+             source_kind: str = "rule") -> dict[str, Any]:
+    cites = _citations_from_sources(sources, item)
     # 对外 sources 统一成「出处标题」字符串（与 evidence/general 两条链路一致），
     # 结构化出处看 citations（带 kind / source_url）。
     out: dict[str, Any] = {"question": q, "answer": text,
                            "sources": [c["title"] for c in cites], "matched": True,
-                           "source_kind": "rule", "citations": cites}
+                           "source_kind": source_kind, "citations": cites,
+                           "matched_by": matched_by}
     if item is not None:
         out["matched_id"] = item["id"]
         out["matched_question"] = item["question"]
@@ -481,18 +667,23 @@ def answer(question: str, plan_id: str | None = None, use_ai: bool = True,
     q = (question or "").strip()
     if not q:
         return {"question": q, "answer": "请输入问题。", "sources": [], "matched": False,
-                "source_kind": "none", "citations": [], "suggestions": []}
+                "source_kind": "none", "citations": [], "suggestions": [],
+                "matched_by": "general"}
     dyn = _dynamic(q)
     if dyn is not None:
         text, qid, sources = dyn
-        return _matched(q, text, sources, _BY_ID.get(qid), plan_id)
+        out = _matched(q, text, sources, _BY_ID.get(qid), plan_id,
+                       matched_by="dynamic", source_kind="evidence")
+        out["ai_used"] = False
+        out["degraded"] = False
+        return out
 
     def _evidence_out(res: dict[str, Any]) -> dict[str, Any]:
         out: dict[str, Any] = {
             "question": q, "answer": res["answer"],
             "sources": [c["title"] for c in res["citations"]],
             "citations": res["citations"],
-            "matched": True, "source_kind": "evidence",
+            "matched": True, "source_kind": "evidence", "matched_by": "evidence",
             "ai_used": res["ai_used"], "degraded": res["degraded"],
             "model_note": res["model_note"], "validation": res["validation"],
             "policy": res["policy"],
@@ -508,12 +699,42 @@ def answer(question: str, plan_id: str | None = None, use_ai: bool = True,
                                "boundary_notes": ov.get("boundary_notes", [])}
         return out
 
-    # 点名院校的「事实型」问题（学费/就业/学科/录取位次/地点）优先走库内证据：
-    # 比通用规则更具体，且每条事实带出处。门槛/退档等政策问题仍由规则库逐字回答。
-    # 注意：证据检索本身不依赖模型（界面查询优先）；use_ai 只控制是否让模型改写表述。
     import parent_ai
     import parent_evidence
     eff_model = model if use_ai else None
+
+    # 100 条标准问题 + 599 个别问法：归一化后精确/包含命中，先于宽泛关键词与证据分支，
+    # 保证「换个说法」稳定回到同一条标准问题（蓝图 §5.3）。
+    alias_hit = _match_alias(q)
+    if alias_hit is not None:
+        item, how = alias_hit
+        atype = item["answer_type"]
+        if atype == "none":
+            # 库内确实没有可核验记录：如实未收录 + 权威出处 + 相近引导，不编造。
+            cites = _citations_from_sources(item["sources"], item)
+            return {"question": q, "answer": "暂未收录：" + item["answer"],
+                    "sources": [c["title"] for c in cites], "citations": cites,
+                    "matched": False, "source_kind": "none", "matched_by": "general",
+                    "suggestions": _suggest(q)}
+        if atype == "evidence":
+            facts = parent_evidence.gather(q)
+            if facts:
+                res = parent_ai.answer(q, model=eff_model, facts=facts)
+                if res is not None:
+                    out = _evidence_out(res)
+                    out.update({"matched_id": item["id"],
+                                "matched_question": item["question"],
+                                "category": item["category"]})
+                    return out
+            # 点名院校类标准题（如「这个学校的就业率」）未带校名时，不编造数字，
+            # 给出该题的「如何查证」口径 + 库表/权威出处。
+            return _matched(q, item["answer"], item["sources"], item, plan_id,
+                            matched_by="evidence", source_kind="evidence")
+        return _matched(q, item["answer"], item["sources"], item, plan_id, matched_by=how)
+
+    # 点名院校的「事实型」问题（学费/就业/学科/录取位次/地点）优先走库内证据：
+    # 比通用规则更具体，且每条事实带出处。门槛/退档等政策问题仍由规则库逐字回答。
+    # 注意：证据检索本身不依赖模型（界面查询优先）；use_ai 只控制是否让模型改写表述。
     sid, _sname = parent_evidence.find_school(q)
     if sid:
         aspects = parent_evidence.aspects_of(q)
@@ -552,7 +773,8 @@ def answer(question: str, plan_id: str | None = None, use_ai: bool = True,
         return {"question": q, "answer": FALLBACK,
                 "sources": [c["title"] for c in parent_ai._citations(facts)],
                 "citations": parent_ai._citations(facts), "matched": False,
-                "source_kind": "none", "suggestions": _suggest(q)}
+                "source_kind": "none", "matched_by": "general",
+                "suggestions": _suggest(q)}
 
     # 规则库与定向证据都未命中：给出「通用参考回答」——库内要点 + 权威机构官网入口。
     # 开启 AI 时由模型组织语言（数字/专业名/出处仍要过校验），界面标注为「通用参考」以便区分标准答案。
@@ -561,7 +783,7 @@ def answer(question: str, plan_id: str | None = None, use_ai: bool = True,
         "question": q, "answer": gen["answer"],
         "sources": [c["title"] for c in gen["citations"]],
         "citations": gen["citations"],
-        "matched": True, "source_kind": "general",
+        "matched": True, "source_kind": "general", "matched_by": "general",
         "ai_used": gen["ai_used"], "degraded": gen["degraded"],
         "model_note": gen["model_note"], "validation": gen["validation"],
         "policy": gen["policy"],

@@ -92,12 +92,14 @@ def main() -> int:
     ok(all(it["question"] and it["hints"] for c in qb["categories"] for it in c["items"]),
        "每条问题都有题干与关键词提示")
 
-    # 2) 题库里每条标准问题都必须真的命中，且回填 matched_id 就是它自己
+    # 2) 题库里每条标准问题（none 类 5 条除外）必须真的命中，且回填 matched_id 就是它自己
     #    （防止「下拉里选了却还提示未收录」）。
     bad = []
     for c in qb["categories"]:
         for it in c["items"]:
-            r = Q.answer(it["question"])
+            r = Q.answer(it["question"], use_ai=False)
+            if Q._BY_ID[it["id"]]["answer_type"] == "none":
+                continue
             if not (r["matched"] and r.get("matched_id") == it["id"] and r["sources"]):
                 bad.append((it["id"], r.get("matched_id"), r["matched"]))
     ok(not bad, f"题库全部命中且回填正确（未命中：{bad}）")
@@ -119,7 +121,7 @@ def main() -> int:
         ok(g["matched"] and needle in g["answer"], f"新增高频规则命中：{question}")
 
     # 5) 未收录时不编造，但给出相近标准问题（关键词引导），且建议项点进去必须能命中。
-    u = Q.answer("学校在哪个城市")
+    u = Q.answer("学校食堂好不好吃")
     ok(not u["matched"] and "暂未收录" in u["answer"], "未收录仍如实说明不猜测")
     ok(isinstance(u.get("suggestions"), list) and len(u["suggestions"]) > 0,
        "未收录时给出相近标准问题建议")
@@ -221,6 +223,64 @@ def main() -> int:
         and C.looks_like_article(by_id[sid].get("article_url") or "")
         for sid in ledger_ids),
        f"规则引用的 {len(ledger_ids)} 个台账原文全部登记且为官方文章页")
+
+    # 9) 2026-12-30 全景题库蓝图（100 条 / 6 类 / 599 别问法 / 别名精确映射）
+    want_cats = {"认识规则": 17, "选校选专业": 19, "填志愿操作": 19,
+                 "算账与风险": 18, "生活与去向": 17, "平台使用": 10}
+    got_cats = {c["category"]: len(c["items"]) for c in qb["categories"]}
+    ok(qb["total"] == 100 and len(Q.QUESTION_BANK) == 100,
+       f"题库总计 100 条（实际 {qb['total']}）")
+    ok(got_cats == want_cats, f"6 类分布与蓝图一致（实际 {got_cats}）")
+    ok(all(it.get("answer_type") in ("rule", "evidence", "none") for it in Q.QUESTION_BANK),
+       "answer_type 仅 rule/evidence/none")
+    ok(all(5 <= len(it["aliases"]) <= 10 for it in Q.QUESTION_BANK),
+       "每条题目 5–10 个别问法")
+
+    norm_keys = [(Q._norm_q(a), it["id"]) for it in Q.QUESTION_BANK for a in it["aliases"]]
+    ok(len(set(k for k, _ in norm_keys)) == len(set(norm_keys)),
+       "归一化后别名全局唯一（无跨题撞车）")
+
+    allowed_auth = {"AUTH-ZJZS-001", "AUTH-ZJGOV-001", "AUTH-MOE-001", "AUTH-CHSI-001",
+                    "AUTH-CHSI-CATALOG-001", "AUTH-EDU-SCHOOL-001", "AUTH-ZJEDU-001",
+                    "AUTH-MOE-VOC-CATALOG-001", "AUTH-ZJZS-LINKS-001"}
+    bad_sources = [s for it in Q.QUESTION_BANK for s in it["sources"]
+                   if s.startswith("AUTH-") and s not in allowed_auth]
+    ok(not bad_sources, f"所有 AUTH-* 出处均在权威源白名单内（异常：{bad_sources}）")
+
+    mapped_ids = set(Q._RULE_QID.values()) | set(Q._COMBO_QID.values())
+    ok(all(it["id"] in mapped_ids for it in Q.QUESTION_BANK if it["answer_type"] == "rule"),
+       "全部 rule 类题目有显式规则映射")
+
+    bad_std_alias = []
+    for it in Q.QUESTION_BANK:
+        want = it["answer_type"] != "none"
+        for phrase in [it["question"]] + list(it["aliases"]):
+            r = Q.answer(phrase, use_ai=False)
+            if bool(r["matched"]) != want or (want and r.get("matched_id") != it["id"]):
+                bad_std_alias.append((it["id"], phrase, r.get("matched"), r.get("matched_id")))
+            if r.get("matched_by") not in ("alias", "rule", "evidence", "dynamic", "general"):
+                bad_std_alias.append((it["id"], phrase, "bad matched_by", r.get("matched_by")))
+    ok(not bad_std_alias, f"100 条标准问题 + 全部别问法路由正确（异常 {len(bad_std_alias)} 条：{bad_std_alias[:5]}）")
+
+    none_ids = [it["id"] for it in Q.QUESTION_BANK if it["answer_type"] == "none"]
+    ok(none_ids == ["Q80", "Q91", "Q97", "Q103", "Q105"],
+       f"none 类 5 条保持未收录（实际 {none_ids}）")
+    bad_none = []
+    for qid in none_ids:
+        r = Q.answer(Q._BY_ID[qid]["question"], use_ai=False)
+        if r["matched"] or not r.get("suggestions") or not any(
+                w in r["answer"] for w in ("暂未收录", "库内暂无", "没有")) or not r["citations"]:
+            bad_none.append(qid)
+    ok(not bad_none, f"none 类如实未收录且带权威出处与引导（异常：{bad_none}）")
+
+    ev_ids = [it["id"] for it in Q.QUESTION_BANK if it["answer_type"] == "evidence"]
+    bad_ev = [qid for qid in ev_ids
+              if Q.answer(Q._BY_ID[qid]["question"], use_ai=False).get("source_kind") != "evidence"]
+    ok(len(ev_ids) == 20 and not bad_ev,
+       f"20 条 evidence 类全部走证据链（异常：{bad_ev}）")
+
+    ok("常见问法" in index_html and "/api/parent/questions" in index_html,
+       "首页从题库接口渲染 6 类分类并展示常见问法提示")
 
     print(f"parent_qa: PASS {PASS} FAIL {FAIL}")
     return 1 if FAIL else 0

@@ -885,7 +885,7 @@ def parent_qa_answer(req: QaRequest) -> dict[str, Any]:
         import parent_qa as _pq
         return {"question": req.question, "answer": _pq.FALLBACK,
                 "sources": [_pq.ZJZS], "matched": False, "source_kind": "none",
-                "citations": _pq._citations_from_sources([_pq.ZJZS]),
+                "matched_by": "general", "citations": _pq._citations_from_sources([_pq.ZJZS]),
                 "suggestions": _pq._suggest(req.question or ""),
                 "model_note": f"问答服务异常（{type(exc).__name__}），已降级"}
 
