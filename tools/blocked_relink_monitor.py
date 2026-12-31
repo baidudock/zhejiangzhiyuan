@@ -73,9 +73,10 @@ def main() -> int:
     ap.add_argument("--delay", type=float, default=2.0)
     ap.add_argument("--timeout", type=int, default=10)
     ap.add_argument("--limit", type=int, default=0)
-    ap.add_argument("--discover-timeout", type=int, default=2400,
-                    help="发现步骤子进程上限（秒）；33 条记录低速抓取约 200 页，"
-                         "原 900 秒会在发现阶段被强杀且无任何产出")
+    ap.add_argument("--discover-timeout", type=int, default=10800,
+                    help="发现步骤子进程上限（秒）；低速抓取按 2 秒/页，"
+                         "57 条记录实测约 1 小时 40 分（2400 秒会在发现阶段被强杀"
+                         "且无任何产出），默认 10800 秒留足余量")
     args = ap.parse_args()
 
     py = pick_python()
