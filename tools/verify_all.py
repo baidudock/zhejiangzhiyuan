@@ -96,6 +96,8 @@ SERVICE_TESTS = {
     # 漏登会被 build_plan 归进 L3 并把「服务未起」误判成硬失败（不放宽真实失败判定：
     # 服务已起时照常真跑，真失败仍为 FAIL）。
     "test_recommend_ui_supplement.py": 8766,
+    # 2026-12-31 补登记：/updates 更新追踪 Playwright 端到端验收默认连 8877
+    "test_update_tracker_ui_playwright.py": 8877,
 }
 
 
