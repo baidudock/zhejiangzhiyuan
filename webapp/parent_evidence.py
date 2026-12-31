@@ -72,6 +72,26 @@ def _original_url(citation: dict[str, Any] | None, fallback: str = ZJZS_URL) -> 
     return str(citation.get("source_url") or "") if citation else fallback
 
 
+def _question_year(q: str) -> int | None:
+    """提取问题中明确点名的近年（2021–2026），不把分数/位次误当年份。"""
+    m = re.search(r"(?<!\d)(20[12]\d)(?=\s*年|(?:\D|$))", q or "")
+    if not m:
+        return None
+    y = int(m.group(1))
+    return y if 2021 <= y <= 2026 else None
+
+
+def _charter_url(sid: str, *years: int | None, fallback: str | None = None) -> str:
+    """按年份优先取校方本科招生网当年普通高校招生章程原文；取不到退回官网入口。"""
+    for y in years:
+        if y is None:
+            continue
+        c = C.ref_school_charter_original(sid, y)
+        if c:
+            return _original_url(c, fallback or ZJZS_URL)
+    return fallback or ZJZS_URL
+
+
 def find_school(question: str) -> tuple[str | None, str]:
     """从问题里识别院校（含更名旧称、口语简称），返回 (school_id, 规范校名)。"""
     names, _ids = info_ai.school_index()
@@ -107,7 +127,8 @@ def _major_keywords(question: str, school_name: str) -> list[str]:
     return out[:2]
 
 
-def _school_profile(con: sqlite3.Connection, sid: str, aspects: set[str]) -> list[dict[str, Any]]:
+def _school_profile(con: sqlite3.Connection, sid: str, aspects: set[str],
+                    year: int | None = None) -> list[dict[str, Any]]:
     r = con.execute(
         "SELECT s.school_id,s.name,s.province_std,s.province,s.city,s.level,s.authority,"
         " s.school_type,s.ownership,s.is_985,s.is_211,s.is_dfc,s.dfc_type,s.website,"
@@ -136,37 +157,57 @@ def _school_profile(con: sqlite3.Connection, sid: str, aspects: set[str]) -> lis
         source_url=r["moe_url"] or r["website"], table="core_school", row_id=sid,
         note="院校名称、层次、主管单位、办学性质来自教育部全国高等学校名单；官网经核验",
     )]
+    fallback = r["admission_url"] or r["website"] or ZJZS_URL
     if "location" in aspects:
-        loc = con.execute(
-            "SELECT year,province,city,campus_name FROM school_location"
-            " WHERE school_id=? ORDER BY year DESC LIMIT 1", (sid,)).fetchone()
+        loc = None
+        if year:
+            loc = con.execute(
+                "SELECT year,province,city,campus_name FROM school_location"
+                " WHERE school_id=? AND year=?", (sid, year)).fetchone()
+        if loc is None:
+            loc = con.execute(
+                "SELECT year,province,city,campus_name FROM school_location"
+                " WHERE school_id=? ORDER BY year DESC LIMIT 1", (sid,)).fetchone()
         if loc:
             camps = loc["campus_name"] or ""
             value = f"{loc['province'] or ''}{loc['city'] or ''}" + (f"；{camps}" if camps else "")
+            note = "办学地点来自当年招生章程"
+            if year and loc["year"] != year:
+                note = f"库内无 {year} 年办学地点记录，以下为 {loc['year']} 年数据；{year} 年请点开当年招生章程原文核对"
             facts.append(_fact(
                 id=f"db:school_location:{sid}:{loc['year']}",
                 title=f"{loc['year']} 年办学地点",
                 value=value, year=loc["year"],
                 org="高校招生章程（库内 school_location）",
-                source_url=r["admission_url"] or r["website"],
+                source_url=_charter_url(sid, year, loc["year"], fallback=fallback),
                 table="school_location", row_id=f"{sid}:{loc['year']}",
-                note="办学地点来自当年招生章程",
+                note=note,
             ))
     if "fee" in aspects:
-        fee = con.execute(
-            "SELECT year,tuition_lo,tuition_hi,n_amounts,source FROM school_fee_range"
-            " WHERE school_id=? ORDER BY year DESC LIMIT 1", (sid,)).fetchone()
+        fee = None
+        if year:
+            fee = con.execute(
+                "SELECT year,tuition_lo,tuition_hi,n_amounts,source FROM school_fee_range"
+                " WHERE school_id=? AND year=?", (sid, year)).fetchone()
+        if fee is None:
+            fee = con.execute(
+                "SELECT year,tuition_lo,tuition_hi,n_amounts,source FROM school_fee_range"
+                " WHERE school_id=? ORDER BY year DESC LIMIT 1", (sid,)).fetchone()
         if fee and fee["tuition_lo"] is not None:
             lo, hi = fee["tuition_lo"], fee["tuition_hi"]
             val = (f"{lo:g} 元/年" if hi in (None, lo) else f"{lo:g}–{hi:g} 元/年")
+            note = f"校级区间（{fee['n_amounts'] or 0} 个收费项），具体专业收费以当年计划/章程为准"
+            if year and fee["year"] != year:
+                note = (f"库内无 {year} 年结构化学费记录，以下为 {fee['year']} 年数据；"
+                        f"{year} 年请点开当年招生章程原文核对") + "；" + note
             facts.append(_fact(
                 id=f"db:school_fee_range:{sid}:{fee['year']}",
                 title=f"{fee['year']} 年招生章程学费区间",
                 value=val, unit="元/年", year=fee["year"],
                 org="高校招生章程（库内 school_fee_range）",
-                source_url=r["admission_url"] or r["website"],
+                source_url=_charter_url(sid, year, fee["year"], fallback=fallback),
                 table="school_fee_range", row_id=f"{sid}:{fee['year']}",
-                note=f"校级区间（{fee['n_amounts'] or 0} 个收费项），具体专业收费以当年计划/章程为准",
+                note=note,
             ))
     return facts
 
@@ -320,7 +361,7 @@ def _admission_facts(con: sqlite3.Connection, sid: str, name: str,
 
 
 def _charter_facts(con: sqlite3.Connection, sid: str, name: str,
-                   question: str) -> list[dict[str, Any]]:
+                   question: str, year: int | None = None) -> list[dict[str, Any]]:
     q = question or ""
     cats: list[str] = []
     if any(k in q for k in ("体检", "色弱", "色盲", "色觉", "身体")):
@@ -350,15 +391,21 @@ def _charter_facts(con: sqlite3.Connection, sid: str, name: str,
     if like:
         cond = (cond + " OR " if cond else "") + "c.raw_text LIKE ?"
         params.append(like)
-    rows = con.execute(
-        "SELECT c.clause_id,c.category,c.value,c.raw_text,s.year,s.charter_id"
-        " FROM charter_clause c JOIN school_charter s ON s.charter_id=c.charter_id"
-        " WHERE s.school_id=? AND (" + cond + ")"
-        " ORDER BY s.year DESC, c.clause_id LIMIT 2", tuple(params)).fetchall()
+    sql = ("SELECT c.clause_id,c.category,c.value,c.raw_text,s.year,s.charter_id"
+           " FROM charter_clause c JOIN school_charter s ON s.charter_id=c.charter_id"
+           " WHERE s.school_id=? AND (" + cond + ")")
+    rows: list[sqlite3.Row] = []
+    if year:
+        rows = con.execute(sql + " AND s.year=? ORDER BY c.clause_id LIMIT 2",
+                           (*params, year)).fetchall()
+    if not rows:
+        rows = con.execute(sql + " ORDER BY s.year DESC, c.clause_id LIMIT 2",
+                           tuple(params)).fetchall()
     if not rows:
         return []
     meta = con.execute("SELECT website,admission_url FROM core_school WHERE school_id=?", (sid,)).fetchone()
-    url = (meta["admission_url"] or meta["website"]) if meta else None
+    fallback = (meta["admission_url"] or meta["website"]) if meta else None
+    url = _charter_url(sid, year, rows[0]["year"], fallback=fallback or ZJZS_URL)
     labels = {"physical": "体检要求", "single_subject": "单科要求", "language": "外语语种/口试",
               "tuition": "学费", "campus": "办学地点", "gender": "男女比例"}
     facts: list[dict[str, Any]] = []
@@ -370,13 +417,17 @@ def _charter_facts(con: sqlite3.Connection, sid: str, name: str,
         txt = txt.strip()
         if len(txt) > 140:
             txt = txt[:140] + "…"
+        note = "条款摘自高校招生章程；原文以高校本科招生网当年章程为准（库内第三方转载站不作为出处）"
+        if year and r["year"] != year:
+            note = (f"库内无 {year} 年该类章程条款记录，以下为 {r['year']} 年条款；"
+                    f"{year} 年请点开当年招生章程原文核对") + "；" + note
         facts.append(_fact(
             id=f"db:charter_clause:{r['clause_id']}",
-            title=f"{name} · 招生章程条款（{labels.get(r['category'], r['category'] or '录取规则')}）",
+            title=f"{name} · {r['year']} 年招生章程条款（{labels.get(r['category'], r['category'] or '录取规则')}）",
             value=txt, year=r["year"],
             org="高校招生章程（库内 charter_clause）",
             source_url=url, table="charter_clause", row_id=str(r["clause_id"]),
-            note="条款摘自高校招生章程；原文以高校本科招生网为准",
+            note=note,
         ))
     return facts
 
@@ -764,13 +815,14 @@ def find_schools(question: str) -> list[tuple[str, str]]:
 
 
 def _multi_school_facts(question: str, schools: list[tuple[str, str]]) -> list[dict[str, Any]]:
-    """多校对比：每校取基本登记 + 学费 + 学科评估 + 2026 一段录取概况，控制总条数。"""
+    """多校对比：每校取基本登记 + 学费 + 学科评估 + 最新一段录取概况，控制总条数。"""
     aspects = aspects_of(question) | {"fee", "discipline", "admission"}
+    y = _question_year(question)
     con = _conn()
     try:
         facts: list[dict[str, Any]] = []
         for sid, name in schools[:4]:
-            facts += _school_profile(con, sid, {"profile", "fee", "location"})
+            facts += _school_profile(con, sid, {"profile", "fee", "location"}, year=y)
             facts += _discipline_facts(con, sid, name)[:1]
             adm = _admission_facts(con, sid, name, question)
             # 多校对比只保留 2026 一段概况，避免明细淹没对比
@@ -792,7 +844,8 @@ def gather_general(question: str) -> list[dict[str, Any]]:
         if sid:
             con = _conn()
             try:
-                facts = _school_profile(con, sid, {"profile", "fee", "location"})
+                facts = _school_profile(con, sid, {"profile", "fee", "location"},
+                                        year=_question_year(question))
                 facts += _discipline_facts(con, sid, name)
                 facts += [f for f in _admission_facts(con, sid, name, question) if "招生计划" in f["title"]][:1]
             finally:
@@ -816,13 +869,14 @@ def gather(question: str) -> list[dict[str, Any]]:
     if len(schools) == 1:
         sid, name = schools[0]
         aspects = aspects_of(question)
+        y = _question_year(question)
         con = _conn()
         try:
-            facts = _school_profile(con, sid, aspects)
+            facts = _school_profile(con, sid, aspects, year=y)
             # 「XX怎么样」这类无具体主题的泛问：只给基本登记太单薄，补上学科与招生概况。
             if len(aspects) == 1 and any(k in (question or "") for k in ("怎么样", "怎样", "好不好", "如何", "介绍", "了解")):
                 aspects = aspects | {"discipline", "admission"}
-                facts = _school_profile(con, sid, aspects)
+                facts = _school_profile(con, sid, aspects, year=y)
             if "discipline" in aspects:
                 facts += _discipline_facts(con, sid, name)
             if "employment" in aspects:
@@ -833,7 +887,7 @@ def gather(question: str) -> list[dict[str, Any]]:
                     adm = [f for f in adm if "招生计划" in f["title"]][:1]
                 facts += adm
             if "gate" in aspects:
-                facts += _charter_facts(con, sid, name, question)
+                facts += _charter_facts(con, sid, name, question, year=y)
             if "life" in aspects:
                 facts += _life_facts(con, sid, name)
             return facts

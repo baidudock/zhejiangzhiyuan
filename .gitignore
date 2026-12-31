@@ -12,6 +12,7 @@ data/registry/*
 !data/registry/zjzs_source_ledger.json
 !data/registry/zjzs_source_ledger.csv
 !data/registry/parent_qa_review.json
+!data/registry/school_charter_originals.json
 
 # 小型规则 / 种子 JSON：代码运行需要，纳入版本管理（逐个白名单，勿用通配）
 !data/admit_detail_stats.json

@@ -26,8 +26,10 @@ from urllib.parse import urlparse
 
 ROOT = Path(__file__).resolve().parents[1]
 LEDGER_JSON = ROOT / "data" / "registry" / "zjzs_source_ledger.json"
+CHARTER_ORIGINALS_JSON = ROOT / "data" / "registry" / "school_charter_originals.json"
 _LEDGER_DOC: dict[str, Any] | None = None
 _LEDGER_CACHE: dict[str, dict[str, Any]] | None = None
+_CHARTER_ORIGINALS: dict[tuple[str, int], dict[str, Any]] | None = None
 
 # 官方（A 级）原文域名后缀/主机：只有这些域下的 URL 才可以称作「原文」。
 OFFICIAL_HOST_SUFFIXES: tuple[str, ...] = (
@@ -137,6 +139,37 @@ def ref_score_rank(year: int) -> dict[str, Any] | None:
 def ref_plan_policy(year: int) -> dict[str, Any] | None:
     """浙江省当年普通高校招生工作通知/实施方案原文（招生计划政策依据）。"""
     return ref_ledger_article_by(dataset="policy", kind="政策文件", year=year)
+
+
+def ref_school_charter_original(school_id: str, year: int | None) -> dict[str, Any] | None:
+    """按 (school_id, year) 取校方本科招生网当年普通高校招生章程原文页。
+
+    来源 = `data/registry/school_charter_originals.json`（由
+    tools/collect_school_charter_originals.py 逐页实测核对标题与正文要素）。
+    活库 school_charter.source_url 全为第三方 dxsbb.com，绝不作为原文引用；
+    未收录院校/年份返回 None，由调用方退回校方官网入口（entry）。
+    """
+    global _CHARTER_ORIGINALS
+    if _CHARTER_ORIGINALS is None:
+        try:
+            doc = json.loads(CHARTER_ORIGINALS_JSON.read_text(encoding="utf-8"))
+            _CHARTER_ORIGINALS = {
+                (str(r.get("school_id") or ""), int(r.get("year") or 0)): r
+                for r in doc.get("records", [])
+            }
+        except Exception:
+            _CHARTER_ORIGINALS = {}
+    r = _CHARTER_ORIGINALS.get((school_id, int(year or 0)))
+    if not r:
+        return None
+    url = str(r.get("url") or "").strip()
+    if not (url and is_official_url(url) and looks_like_article(url) and not is_third_party_url(url)):
+        return None
+    return make_citation(
+        title=str(r.get("title") or f"{r.get('school_name') or ''}{year}年普通高校招生章程"),
+        org=org_of(url) or "高校本科招生网", url=url, kind="original",
+        note="校方本科招生网当年普通高校招生章程原文，学费/体检/录取条款可逐条核对（经实测核对）",
+    )
 
 
 def qa_db_template(table: str, row_id: str = "", title: str = "", org: str = "",
