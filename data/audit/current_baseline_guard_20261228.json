@@ -1,0 +1,189 @@
+{
+  "generated_at": "2026-12-28T12:50:00+08:00",
+  "scope": [
+    "docs/架构设计/41-后续优先级路线图.md §6.1",
+    "docs/架构设计/42-数据库信息清单.md（关键口径文字，表行数/视图集合/§10 覆盖率由 BB95 主守）"
+  ],
+  "live_db": "data/gaokao.db (read-only)",
+  "note": "把 A/B 台账的 check.windows + 合成漂移自检模式推广到现行口径关键数字：文本断言与活库只读实测双重核对，防文档与活库任一方向漂移；不碰三张 vol 运行期表的精确相等（沿用 BB95 RUNTIME_GROW_TABLES 例外）。 2026-12-31 就业指标 P1 补过闸入库 1 条合规值（metric 520→521，见文档 63），基线随活库同步。",
+  "live_queries": {
+    "y1_units": "select count(*) from admit_record where year=2026 and batch='一段'",
+    "y1_forecast": "select count(*) from admit_record a join core_program p on p.program_id=a.program_id where a.year=2026 and a.batch='一段' and exists(select 1 from vol_rank_forecast f where f.lineage_key=p.lineage_key and f.target_year=2026 and f.batch='一段')",
+    "y1_press": "select count(*) from admit_record where year=2026 and batch='一段' and min_score=494 and min_rank is null",
+    "y1_no_peer": "select (select count(*) from admit_record where year=2026 and batch='一段') - (select count(*) from admit_record a join core_program p on p.program_id=a.program_id where a.year=2026 and a.batch='一段' and exists(select 1 from vol_rank_forecast f where f.lineage_key=p.lineage_key and f.target_year=2026 and f.batch='一段')) - (select count(*) from admit_record where year=2026 and batch='一段' and min_score=494 and min_rank is null)",
+    "y2_units": "select count(*) from admit_record where year=2026 and batch='二段'",
+    "y2_forecast": "select count(*) from admit_record a join core_program p on p.program_id=a.program_id where a.year=2026 and a.batch='二段' and exists(select 1 from vol_rank_forecast f where f.lineage_key=p.lineage_key and f.target_year=2026 and f.batch='二段')",
+    "metric": "select count(*) from ref_employment_metric",
+    "major_employment": "select count(*) from ref_major_employment",
+    "core_school": "select count(*) from core_school",
+    "tables_all": "select count(*) from sqlite_master where type='table'",
+    "tables_business": "select count(*) from sqlite_master where type='table' and name!='sqlite_sequence'",
+    "views": "select count(*) from sqlite_master where type='view'",
+    "discipline_reputation": "select count(*) from ref_discipline_reputation",
+    "school_location": "select count(*) from school_location",
+    "y2026_schools": "select count(distinct p.school_id) from admit_record a join core_program p on p.program_id=a.program_id where a.year=2026",
+    "y2026_no_website": "select count(distinct p.school_id) from admit_record a join core_program p on p.program_id=a.program_id join core_school s on s.school_id=p.school_id where a.year=2026 and (s.website is null or s.website='')"
+  },
+  "checks": [
+    {
+      "id": "BL-01",
+      "label": "文档 41 §6.1 一/二段预测覆盖率与压线残差",
+      "file": "docs/架构设计/41-后续优先级路线图.md",
+      "window": {
+        "start": "### 6.1 关键数字对照",
+        "required": [
+          "**17,315 / 18,543（93.4%）**",
+          "**6,351 / 7,237（87.8%）**",
+          "剩余 1,228 = 压线 1,140 + peer<2 的 88"
+        ],
+        "forbidden": [
+          "剩余 1,228 = 压线 1,228"
+        ]
+      },
+      "live": {
+        "y1_units": 18543,
+        "y1_forecast": 17315,
+        "y1_press": 1140,
+        "y1_no_peer": 88,
+        "y2_units": 7237,
+        "y2_forecast": 6351
+      }
+    },
+    {
+      "id": "BL-02",
+      "label": "文档 41 §6.1 就业指标与院校主档行数",
+      "file": "docs/架构设计/41-后续优先级路线图.md",
+      "window": {
+        "start": "### 6.1 关键数字对照",
+        "required": [
+          "**521**",
+          "**3,093**"
+        ],
+        "forbidden": [
+          "| **420** |",
+          "| **3,196** |"
+        ]
+      },
+      "live": {
+        "metric": 521,
+        "core_school": 3093
+      }
+    },
+    {
+      "id": "BL-03",
+      "label": "文档 41 §6.1 表/视图数与两张新增大表",
+      "file": "docs/架构设计/41-后续优先级路线图.md",
+      "window": {
+        "start": "### 6.1 关键数字对照",
+        "required": [
+          "**64（+`sqlite_sequence`）/ 32**",
+          "49,602 行",
+          "`school_location` 2,728 行"
+        ],
+        "forbidden": [
+          "**63（+`sqlite_sequence`）/ 32**"
+        ]
+      },
+      "live": {
+        "tables_all": 64,
+        "views": 32,
+        "discipline_reputation": 49602,
+        "school_location": 2728
+      }
+    },
+    {
+      "id": "BL-04",
+      "label": "文档 41 §6.1 2026 招生院校与军校官网留空",
+      "file": "docs/架构设计/41-后续优先级路线图.md",
+      "window": {
+        "start": "### 6.1 关键数字对照",
+        "required": [
+          "**1,709 校中 10 所无 `website`**",
+          "BB78 **不猜 URL 凑 100%**"
+        ],
+        "forbidden": [
+          "**1,709 校中 353 所无 `website`**"
+        ]
+      },
+      "live": {
+        "y2026_schools": 1709,
+        "y2026_no_website": 10
+      }
+    },
+    {
+      "id": "BL-05",
+      "label": "文档 41 §6.1 现行体检断言范围",
+      "file": "docs/架构设计/41-后续优先级路线图.md",
+      "window": {
+        "start": "### 6.1 关键数字对照",
+        "required": [
+          "**BB01–BB98d，全部 PASS，rc=0**"
+        ],
+        "forbidden": [
+          "**BB01–BB96，PASS 行 210，rc=0**"
+        ]
+      }
+    },
+    {
+      "id": "BL-06",
+      "label": "文档 42 §6 就业指标与专业级就业行数",
+      "file": "docs/架构设计/42-数据库信息清单.md",
+      "window": {
+        "start": "## 6. 就业、出路、声誉与身份",
+        "required": [
+          "| `ref_employment_metric` | 521 |",
+          "| `ref_major_employment` | 3,859 |",
+          "| `ref_discipline_reputation` | 49,602 |"
+        ],
+        "forbidden": [
+          "| `ref_employment_metric` | 420 |",
+          "| `ref_major_employment` | 3,530 |"
+        ]
+      },
+      "live": {
+        "metric": 521,
+        "major_employment": 3859,
+        "discipline_reputation": 49602
+      }
+    },
+    {
+      "id": "BL-07",
+      "label": "文档 42 头部业务表/视图数与 BB95 主守声明",
+      "file": "docs/架构设计/42-数据库信息清单.md",
+      "window": {
+        "start": "# 数据库信息清单（zhejiangzhiyuan）",
+        "required": [
+          "**63 张表 + 32 个视图**",
+          "BB95 守卫",
+          "三张运行期表除外"
+        ],
+        "forbidden": [
+          "**60 张表 + 32 个视图**"
+        ]
+      },
+      "live": {
+        "tables_business": 63,
+        "views": 32
+      }
+    },
+    {
+      "id": "BL-08",
+      "label": "文档 42 §12 使用口径速记（不可退化）",
+      "file": "docs/架构设计/42-数据库信息清单.md",
+      "window": {
+        "start": "## 12. 使用口径速记",
+        "required": [
+          "`<=750` 存分数",
+          "**无专业服从调剂**",
+          "一段/二段不得混算覆盖率",
+          "校级就业不能顶替专业级就业",
+          "样本 <10 标不足",
+          "体检 `NULL` 不等于无风险"
+        ],
+        "forbidden": [
+          "录取概率"
+        ]
+      }
+    }
+  ]
+}

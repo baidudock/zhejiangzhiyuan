@@ -1,0 +1,240 @@
+{
+  "generated_at": "2026-12-28T00:14:00+08:00",
+  "remediated_at": "2026-12-28T00:33:00+08:00",
+  "mode": "readonly_report_then_docs_sync",
+  "scope": [
+    "docs/架构设计/*.md (60)",
+    "README.md"
+  ],
+  "live_baseline": {
+    "tables": 64,
+    "views": 32,
+    "ref_employment_metric": 521,
+    "ref_major_employment": 3859,
+    "core_school": 3093,
+    "core_program": 128727,
+    "admit_record": 136654,
+    "admit_score_rank": 2921,
+    "vol_rank_forecast": 23666,
+    "school_location": 2728,
+    "year2026_schools": 1709,
+    "year2026_no_website": 10,
+    "status_total": 878,
+    "status_ok": 445,
+    "status_autoclosed": 366,
+    "status_no_pdf_link": 45,
+    "status_pdf_error": 11,
+    "status_duplicate_covered": 11,
+    "terminal_captcha_gate": 15,
+    "healthcheck": "BB01-BB98d all PASS, rc=0",
+    "authority_audit": "0 errors / 0 warnings"
+  },
+  "class_a_current_stale": [
+    {
+      "id": "A1",
+      "file": "docs/架构设计/19-踩坑清单.md",
+      "line": 12,
+      "stale": "BB01–BB34，135 条断言",
+      "current": "BB01–BB98d，条数以当前 healthcheck --strict 输出为准",
+      "priority": "high",
+      "status": "SYNCED",
+      "resolution": "已改为 BB01–BB98d，rc=0 方可放行",
+      "check": {
+        "windows": [
+          {
+            "match": "与之配套的**铁律**",
+            "required": [
+              "现行 **BB01–BB98d**",
+              "rc=0 方可放行"
+            ],
+            "forbidden": [
+              "BB01–BB34",
+              "135 条断言"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A2",
+      "file": "docs/架构设计/19-踩坑清单.md",
+      "line": 1246,
+      "stale": "AU 基线 + BB01–BB78，共 182 条",
+      "current": "AU 基线 + BB01–BB98d",
+      "priority": "high",
+      "status": "SYNCED",
+      "resolution": "关联文件表已改为 AU 基线 + BB01–BB98d",
+      "check": {
+        "windows": [
+          {
+            "match": "不可能性断言（AU 基线",
+            "required": [
+              "AU 基线 + **BB01–BB98d**"
+            ],
+            "forbidden": [
+              "BB01–BB78",
+              "共 182 条"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A3",
+      "file": "docs/架构设计/43-信息聚类与AI呈现框架.md",
+      "lines": "180-184",
+      "stale": "ref_employment_metric 420 行；就业报告状态 437 条（ok 370、无 PDF 44、PDF 错 10、图片 PDF 2、24 阻断）",
+      "current": "metric 520 行；status 878（ok 445 / autoclosed 366 / no_pdf_link 45 / pdf_error 11 / duplicate_covered 11；captcha_gate 15）",
+      "priority": "high",
+      "status": "SYNCED",
+      "resolution": "§6 标题与正文已同步现行值并括注 12-17 开工前值",
+      "check": {
+        "windows": [
+          {
+            "start": "## 6. 当前基线",
+            "required": [
+              "**521 行**",
+              "**878 条**",
+              "BB78"
+            ],
+            "forbidden": [
+              "**420 行**",
+              "**437 条**",
+              "metric 420 行",
+              "就业报告状态 437 条"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A4",
+      "file": "docs/架构设计/41-后续优先级路线图.md",
+      "line": 207,
+      "stale": "# 当前 176 条 PASS（含 BB01–BB71）",
+      "current": "制定时 176 条 PASS；现行 BB01–BB98d 见 §6.1",
+      "priority": "medium",
+      "status": "SYNCED",
+      "resolution": "§5 注释已改「制定时」并指向 §6.1；核对用内容锚点抗行号漂移",
+      "check": {
+        "windows": [
+          {
+            "match": "python tools/healthcheck.py --strict",
+            "required": [
+              "# 制定时 176 条 PASS（BB01–BB71）；现行 BB01–BB98d 见 §6.1"
+            ],
+            "forbidden": [
+              "# 当前 176 条 PASS"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "A5",
+      "file": "docs/架构设计/56-多会话统筹与数据功能检测策略.md",
+      "lines": "22,44",
+      "stale": "BB01–BB97",
+      "current": "BB01–BB98d",
+      "priority": "medium",
+      "status": "SYNCED",
+      "resolution": "两处已改为 BB01–BB98d",
+      "check": {
+        "windows": [
+          {
+            "match": "**架构治理 / CI**",
+            "required": [
+              "BB01–BB98d"
+            ],
+            "forbidden": [
+              "BB01–BB97"
+            ]
+          },
+          {
+            "match": "| L1 数据不变量 |",
+            "required": [
+              "BB01–BB98d"
+            ],
+            "forbidden": [
+              "BB01–BB97"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "class_b_inline_note": [
+    {
+      "id": "B1",
+      "file": "docs/架构设计/41-后续优先级路线图.md",
+      "lines": "172-173",
+      "stale": "353 所无 website / 浙江本地校 72 所无 G-06 源",
+      "current": "10 所军校留空（BB78）；§3.3 已加注「制定时数字，现行见 §6.1」",
+      "priority": "low",
+      "status": "NOTED",
+      "resolution": "§3.3 段首已加注现行指针，保留制定时原文",
+      "check": {
+        "windows": [
+          {
+            "start": "### 3.3 院校官网缺口",
+            "required": [
+              "以下为 2026-12-13 制定时数字",
+              "现行官网缺口见 §6.1",
+              "BB78"
+            ],
+            "forbidden": [
+              "现行 353 所无"
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "class_c_historical_keep": [
+    "docs/架构设计/44-架构评审报告.md §1.2/§4（12-19 评审时点 60 表 / BB01–BB95）",
+    "docs/架构设计/43-信息聚类与AI呈现框架.md §8 执行记录（12-17 阶段流水）",
+    "docs/架构设计/22/21/23/28/29/30/32/34 各阶段验收 BB01–BBxx",
+    "docs/架构设计/40-人工过闸清单.md §1–§58 与 docs/57 逐次写库流水"
+  ],
+  "self_check_fix": {
+    "issue": "文档 40 出现两个 §59（并行线 BB98 节与本工作线上轮差异清单）",
+    "fix": "本工作线一节改编号 §60；同步文档 41 引用 §40–§60 与 MEMORY.md",
+    "untouched": "并行线 §59 BB98 编号与内容未动"
+  },
+  "ui": {
+    "page": "/verify",
+    "api": "/api/verify/docs-stale",
+    "filters": [
+      "cls=A|B|C",
+      "keyword"
+    ],
+    "modes": [
+      "人工筛选",
+      "AI 辅助解读（仅依据本台账，不查活库、不替代权威门禁）"
+    ]
+  },
+  "guard_check": {
+    "script": "tools/test_docs_stale_sync.py",
+    "report": "data/audit/docs_stale_sync_check.json",
+    "verify_all": "ALIGNMENT_TESTS（--tier core 与 --tier full 均执行，L2 alignment）",
+    "rules_in_ledger": "A/B 条目的 check.windows（match/start 内容锚点 + required/forbidden）",
+    "synthetic_drift": "逐条删改 required / 注入 forbidden，校验器必须报错",
+    "baseline": {
+      "ledger": "data/audit/current_baseline_guard_20261228.json",
+      "scope": "文档 41 §6.1 与文档 42 关键数字（BL-01–BL-08），文本 + 活库只读实测双重核对",
+      "live_rules": 19,
+      "note": "文档 42 表行数/视图集合/§10 覆盖率仍由 BB95 主守；沿用 RUNTIME_GROW_TABLES 例外"
+    }
+  },
+  "changed_files_this_round": [
+    "docs/架构设计/19-踩坑清单.md（A1/A2）",
+    "docs/架构设计/43-信息聚类与AI呈现框架.md（A3）",
+    "docs/架构设计/41-后续优先级路线图.md（A4/B1）",
+    "docs/架构设计/56-多会话统筹与数据功能检测策略.md（A5）",
+    "webapp/main.py（新增 /api/verify/docs-stale）",
+    "webapp/static/verify.html（新增巡检卡 + 人工/AI 切换 + BB01–BB98d）",
+    "data/audit/docs_stale_numbers_20261228.{md,json}（状态更新）",
+    ".workbuddy-ai/memory/2026-12-28.md（日志追加）"
+  ],
+  "db_written": false
+}

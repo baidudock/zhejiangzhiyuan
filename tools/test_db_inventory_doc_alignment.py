@@ -494,8 +494,10 @@ def synthetic_selftest(doc_text: str, inv: dict, tables: dict[str, int],
                   doc_text)
     if m:
         cur = int(m.group(2).replace(",", ""))
+        # 活库运行期表持续增长（活库 ≥ 文档），合成「文档高报」须高于 max(活库, 文档)
+        over = max(int(tables.get("vol_plan_slot", 0)), cur) + 1
         must_catch("运行期表文档高报",
-                   doc_text[:m.start(2)] + f"{cur + 1:,}" + doc_text[m.end(2):], inv)
+                   doc_text[:m.start(2)] + f"{over:,}" + doc_text[m.end(2):], inv)
     else:
         ok(False, "合成漂移自检找不到 vol_plan_slot 文档行，无法验证运行期表高报")
     # ⑬ 运行期表活库正常增长（+1 画像 / +1 方案 / +80 槽位）不得误报

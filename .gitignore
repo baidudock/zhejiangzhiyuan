@@ -32,6 +32,13 @@ data/employment/*
 !data/employment/s1_nju2023_applied_20261225.json
 !data/employment/s4_s7_applied_20261225.json
 
+# 跨文档过期数字巡检台账与现行口径基线守卫：core L2 守卫与 /verify 巡检卡片只读消费，随仓库分发
+!data/audit/
+data/audit/*
+!data/audit/docs_stale_numbers_20261228.json
+!data/audit/docs_stale_numbers_20261228.md
+!data/audit/current_baseline_guard_20261228.json
+
 # 数据库与快照
 *.db
 *.db-wal
