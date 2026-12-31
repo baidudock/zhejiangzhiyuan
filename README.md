@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-1.x-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![SQLite](https://img.shields.io/badge/SQLite-single--file-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
-[![Docs](https://img.shields.io/badge/设计文档-63%20篇-blue)](#文档索引)
+[![Docs](https://img.shields.io/badge/设计文档-64%20篇-blue)](#文档索引)
 [![Free](https://img.shields.io/badge/收费-核心功能永久免费-brightgreen)](#关于收费)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
 
@@ -137,7 +137,7 @@ tools/                  巡检、验收与修复（121 个脚本）
 ├── test_parent_perspective.py  家长视角表述诚实性回归
 └── README.md             各脚本用途与幂等性说明
 
-docs/架构设计/          63 篇架构决策 / 落地报告 / 踩坑清单（另有 1 份 HTML 总览）
+docs/架构设计/          64 篇架构决策 / 落地报告 / 踩坑清单（另有 1 份 HTML 总览）
 data/                   本地数据（不入库，见下节）
 ```
 
@@ -205,7 +205,7 @@ python tools/test_parent_perspective.py               # 表述诚实性（与数
 
 ## 文档索引
 
-设计文档在 `docs/架构设计/`，共 63 篇。建议按这个顺序读：
+设计文档在 `docs/架构设计/`，共 64 篇。建议按这个顺序读：
 
 | 文档 | 内容 |
 |---|---|
@@ -226,6 +226,7 @@ python tools/test_parent_perspective.py               # 表述诚实性（与数
 | `56-多会话统筹与数据功能检测策略.md` | 各并行工作线未完成事项与协作关系 + 统一检测门禁 `tools/verify_all.py`（退出码/输出双判定、四类结果、逻辑摘要只读保证、/verify 界面、双层护栏 CI `--tier ci` + 每日定时 `--tier core`） |
 | `57-G19未决三项拍板结论（2026-12-24）.md` | 3 组同源冲突 + 2 条需回原件 + 8/31 口径逐项证据与采纳/暂缓裁决（采纳 6 / 暂缓 0；方案 B 消除 8/31 双标，K1 2 动作 + 6 采纳值全链入库 510→516；§3.7 陈旧拒收 #3 南京大学 55.42 标注入库 516→517；§3.9 陈旧拒收 #4 广西大学 19.22（8/31 标注）+ #7 北京科技大学 97.41（年终）入库 518→520；带 `caliber_tag` 标注；台账 `/g19`） |
 | `63-就业指标P1跟进（近两届补过闸·待拍板13条处置·库内口径审计）.md` | 近两届 60 份年报补过闸（191→18，upsert 0 新增）；待拍板 13 条处置（入库 1 条月收入 5048，重试 1 校成功，7 拒收 4 验证码受阻）；库内 148 行审计 A 67/B 24/C 18，隔离与放行待拍板 |
+| `64-受阻就业年报近届重探（验证码闸8·暂不公布3·失效链6）.md` | 近届 26 行受阻年报重探：8 行实为博达 CMS 验证码闸（新识别 5 行）、3 行官网明示暂不公开（终态）、6 行链接失效/下架、其余技术性受阻；零写库 |
 | `62-浙江省属本科高校一流本科专业建设点名单落地（ZJ专项·首批2所）.md` | 浙江省属本科高校走校方自公布路径：首批 2 所 68 行（浙江工商大学分送 PDF 57 + 丽水学院教务处表 11），含「先省后国」升级口径与剩余 58 所定位难点 |
 | `17-80志愿引擎落地报告.md` | 冲稳保分档与槽位编排 |
 | `23`–`28` | 批次维度、体检结构化、二段边界、单科门槛作用域 |
