@@ -389,8 +389,8 @@ RECORDS: list[dict[str, Any]] = [
         "file_url": None, "local_path": None, "format": "html",
         "years": [2021], "segments": ["一段", "二段"], "dataset": "policy",
         "batches": [], "manual_batches": [],
-        "usage": "2021 普通类一段线495、二段线266原文依据（对应 admit_control_line；特控线589活库未收录）",
-        "note": "2026-12-31 已核对正文页一段/二段分数与活库一致。",
+        "usage": "2021 普通类一段线495、二段线266、特控线589原文依据（本条仅登记考试院原文供查证，不改写入库血缘）",
+        "note": "2026-12-31 已核对正文页：一段线495与活库一致，二段线原文266而活库 admit_control_line 为280，特控线589活库未收录；差异已列入人工复核，未擅改活库。",
     },
     {
         "source_id": "ZJZS-POLICY-LINE-2022",

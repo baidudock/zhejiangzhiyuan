@@ -14,6 +14,7 @@ import argparse
 import html
 import json
 import re
+import sqlite3
 import sys
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -35,9 +36,18 @@ SITES = [
     ("S4133010343", "温州医科大学", "http://zhaosheng.wmu.edu.cn/zszc.htm"),
     ("S4133010338", "浙江理工大学", "http://zs.zstu.edu.cn/"),
     ("S4133010341", "浙江农林大学", "http://zs.zafu.edu.cn/"),
+    ("S4133013637", "温州商学院", "https://zsw.wzbc.edu.cn/Col/Col388/Index.aspx"),
+    ("S4133012792", "浙江越秀外国语学院", "https://zs.zyufl.edu.cn/1253/list.htm"),
+    ("S4133013022", "浙大宁波理工学院", "https://zsw.nbt.edu.cn/bkzn/zszc2.htm"),
+    ("S4133010340", "浙江海洋大学", "http://zs.zjou.edu.cn/"),
+    ("S4133010352", "丽水学院", "https://zsw.lsu.edu.cn/"),
+    ("S4133010354", "嘉兴大学", "http://zsb.zjxu.edu.cn/"),
+    ("S4133010344", "浙江中医药大学", "https://zsb.zcmu.edu.cn/"),
 ]
 
-_EXCLUDE = ("三位一体", "综合评价", "提前招生", "高职提前", "单独考试")
+# school_id 与校名由 _verify_school_ids() 对照活库 core_school 校验，防止 ID 漂移。
+_EXCLUDE = ("三位一体", "综合评价", "提前招生", "高职提前", "单独考试",
+            "艺术类", "退役大学生士兵", "专升本")
 _BODY_KEYWORDS = ("学费", "体检", "录取")
 
 
@@ -55,7 +65,19 @@ def _now() -> str:
     return datetime.now(timezone(timedelta(hours=8))).isoformat(timespec="seconds")
 
 
+def _verify_school_ids() -> None:
+    con = sqlite3.connect(f"file:{ROOT / 'data' / 'gaokao.db'}?mode=ro", uri=True)
+    try:
+        for sid, name, _page in SITES:
+            row = con.execute("SELECT name FROM core_school WHERE school_id=?", (sid,)).fetchone()
+            if not row or row[0] != name:
+                raise RuntimeError(f"school_id/name mismatch: {sid} {name} -> {row}")
+    finally:
+        con.close()
+
+
 def collect() -> list[dict]:
+    _verify_school_ids()
     found: dict[tuple[str, int], dict] = {}
     for sid, name, page in SITES:
         try:
@@ -72,7 +94,7 @@ def collect() -> list[dict]:
             year = int(m.group(1))
             if not (2021 <= year <= 2026):
                 continue
-            if name not in text or "普通高校招生章程" not in text:
+            if name not in text or "招生章程" not in text:
                 continue
             if any(k in text for k in _EXCLUDE):
                 continue
@@ -89,7 +111,7 @@ def collect() -> list[dict]:
             if not all(k in plain for k in _BODY_KEYWORDS):
                 print(f"SKIP {name} {year} 正文缺少章程要素：{url}")
                 continue
-            title = f"{name}{year}年普通高校招生章程"
+            title = f"{name}{year}年{'普通高校' if '普通高校' in text else ''}招生章程"
             found[(sid, year)] = {
                 "school_id": sid, "school_name": name, "year": year,
                 "url": url, "title": title,

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updated_at": "2026-12-31T11:10:20+08:00",
+  "updated_at": "2026-12-31T12:21:56+08:00",
   "basis": "tools/collect_school_charter_originals.py 实测核对校方本科招生网普通高校招生章程正文",
   "note": "仅收录校方 .edu.cn 具体文章页且正文含学费/体检/录取三要素；未收录院校按官网入口如实标注，不用第三方站顶替。",
   "records": [
@@ -11,7 +11,25 @@
       "url": "http://zs.zstu.edu.cn/info/1034/4074.htm",
       "title": "浙江理工大学2026年普通高校招生章程",
       "source_title": "浙江理工大学2026年普通高校招生章程",
-      "verified_at": "2026-12-31T11:10:19+08:00"
+      "verified_at": "2026-12-31T12:21:48+08:00"
+    },
+    {
+      "school_id": "S4133010340",
+      "school_name": "浙江海洋大学",
+      "year": 2025,
+      "url": "http://zs.zjou.edu.cn/info/1010/6631.htm",
+      "title": "浙江海洋大学2025年普通高校招生章程",
+      "source_title": "浙江海洋大学2025年普通高校招生章程",
+      "verified_at": "2026-12-31T12:21:53+08:00"
+    },
+    {
+      "school_id": "S4133010340",
+      "school_name": "浙江海洋大学",
+      "year": 2026,
+      "url": "http://zs.zjou.edu.cn/info/1010/7120.htm",
+      "title": "浙江海洋大学2026年普通高校招生章程",
+      "source_title": "浙江海洋大学2026年普通高校招生章程",
+      "verified_at": "2026-12-31T12:21:52+08:00"
     },
     {
       "school_id": "S4133010341",
@@ -20,7 +38,7 @@
       "url": "http://zs.zafu.edu.cn/info/1050/5046.htm",
       "title": "浙江农林大学2026年普通高校招生章程",
       "source_title": "03 2026-06 浙江农林大学2026年普通高校招生章程",
-      "verified_at": "2026-12-31T11:10:20+08:00"
+      "verified_at": "2026-12-31T12:21:49+08:00"
     },
     {
       "school_id": "S4133010343",
@@ -29,7 +47,7 @@
       "url": "http://zhaosheng.wmu.edu.cn/info/3159/16881.htm",
       "title": "温州医科大学2025年普通高校招生章程",
       "source_title": "2025-05 16 温州医科大学2025年普通高校招生章程",
-      "verified_at": "2026-12-31T11:10:19+08:00"
+      "verified_at": "2026-12-31T12:21:48+08:00"
     },
     {
       "school_id": "S4133010343",
@@ -38,7 +56,25 @@
       "url": "http://zhaosheng.wmu.edu.cn/info/3159/17412.htm",
       "title": "温州医科大学2026年普通高校招生章程",
       "source_title": "2026-05 21 温州医科大学2026年普通高校招生章程",
-      "verified_at": "2026-12-31T11:10:19+08:00"
+      "verified_at": "2026-12-31T12:21:48+08:00"
+    },
+    {
+      "school_id": "S4133010344",
+      "school_name": "浙江中医药大学",
+      "year": 2026,
+      "url": "https://zsb.zcmu.edu.cn/info/1074/4954.htm",
+      "title": "浙江中医药大学2026年普通高校招生章程",
+      "source_title": "浙江中医药大学2026年普通高校招生章程",
+      "verified_at": "2026-12-31T12:21:56+08:00"
+    },
+    {
+      "school_id": "S4133010345",
+      "school_name": "浙江师范大学",
+      "year": 2021,
+      "url": "https://zs.zjnu.edu.cn/2021/0526/c6885a359837/page.htm",
+      "title": "浙江师范大学2021年招生章程",
+      "source_title": "05.26 2021 浙江师范大学2021年招生章程 详情+",
+      "verified_at": "2026-12-31T12:21:47+08:00"
     },
     {
       "school_id": "S4133010345",
@@ -47,7 +83,7 @@
       "url": "https://zs.zjnu.edu.cn/2022/0530/c6885a396203/page.htm",
       "title": "浙江师范大学2022年普通高校招生章程",
       "source_title": "05.30 2022 浙江师范大学2022年普通高校招生章程 详情+",
-      "verified_at": "2026-12-31T11:10:16+08:00"
+      "verified_at": "2026-12-31T12:21:46+08:00"
     },
     {
       "school_id": "S4133010345",
@@ -56,7 +92,7 @@
       "url": "https://zs.zjnu.edu.cn/2023/0510/c6885a438121/page.htm",
       "title": "浙江师范大学2023年普通高校招生章程",
       "source_title": "05.10 2023 浙江师范大学2023年普通高校招生章程 详情+",
-      "verified_at": "2026-12-31T11:10:16+08:00"
+      "verified_at": "2026-12-31T12:21:45+08:00"
     },
     {
       "school_id": "S4133010345",
@@ -65,7 +101,7 @@
       "url": "https://zs.zjnu.edu.cn/2024/0517/c6885a467849/page.htm",
       "title": "浙江师范大学2024年普通高校招生章程",
       "source_title": "05.12 2024 浙江师范大学2024年普通高校招生章程 详情+",
-      "verified_at": "2026-12-31T11:10:15+08:00"
+      "verified_at": "2026-12-31T12:21:44+08:00"
     },
     {
       "school_id": "S4133010345",
@@ -74,7 +110,7 @@
       "url": "https://zs.zjnu.edu.cn/2025/0515/c6885a518162/page.htm",
       "title": "浙江师范大学2025年普通高校招生章程",
       "source_title": "05.16 2025 浙江师范大学2025年普通高校招生章程 详情+",
-      "verified_at": "2026-12-31T11:10:15+08:00"
+      "verified_at": "2026-12-31T12:21:44+08:00"
     },
     {
       "school_id": "S4133010345",
@@ -83,7 +119,16 @@
       "url": "https://zs.zjnu.edu.cn/2026/0520/c6885a554709/page.htm",
       "title": "浙江师范大学2026年普通高校招生章程",
       "source_title": "05.21 2026 浙江师范大学2026年普通高校招生章程 详情+",
-      "verified_at": "2026-12-31T11:10:15+08:00"
+      "verified_at": "2026-12-31T12:21:44+08:00"
+    },
+    {
+      "school_id": "S4133010354",
+      "school_name": "嘉兴大学",
+      "year": 2026,
+      "url": "http://zsb.zjxu.edu.cn/info/10443/86774.htm",
+      "title": "嘉兴大学2026年普通高校招生章程",
+      "source_title": "嘉兴大学2026年普通高校招生章程 嘉兴大学2026年普通高校招生章程一、院校全称嘉兴大学二、校址梁林校区，浙江省嘉兴市广穹路899号。平湖校区，浙江省平湖市宏建路888号。...",
+      "verified_at": "2026-12-31T12:21:55+08:00"
     },
     {
       "school_id": "S4133011482",
@@ -92,7 +137,7 @@
       "url": "https://zs.zufe.edu.cn/info/1075/4596.htm",
       "title": "浙江财经大学2025年普通高校招生章程",
       "source_title": "浙江财经大学2025年普通高校招生章程",
-      "verified_at": "2026-12-31T11:10:16+08:00"
+      "verified_at": "2026-12-31T12:21:47+08:00"
     },
     {
       "school_id": "S4133011482",
@@ -101,7 +146,7 @@
       "url": "https://zs.zufe.edu.cn/info/1075/4746.htm",
       "title": "浙江财经大学2026年普通高校招生章程",
       "source_title": "浙江财经大学2026年普通高校招生章程",
-      "verified_at": "2026-12-31T11:10:16+08:00"
+      "verified_at": "2026-12-31T12:21:47+08:00"
     },
     {
       "school_id": "S4133011646",
@@ -110,7 +155,7 @@
       "url": "http://zsb.nbu.edu.cn/info/1012/3405.htm",
       "title": "宁波大学2025年普通高校招生章程",
       "source_title": "宁波大学2025年普通高校招生章程",
-      "verified_at": "2026-12-31T11:10:18+08:00"
+      "verified_at": "2026-12-31T12:21:47+08:00"
     },
     {
       "school_id": "S4133011646",
@@ -119,7 +164,79 @@
       "url": "http://zsb.nbu.edu.cn/info/1012/3986.htm",
       "title": "宁波大学2026年普通高校招生章程",
       "source_title": "宁波大学2026年普通高校招生章程",
-      "verified_at": "2026-12-31T11:10:18+08:00"
+      "verified_at": "2026-12-31T12:21:47+08:00"
+    },
+    {
+      "school_id": "S4133012792",
+      "school_name": "浙江越秀外国语学院",
+      "year": 2025,
+      "url": "https://zs.zyufl.edu.cn/2025/0516/c1253a74919/page.htm",
+      "title": "浙江越秀外国语学院2025年普通高校招生章程",
+      "source_title": "浙江越秀外国语学院2025年普通高校招生章程",
+      "verified_at": "2026-12-31T12:21:52+08:00"
+    },
+    {
+      "school_id": "S4133012792",
+      "school_name": "浙江越秀外国语学院",
+      "year": 2026,
+      "url": "https://zs.zyufl.edu.cn/2026/0521/c1253a82392/page.htm",
+      "title": "浙江越秀外国语学院2026年普通高校招生章程",
+      "source_title": "浙江越秀外国语学院2026年普通高校招生章程",
+      "verified_at": "2026-12-31T12:21:52+08:00"
+    },
+    {
+      "school_id": "S4133013022",
+      "school_name": "浙大宁波理工学院",
+      "year": 2024,
+      "url": "https://zsw.nbt.edu.cn/info/1033/3353.htm",
+      "title": "浙大宁波理工学院2024年普通高校招生章程",
+      "source_title": "浙大宁波理工学院2024年普通高校招生章程",
+      "verified_at": "2026-12-31T12:21:52+08:00"
+    },
+    {
+      "school_id": "S4133013022",
+      "school_name": "浙大宁波理工学院",
+      "year": 2025,
+      "url": "https://zsw.nbt.edu.cn/info/1033/3425.htm",
+      "title": "浙大宁波理工学院2025年普通高校招生章程",
+      "source_title": "浙大宁波理工学院2025年普通高校招生章程",
+      "verified_at": "2026-12-31T12:21:52+08:00"
+    },
+    {
+      "school_id": "S4133013022",
+      "school_name": "浙大宁波理工学院",
+      "year": 2026,
+      "url": "https://zsw.nbt.edu.cn/info/1033/7051.htm",
+      "title": "浙大宁波理工学院2026年普通高校招生章程",
+      "source_title": "浙大宁波理工学院2026年普通高校招生章程",
+      "verified_at": "2026-12-31T12:21:52+08:00"
+    },
+    {
+      "school_id": "S4133013637",
+      "school_name": "温州商学院",
+      "year": 2024,
+      "url": "https://zsw.wzbc.edu.cn/Art/Art_388/Art_388_124903.aspx",
+      "title": "温州商学院2024年普通高校招生章程",
+      "source_title": "温州商学院2024年普通高校招生章程",
+      "verified_at": "2026-12-31T12:21:51+08:00"
+    },
+    {
+      "school_id": "S4133013637",
+      "school_name": "温州商学院",
+      "year": 2025,
+      "url": "https://zsw.wzbc.edu.cn/Art/Art_388/Art_388_131000.aspx",
+      "title": "温州商学院2025年普通高校招生章程",
+      "source_title": "温州商学院2025年普通高校招生章程",
+      "verified_at": "2026-12-31T12:21:51+08:00"
+    },
+    {
+      "school_id": "S4133013637",
+      "school_name": "温州商学院",
+      "year": 2026,
+      "url": "https://zsw.wzbc.edu.cn/Art/Art_388/Art_388_138743.aspx",
+      "title": "温州商学院2026年普通高校招生章程",
+      "source_title": "温州商学院2026年普通高校招生章程",
+      "verified_at": "2026-12-31T12:21:50+08:00"
     }
   ]
 }

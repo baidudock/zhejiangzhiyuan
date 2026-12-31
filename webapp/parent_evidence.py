@@ -890,6 +890,21 @@ def gather(question: str) -> list[dict[str, Any]]:
                 facts += _charter_facts(con, sid, name, question, year=y)
             if "life" in aspects:
                 facts += _life_facts(con, sid, name)
+            # 明确索取某年招生章程原文时，直接附校方当年原文页（只给可点开链接，不编造条款）
+            if y and "章程" in (question or ""):
+                orig = C.ref_school_charter_original(sid, y)
+                if orig:
+                    url = orig["source_url"]
+                    if not any((f.get("source_url") or "") == url for f in facts):
+                        facts.append(_fact(
+                            id=f"db:school_charter_original:{sid}:{y}",
+                            title=f"{name} · {y} 年普通高校招生章程原文",
+                            value=f"请点开校方本科招生网 {y} 年招生章程原文核对完整条款",
+                            year=y, org=orig.get("org") or "高校本科招生网",
+                            source_url=url, table="school_charter_original",
+                            row_id=f"{sid}:{y}",
+                            note="校方当年招生章程原文页，供核对学费、体检、录取规则等全部条款",
+                        ))
             return facts
         finally:
             con.close()

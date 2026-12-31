@@ -734,14 +734,25 @@ def answer(question: str, plan_id: str | None = None, use_ai: bool = True,
                             matched_by="evidence", source_kind="evidence")
         return _matched(q, item["answer"], item["sources"], item, plan_id, matched_by=how)
 
-    # 点名院校的「事实型」问题（学费/就业/学科/录取位次/地点）优先走库内证据：
-    # 比通用规则更具体，且每条事实带出处。门槛/退档等政策问题仍由规则库逐字回答。
+    # 点名院校的「事实型」问题（学费/就业/学科/录取位次/地点）优先走库内证据；
+    # 点名院校 + 明确年份 + 章程条款类门槛词（体检/单科/外语/转专业等）也优先走
+    # 当年招生章程条款证据，以便挂对应年份校方章程原文。退档等通用政策仍由规则库逐字回答。
     # 注意：证据检索本身不依赖模型（界面查询优先）；use_ai 只控制是否让模型改写表述。
     sid, _sname = parent_evidence.find_school(q)
     if sid:
         aspects = parent_evidence.aspects_of(q)
-        if aspects & {"fee", "employment", "discipline", "admission", "location", "life"}:
+        y = parent_evidence._question_year(q)
+        gate_year = bool(
+            y and "gate" in aspects
+            and any(k in q for k in ("体检", "色弱", "色盲", "色觉", "单科", "外语", "语种",
+                                     "口试", "转专业", "录取规则", "调剂", "男女", "章程",
+                                     "专业级差", "分数优先"))
+        )
+        if (aspects & {"fee", "employment", "discipline", "admission", "location", "life"}) or gate_year:
             facts = parent_evidence.gather(q)
+            if gate_year:
+                facts = [f for f in facts
+                         if f["table"] in ("charter_clause", "school_charter_original")]
             # 只有基本登记信息时（如「XX怎么样」），若问题不是在问院校本身则不算证据命中
             if any("院校基本登记信息" not in f["title"] for f in facts):
                 res = parent_ai.answer(q, model=eff_model, facts=facts)

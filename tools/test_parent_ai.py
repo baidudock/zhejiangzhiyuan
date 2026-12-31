@@ -346,6 +346,23 @@ def main() -> int:
        and "浙江工业大学" in gdot["answer"] and "杭州电子科技大学" in gdot["answer"],
        "多校对比问题两所学校信息都出现")
 
+    # ---------- 11. 点名院校 + 年份 + 门槛类问题优先走当年校方章程原文，且模板不误降级 ----------
+    for qn, marker, ask_year in [
+        ("2025年浙江师范大学体检要求", "c6885a518162", "2025"),
+        ("2024年温州商学院录取规则", "Art_388_124903", "2024"),
+        ("2025年宁波大学单科要求", "info/1012/3405.htm", "2025"),
+    ]:
+        r = parent_qa.answer(qn, use_ai=False)
+        ok(r.get("matched_by") == "evidence" and r.get("source_kind") == "evidence",
+           f"「{qn}」优先走校方章程条款证据，不被规则库抢答")
+        ok(not r.get("degraded") and r.get("validation", {}).get("ok") is True,
+           f"「{qn}」确定性模板通过后置校验，不降级为结构化证据")
+        ok(any(c.get("kind") == "original" and marker in (c.get("source_url") or "")
+               for c in r.get("citations", [])),
+           f"「{qn}」挂当年校方章程原文 {marker}")
+        ok(f"库内无 {ask_year} 年" in r["answer"] and "请点开当年招生章程原文核对" in r["answer"],
+           f"「{qn}」对外明示条款年份回落口径，不把其他年条款冒充当年")
+
     gen_idx = (ROOT / "webapp" / "static" / "index.html").read_text(encoding="utf-8")
     ok("source_kind === 'general'" in gen_idx and "AI 通用参考" in gen_idx,
        "首页展示「AI 通用参考」标注")

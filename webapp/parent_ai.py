@@ -84,19 +84,40 @@ def _mentioned_schools(text: str) -> list[str]:
     return found
 
 
+def _flatten(text: Any) -> str:
+    """把证据文本压成单句，避免正文里的句号把 [证据N] 切到下一句导致校验误判。"""
+    return re.sub(r"[\r\n。]+", "；", str(text or "")).strip()
+
+
+def _public_caveat(f: dict[str, Any]) -> str:
+    """问题年份在库内无记录、如实回落到其他年份时，把口径提示明示给提问者。"""
+    note = str(f.get("note") or "")
+    if not note.startswith("库内无 "):
+        return ""
+    parts: list[str] = []
+    for seg in re.split(r"[；;]", note):
+        if any(k in seg for k in ("条款摘自", "原文以高校本科招生网", "校级区间", "第三方转载站")):
+            break
+        if seg.strip():
+            parts.append(seg.strip())
+    return f"（{'；'.join(parts)}）" if parts else ""
+
+
 def render_deterministic(question: str, facts: list[dict[str, Any]], school: str) -> str:
     head = f"关于{school}，" if school else ""
     parts = [f"{head}从库内与权威来源查到 {len(facts)} 条可核验记录："]
     for i, f in enumerate(facts, 1):
+        caveat = _public_caveat(f)
         if f["tier"] == "C":
-            parts.append(f"{f['title']}：{_public_note(f.get('note') or '')}[证据{i}]。")
+            body = "库内暂无可核验记录" if caveat else _public_note(f.get("note") or "")
+            parts.append(f"{_flatten(f['title'])}：{_flatten(body)}{caveat}[证据{i}]。")
             continue
         val = f.get("value")
         if val in (None, ""):
             val = f.get("note") or ""
         if f.get("unit") and f.get("value") not in (None, "") and not str(val).endswith(str(f["unit"])):
             val = f"{_fmt_num(val)}{f['unit']}"
-        parts.append(f"{f['title']}：{val}[证据{i}]。")
+        parts.append(f"{_flatten(f['title'])}：{_flatten(val)}{caveat}[证据{i}]。")
     parts.append("以上均来自库内记录或权威机构公开信息，具体以原始链接为准。")
     return "".join(parts)
 
@@ -169,14 +190,15 @@ def general_draft(question: str, facts: list[dict[str, Any]]) -> str:
         if "authority_sources" in (f.get("table") or ""):
             continue
         tier = f.get("tier") or "A"
+        caveat = _public_caveat(f)
         if tier == "C" or f.get("value") in (None, ""):
-            note = _public_note(f.get("note") or "")
-            parts.append(f"{f['title']}：{note}[证据{i}]。")
+            note = "库内暂无可核验记录" if caveat else _public_note(f.get("note") or "")
+            parts.append(f"{_flatten(f['title'])}：{_flatten(note)}{caveat}[证据{i}]。")
         else:
             val = str(_fmt_num(f.get("value")))
             if f.get("unit") and not val.endswith(str(f["unit"])):
                 val = f"{val}{f['unit']}"
-            parts.append(f"{f['title']}：{val}[证据{i}]。")
+            parts.append(f"{_flatten(f['title'])}：{_flatten(val)}{caveat}[证据{i}]。")
     auth = [f for f in facts if "authority_sources" in (f.get("table") or "")]
     if auth:
         links = "、".join(
@@ -307,7 +329,7 @@ def fallback_text(facts: list[dict[str, Any]]) -> str:
             val = f.get("note") or "—"
         if f.get("unit") and f.get("value") not in (None, "") and not str(val).endswith(str(f["unit"])):
             val = f"{_fmt_num(val)}{f['unit']}"
-        lines.append(f"[证据{i}] {f['title']}：{val}")
+        lines.append(f"[证据{i}] {_flatten(f['title'])}：{_flatten(val)}{_public_caveat(f)}")
     return "\n".join(lines)
 
 
