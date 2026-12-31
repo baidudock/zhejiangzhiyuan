@@ -364,18 +364,18 @@ if has:
         con.execute("RELEASE t")
 
     # ---- 3. 实际数据分布与引用完整性 ----
-    ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major").fetchone()[0] == 3106,
-       "总行数 3106（省级附件 1264 + 高校自公布 1842）")
+    ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major").fetchone()[0] == 3174,
+       "总行数 3174（省级附件 1264 + 高校自公布 1910）")
     kinds = dict(con.execute(
         "SELECT source_kind, COUNT(*) FROM ref_first_class_major GROUP BY 1").fetchall())
-    ok(kinds == {"省级附件": 1264, "高校自公布": 1842},
+    ok(kinds == {"省级附件": 1264, "高校自公布": 1910},
        f"来源分类计数（{kinds}）")
     dist = {(y, l): n for y, l, n in con.execute(
         "SELECT batch_year, level, COUNT(*) FROM ref_first_class_major GROUP BY 1,2")}
     ok(dist == {(0, "国家级"): 143, (0, "省级"): 79,
-                (2019, "国家级"): 550, (2019, "省级"): 298,
-                (2020, "国家级"): 557, (2020, "省级"): 338,
-                (2021, "国家级"): 628, (2021, "省级"): 513},
+                (2019, "国家级"): 565, (2019, "省级"): 317,
+                (2020, "国家级"): 570, (2020, "省级"): 343,
+                (2021, "国家级"): 634, (2021, "省级"): 523},
        f"年度×级别分布与锚点一致（{dist}）")
     prov_dist = {(y, l): n for y, l, n in con.execute(
         "SELECT batch_year, level, COUNT(*) FROM ref_first_class_major "
@@ -388,8 +388,25 @@ if has:
                    "WHERE batch_year=0").fetchone()[0] == 222,
        "校方累计表未标注年度 222 条（batch_year=0，不推算）")
     ok(con.execute("SELECT COUNT(DISTINCT school_id) FROM ref_first_class_major "
-                   "WHERE source_kind='高校自公布' AND school_id IS NOT NULL").fetchone()[0] == 56,
-       "高校自公布命中 56 所部属/部省合建高校（P1 18 + P2 25 + P3 5 + P4 4 + P5 4）")
+                   "WHERE source_kind='高校自公布' AND school_id IS NOT NULL").fetchone()[0] == 58,
+       "高校自公布命中 58 所高校（部属/部省合建 56：P1 18 + P2 25 + P3 5 + P4 4 + P5 4；"
+       "浙江省属 ZJ 2：浙江工商大学 + 丽水学院）")
+    # ZJ 专项：浙江工商大学（教育部通知分送 PDF 三份）+ 丽水学院（教务处两张表）
+    zj = dict(con.execute(
+        "SELECT official_school_name, COUNT(*) FROM ref_first_class_major "
+        "WHERE province='浙江省' AND source_kind='高校自公布' GROUP BY 1").fetchall())
+    ok(zj == {"浙江工商大学": 57, "丽水学院": 11},
+       f"浙江校方自公布 2 校 68 条（{zj}）")
+    zjgsu = dict(con.execute(
+        "SELECT level, COUNT(*) FROM ref_first_class_major "
+        "WHERE official_school_name='浙江工商大学' GROUP BY 1").fetchall())
+    ok(zjgsu == {"国家级": 32, "省级": 25},
+       f"浙江工商大学 国家级 32（累计口径）/ 省级 25（年度口径，现役 12）一致（{zjgsu}）")
+    zjlsu = dict(con.execute(
+        "SELECT level, COUNT(*) FROM ref_first_class_major "
+        "WHERE official_school_name='丽水学院' GROUP BY 1").fetchall())
+    ok(zjlsu == {"国家级": 2, "省级": 9},
+       f"丽水学院 国家级 2 / 省级 9 与教务处两张表一致（{zjlsu}）")
     # 河北 2021：省属 93/227 + 河北大学（部省合建，名单直发本校）17/12 = 通知正文 110/239
     hb = con.execute(
         "SELECT level, COUNT(*) FROM ref_first_class_major WHERE province='河北省' "
@@ -421,8 +438,8 @@ if has:
                    "WHERE province='安徽省' AND school_id IS NOT NULL").fetchone()[0] == 44,
        "安徽命中 44 所省属本科高校（与省厅口径一致）")
     ok(con.execute("SELECT COUNT(DISTINCT school_id) FROM ref_first_class_major "
-                   "WHERE school_id IS NOT NULL").fetchone()[0] == 146,
-       "合计命中 146 所高校（省级附件 91 + 校方自公布 56，河北大学/海南大学在两条路径中交叉去重）")
+                   "WHERE school_id IS NOT NULL").fetchone()[0] == 148,
+       "合计命中 148 所高校（省级附件 91 + 校方自公布 58，河北大学在两条路径中交叉去重）")
     ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major "
                    "WHERE official_school_name IN "
                    "('大连海事大学','北京电子科技学院','华东理工大学','北京邮电大学')").fetchone()[0] == 0,
