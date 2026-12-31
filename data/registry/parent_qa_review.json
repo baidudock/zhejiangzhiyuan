@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-31",
+  "basis": "data/audit/parent_qa_weekly_2026-W53.json + docs/家长问答-题库草案.json",
+  "note": "每周未收录候选台账的人工核定结果，按归一化问句键索引；只沉淀「问题 → 数据字段 → 来源 → 回答模板」口径，不推测字段、不编造来源或答案。",
+  "reviews": {
+    "宿舍有空调吗": {
+      "qid": "Q97",
+      "data_fields": "无（库内无宿舍设施结构化字段；core_school.website / admission_url 仅指向校方官网）",
+      "sources": ["AUTH-EDU-SCHOOL-001"],
+      "answer_template": "宿舍条件（几人间、有无空调/独卫）库内没有结构化记录；请查目标院校官网「迎新网/后勤」或当年入学须知，也可打招生咨询电话确认。",
+      "decision": "已收录 Q97（answer_type=none），维持如实未收录口径；回填 matched_id 便于台账追踪",
+      "status": "已核定",
+      "reviewed_at": "2026-12-31"
+    },
+    "学校食堂好不好吃吗": {
+      "qid": "Q91",
+      "data_fields": "无（库内无食堂/生活条件结构化字段）",
+      "sources": ["AUTH-EDU-SCHOOL-001"],
+      "answer_template": "食堂、宿舍等生活条件库内没有可核验记录，不同校区差异也大；建议查目标院校官网的「校园生活/迎新网」或官方招生宣传，也可在开放日或咨询会实地了解。",
+      "decision": "已收录 Q91（answer_type=none），补入「学校食堂好不好吃吗」「食堂好不好吃」两条别问法，维持如实未收录口径",
+      "status": "已核定",
+      "reviewed_at": "2026-12-31"
+    },
+    "能不能保证上985": {
+      "qid": "Q115",
+      "data_fields": "core_school.is_985（院校层次标识）；admit_record.min_rank（往年真实投档位次，仅作范围参考；不作录取承诺）",
+      "sources": ["LEDGER:ZJZS-HOTQA-2026", "LEDGER:ZJZS-POLICY-VOLUNTEER-2026", "AUTH-MOE-001"],
+      "answer_template": "不能。任何机构或个人都不得对录取结果作出包录、保过承诺；浙江普通类实行专业平行志愿，按位次优先、一轮一次 1:1 投档，录取结果由浙江省教育考试院按当年招生计划和投档规则产生。所谓「包录」「内部指标」均属违规说法，请警惕。系统只依据往年真实投档位次给出「相对把握度」作范围参考，不构成录取承诺；985 院校名单可在系统按「985」筛选核对。",
+      "decision": "新增规则题 Q115（算账与风险 / rule），配 8 条别问法与考试院原文出处；对外只用「相对把握度」，不作录取承诺",
+      "status": "已核定",
+      "reviewed_at": "2026-12-31"
+    }
+  }
+}

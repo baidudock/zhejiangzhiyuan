@@ -2070,10 +2070,12 @@ async function loadQaLedger() {
     box.innerHTML = `<div class="hint" style="margin-top:12px"><b>本周候选台账（${esc(r.week)}）</b>
       ${r.saved ? '已沉淀至 ' + esc(r.saved) : ''}
       <a id="qa-ledger-dl" href="#" download="parent_qa_ledger_${esc(r.week)}.json">下载 JSON</a></div>
-      <div class="wrap"><table><thead><tr><th>问题</th><th>次数</th><th>数据字段</th><th>来源</th><th>回答模板</th></tr></thead>
+      <div class="wrap"><table><thead><tr><th>问题</th><th>次数</th><th>数据字段</th><th>来源</th><th>回答模板</th><th>核定题号</th><th>状态</th></tr></thead>
       <tbody>${r.rows.map(x => `<tr><td>${esc(x['问题'])}</td><td>${fmt(x['出现次数'])}</td>
         <td>${esc(x['数据字段'] || '待人工核定')}</td><td>${esc(x['来源'] || '待人工核定')}</td>
-        <td>${esc(x['回答模板'] || '待人工核定')}</td></tr>`).join('')}</tbody></table></div>`;
+        <td>${esc(x['回答模板'] || '待人工核定')}</td>
+        <td>${esc(x['核定题号'] || '—')}</td><td>${esc(x['状态'] || '待人工核定')}</td></tr>`).join('')}</tbody></table></div>
+      <div class="hint">已核定条目由人工确认「数据字段 / 来源 / 回答模板」，未核定条目留空待核；核定结果见 data/registry/parent_qa_review.json。</div>`;
     const dl = $('#qa-ledger-dl');
     if (dl) dl.onclick = () => {
       dl.href = 'data:application/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(r, null, 2));

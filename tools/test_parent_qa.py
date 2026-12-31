@@ -224,12 +224,12 @@ def main() -> int:
         for sid in ledger_ids),
        f"规则引用的 {len(ledger_ids)} 个台账原文全部登记且为官方文章页")
 
-    # 9) 2026-12-30 全景题库蓝图（100 条 / 6 类 / 599 别问法 / 别名精确映射）
+    # 9) 2026-12-30 全景题库蓝图（100 条基线 + 2026-12-31 周候选人工核定增补 Q115）
     want_cats = {"认识规则": 17, "选校选专业": 19, "填志愿操作": 19,
-                 "算账与风险": 18, "生活与去向": 17, "平台使用": 10}
+                 "算账与风险": 19, "生活与去向": 17, "平台使用": 10}
     got_cats = {c["category"]: len(c["items"]) for c in qb["categories"]}
-    ok(qb["total"] == 100 and len(Q.QUESTION_BANK) == 100,
-       f"题库总计 100 条（实际 {qb['total']}）")
+    ok(qb["total"] == 101 and len(Q.QUESTION_BANK) == 101,
+       f"题库总计 101 条（实际 {qb['total']}）")
     ok(got_cats == want_cats, f"6 类分布与蓝图一致（实际 {got_cats}）")
     ok(all(it.get("answer_type") in ("rule", "evidence", "none") for it in Q.QUESTION_BANK),
        "answer_type 仅 rule/evidence/none")
@@ -260,7 +260,7 @@ def main() -> int:
                 bad_std_alias.append((it["id"], phrase, r.get("matched"), r.get("matched_id")))
             if r.get("matched_by") not in ("alias", "rule", "evidence", "dynamic", "general"):
                 bad_std_alias.append((it["id"], phrase, "bad matched_by", r.get("matched_by")))
-    ok(not bad_std_alias, f"100 条标准问题 + 全部别问法路由正确（异常 {len(bad_std_alias)} 条：{bad_std_alias[:5]}）")
+    ok(not bad_std_alias, f"101 条标准问题 + 全部别问法路由正确（异常 {len(bad_std_alias)} 条：{bad_std_alias[:5]}）")
 
     none_ids = [it["id"] for it in Q.QUESTION_BANK if it["answer_type"] == "none"]
     ok(none_ids == ["Q80", "Q91", "Q97", "Q103", "Q105"],
@@ -281,6 +281,39 @@ def main() -> int:
 
     ok("常见问法" in index_html and "/api/parent/questions" in index_html,
        "首页从题库接口渲染 6 类分类并展示常见问法提示")
+
+    # 10) 2026-W53 未收录候选人工核定闭环（问题 → 数据字段 → 来源 → 回答模板）
+    import parent_telemetry as T  # noqa: E402
+    import parent_ai as A  # noqa: E402
+    closed = [
+        ("请问宿舍有空调吗", "Q97", "none"),
+        ("我家孩子宿舍有空调吗", "Q97", "none"),
+        ("学校食堂好不好吃吗", "Q91", "none"),
+        ("能不能保证上985", "Q115", "rule"),
+    ]
+    for question, qid, kind in closed:
+        r = Q.answer(question, use_ai=False)
+        ok(r.get("matched_id") == qid and r.get("source_kind") == kind,
+           f"周候选「{question}」核定路由到 {qid}（kind={kind}）")
+    r115 = Q.answer("能不能保证上985", use_ai=False)
+    ok("相对把握度" in r115["answer"] and not any(w in r115["answer"] for w in A.PROHIBITED),
+       "Q115 明确否认包录承诺且只用「相对把握度」")
+    ok(all(c.get("kind") == "original" for c in r115["citations"]),
+       "Q115 出处全部为可点开考试院/教育部原文")
+
+    reviews = T.load_reviews()
+    fake_events = [T.build_event({"question": q, "source_kind": "none", "matched": False})
+                   for q, _, _ in closed]
+    led = T.template_candidates(T.summarize(events=fake_events), week="2026-W53", reviews=reviews)
+    by_qkey = {row["归一化问句"]: row for row in led["rows"]}
+    for question, qid, _kind in closed:
+        k = T.norm_key(question)
+        row = by_qkey.get(k)
+        ok(bool(row) and row.get("核定题号") == qid and row.get("状态") == "已核定"
+           and row["数据字段"] and row["来源"] and row["回答模板"],
+           f"人工核定台账回填 {qid} 的数据字段/来源/回答模板（{k}）")
+    ok("核定题号" in index_html and "parent_qa_review.json" in index_html,
+       "首页台账展示核定题号与状态并说明核定文件")
 
     print(f"parent_qa: PASS {PASS} FAIL {FAIL}")
     return 1 if FAIL else 0

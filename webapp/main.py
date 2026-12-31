@@ -921,14 +921,15 @@ def parent_unmatched_ledger(week: str | None = None,
     `save=1` 时同时落一份周报审计 JSON 到 data/audit/（仅统计与候选台账，不导出完整库）。
     """
     wk = week or parent_telemetry._iso_week(parent_telemetry._local_now().date())
+    reviews = parent_telemetry.load_reviews()
     if save:
-        rep = parent_telemetry.write_weekly_report(week=wk)
+        rep = parent_telemetry.write_weekly_report(week=wk, reviews=reviews)
         out = rep["candidate_ledger"]
         out["saved"] = str((parent_telemetry.AUDIT_DIR / f"parent_qa_weekly_{wk}.json")
                            .relative_to(ROOT)).replace("\\", "/")
         return out
     summary = parent_telemetry.summarize(week=wk)
-    return parent_telemetry.template_candidates(summary, week=wk)
+    return parent_telemetry.template_candidates(summary, week=wk, reviews=reviews)
 
 
 @app.get("/api/parent/checklist/{plan_id}")

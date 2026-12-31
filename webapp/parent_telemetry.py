@@ -29,6 +29,7 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[1]
 LOG_PATH = ROOT / "data" / "audit" / "parent_qa_unmatched.jsonl"
 AUDIT_DIR = LOG_PATH.parent
+REVIEW_PATH = ROOT / "data" / "registry" / "parent_qa_review.json"
 MAX_QUESTION = 200
 _TRACK_KINDS = frozenset({"none", "general"})
 _PREFIXES = ("请问一下", "请问", "老师好", "老师", "您好", "想问一下", "想问下",
@@ -210,13 +211,30 @@ def summarize(events: list[dict[str, Any]] | None = None, *, path: Path | None =
     }
 
 
-def template_candidates(summary: dict[str, Any], *, week: str | None = None) -> dict[str, Any]:
-    """生成 P3-8「问题 → 数据字段 → 来源 → 回答模板」待核定候选台账。"""
+def load_reviews(path: Path | None = None) -> dict[str, dict[str, Any]]:
+    """读取人工核定映射（按归一化问句键）；文件不存在或损坏返回空字典。"""
+    target = Path(path) if path is not None else REVIEW_PATH
+    try:
+        doc = json.loads(target.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    rv = doc.get("reviews") if isinstance(doc, dict) else None
+    return rv if isinstance(rv, dict) else {}
+
+
+def template_candidates(summary: dict[str, Any], *, week: str | None = None,
+                        reviews: dict[str, Any] | None = None) -> dict[str, Any]:
+    """生成 P3-8「问题 → 数据字段 → 来源 → 回答模板」候选台账。
+
+    未核定条目后三列留空；传入 `reviews`（来自 data/registry/parent_qa_review.json）
+    时，已人工核定的条目回填数据字段、来源、回答模板与对应题号，不从问句自动推测。
+    """
     rows = []
     for t in summary.get("top", []):
-        rows.append({
+        key = t.get("qkey") or norm_key(t.get("sample_question"))
+        row = {
             "问题": t.get("sample_question") or "",
-            "归一化问句": t.get("qkey") or "",
+            "归一化问句": key,
             "出现次数": t.get("count") or 0,
             "命中类型": "/".join(t.get("source_kinds") or []),
             "相近已收录题号": ",".join(t.get("suggestions") or []),
@@ -224,22 +242,36 @@ def template_candidates(summary: dict[str, Any], *, week: str | None = None) -> 
             "来源": "",
             "回答模板": "",
             "状态": "待人工核定",
-        })
+        }
+        r = (reviews or {}).get(key) if isinstance(reviews, dict) else None
+        if isinstance(r, dict):
+            src = r.get("sources") or []
+            row.update({
+                "数据字段": str(r.get("data_fields") or ""),
+                "来源": " / ".join(str(x) for x in src) if isinstance(src, list) else str(src),
+                "回答模板": str(r.get("answer_template") or ""),
+                "核定题号": str(r.get("qid") or ""),
+                "核定结论": str(r.get("decision") or ""),
+                "状态": str(r.get("status") or "已核定"),
+                "核定时间": str(r.get("reviewed_at") or ""),
+            })
+        rows.append(row)
     return {
         "week": week or _iso_week(_local_now().date()),
         "generated_at": _local_now().isoformat(timespec="seconds"),
         "total_events": summary.get("total_events", 0),
         "rows": rows,
-        "note": "「数据字段 / 来源 / 回答模板」留空待人工核定，不从问句推测字段，不编造来源或答案。",
+        "note": "已核定条目回填数据字段/来源/回答模板；未核定条目留空待人工核定，不从问句推测字段，不编造来源或答案。",
     }
 
 
 def write_weekly_report(*, week: str | None = None, path: Path | None = None,
-                        out_path: Path | None = None) -> dict[str, Any]:
+                        out_path: Path | None = None,
+                        reviews: dict[str, Any] | None = None) -> dict[str, Any]:
     """按周落一份汇总审计报告（仅统计与候选台账，绝不导出完整库）。"""
     wk = week or _iso_week(_local_now().date())
     summary = summarize(path=path, week=wk)
-    ledger = template_candidates(summary, week=wk)
+    ledger = template_candidates(summary, week=wk, reviews=reviews)
     report = {"week": wk, "summary": summary, "candidate_ledger": ledger}
     target = Path(out_path) if out_path is not None else AUDIT_DIR / f"parent_qa_weekly_{wk}.json"
     target.parent.mkdir(parents=True, exist_ok=True)

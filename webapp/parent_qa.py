@@ -711,11 +711,13 @@ def answer(question: str, plan_id: str | None = None, use_ai: bool = True,
         atype = item["answer_type"]
         if atype == "none":
             # 库内确实没有可核验记录：如实未收录 + 权威出处 + 相近引导，不编造。
+            # 回填 matched_id：让埋点台账能看出「已核定为 Qxx（库内无记录）」，避免重复人工核定。
             cites = _citations_from_sources(item["sources"], item)
             return {"question": q, "answer": "暂未收录：" + item["answer"],
                     "sources": [c["title"] for c in cites], "citations": cites,
-                    "matched": False, "source_kind": "none", "matched_by": "general",
-                    "suggestions": _suggest(q)}
+                    "matched": False, "source_kind": "none", "matched_by": "alias",
+                    "matched_id": item["id"], "matched_question": item["question"],
+                    "category": item["category"], "suggestions": _suggest(q)}
         if atype == "evidence":
             facts = parent_evidence.gather(q)
             if facts:
