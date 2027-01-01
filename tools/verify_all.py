@@ -137,6 +137,7 @@ CI_LOGIC_TESTS = [
     "test_verify_all_guard.py",
     "test_parent_qa_telemetry.py",
     "test_school_aliases.py",
+    "test_employment_quarantine_regate_a.py",
 ]
 # 文档↔活库对齐 & 负向守卫（必须「能抓不能只过」，是门禁可信度的基石）
 ALIGNMENT_TESTS = [
