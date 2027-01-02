@@ -218,6 +218,7 @@
     <div class="tab" data-view="catalog">专业目录</div>
     <div class="tab" data-view="analysis">数据分析</div>
     <div class="tab" data-view="qa">家长问答</div>
+    <div class="tab" data-view="uimap">问答↔功能</div>
     <div class="tab" data-view="report">一页纸报告</div>
     <div class="tab" data-view="gaps">数据缺口</div>
     <div class="tab" data-view="line">压线单元</div>
@@ -448,6 +449,37 @@
     </div>
   </section>
 
+  <!-- ========== 问答 ↔ 界面功能对账（家长自查入口） ========== -->
+  <section class="view" id="view-uimap">
+    <div class="card">
+      <h2>家长提问 ↔ 界面功能对照</h2>
+      <div class="hint">自检 101 条标准问题：哪些能直接在界面操作查到、哪些由界面给数据再由问答补全、哪些只有政策规则标准答案、哪些库内确实没有记录。点功能名即可跳到对应页面操作，点「去提问」自动带入该问题。</div>
+      <div class="stats" id="uimap-stats" style="margin-bottom:16px"></div>
+      <div class="row-actions" style="margin-bottom:14px">
+        <select id="um-cat" style="max-width:180px"><option value="">全部分类</option></select>
+        <select id="um-cov" style="max-width:230px">
+          <option value="">全部覆盖方式</option>
+          <option value="direct">界面直接可答</option>
+          <option value="partial">界面给数据/口径 + 问答补全</option>
+          <option value="qa_only">仅规则问答 + 官方原文</option>
+          <option value="gap">库内无记录（如实答不知道）</option>
+        </select>
+        <input type="text" id="um-q" placeholder="按问题、功能名或关键词筛选" style="max-width:300px">
+        <button class="btn" id="um-search">筛选</button>
+        <span class="hint" id="um-cnt"></span>
+      </div>
+      <div class="wrap" style="max-height:66vh"><table>
+        <thead><tr><th style="width:52px">题号</th><th style="width:24%">标准问题</th><th style="width:90px">覆盖方式</th><th style="width:28%">界面操作路径</th><th>依据 / 缺口说明</th><th style="width:96px">操作</th></tr></thead>
+        <tbody id="um-rows"><tr><td colspan="6" class="muted">加载中…</td></tr></tbody>
+      </table></div>
+    </div>
+    <div class="card">
+      <h2>界面功能清单（19 项）</h2>
+      <div class="hint">以上映射只登记当前界面已存在的功能；未开放的能力列在「依据 / 缺口说明」的建议补功能中，不作为现有能力。</div>
+      <div id="um-catalog" class="row-actions" style="gap:8px"></div>
+    </div>
+  </section>
+
   <!-- ========== 一页纸报告（家长端） ========== -->
   <section class="view" id="view-report">
     <div class="card">
@@ -598,6 +630,14 @@
   <!-- ========== 数据说明 ========== -->
   <section class="view" id="view-about">
     <div class="card">
+      <h2>历年浙江普通类分段线</h2>
+      <div class="hint">来自 admit_control_line 真实入库值，每行附考试院当年原文；一段线不等于本科线，特控线用于强基计划、军校等特殊类型招生。</div>
+      <div class="wrap" style="max-height:none"><table>
+        <thead><tr><th>年份</th><th>线别</th><th class="num">分数</th><th class="num">累计位次</th><th>口径备注 / 原文</th></tr></thead>
+        <tbody id="control-lines-rows"><tr><td colspan="5" class="muted">加载中…</td></tr></tbody>
+      </table></div>
+    </div>
+    <div class="card">
       <h2>数据资产</h2>
       <div class="hint">方案里的每个数字都来自这些表，没有前端现算。</div>
       <div class="stats" id="stats"></div>
@@ -708,6 +748,13 @@ async function init() {
     $('#score-hint').textContent = r.rank ? `对应位次约 ${r.rank} 名${r.message ? '（' + r.message + '）' : ''}` : (r.message || '');
   }, 350);
 
+  $('#rank').oninput = debounce(async () => {
+    const v = +$('#rank').value;
+    if (!v) { $('#rank-hint').textContent = ''; return; }
+    const r = await api(`/api/reference/score-rank?year=${$('#year').value}&rank=${v}`);
+    $('#rank-hint').textContent = r.score ? `对应分数约 ${r.score} 分${r.message ? '（' + r.message + '）' : ''}` : (r.message || '');
+  }, 350);
+
   $$('.tab').forEach(t => t.onclick = () => {
     $$('.tab').forEach(x => x.classList.remove('on'));
     t.classList.add('on');
@@ -717,7 +764,8 @@ async function init() {
     if (t.dataset.view === 'compare') loadCompare();
     if (t.dataset.view === 'gaps') loadGaps();
     if (t.dataset.view === 'line') loadLineUnits();
-    if (t.dataset.view === 'about') loadStats();
+    if (t.dataset.view === 'about') { loadStats(); loadControlLines(); }
+    if (t.dataset.view === 'uimap') loadUiMap();
   });
 
   loadStats();
@@ -736,7 +784,8 @@ function routeHash() {
   if (tab === 'compare') loadCompare();
   if (tab === 'gaps') loadGaps();
   if (tab === 'line') loadLineUnits();
-  if (tab === 'about') loadStats();
+  if (tab === 'about') { loadStats(); loadControlLines(); }
+  if (tab === 'uimap') loadUiMap();
 }
 
 window.addEventListener('hashchange', routeHash);
@@ -1421,6 +1470,80 @@ async function loadStats() {
     <div class="stat"><div class="v">${(s.years||[]).length}</div><div class="l">覆盖年份</div></div>`;
 }
 
+/* ---------- 历年普通类分段线（家长可直接查分数线） ---------- */
+async function loadControlLines() {
+  try {
+    const d = await api('/api/meta/control-lines');
+    $('#control-lines-rows').innerHTML = (d.rows || []).map(r => `
+      <tr><td class="num">${r.year}</td><td>${esc(r.line_name)}</td>
+        <td class="num"><b>${esc(r.score)}</b> 分</td>
+        <td class="num mono">${r.rank_at != null ? fmt(r.rank_at) : '—'}</td>
+        <td class="muted" style="font-size:12px">
+          ${r.note ? `<span style="color:var(--warn)">${esc(r.note)}</span><br>` : ''}
+          ${r.article_url ? `<a href="${esc(r.article_url)}" target="_blank" rel="noopener noreferrer">考试院 ${r.year} 年原文 ↗</a>` : '—'}
+        </td></tr>`).join('');
+  } catch (e) {
+    $('#control-lines-rows').innerHTML = `<tr><td colspan="5" class="muted">加载失败：${esc(e.message)}</td></tr>`;
+  }
+}
+
+/* ---------- 家长提问 ↔ 界面功能对账 ---------- */
+let UIMAP_READY = false;
+const UM_COV_STYLE = {
+  direct: 'background:#f0fdf4;color:var(--safe)',
+  partial: 'background:#eff6ff;color:var(--accent)',
+  qa_only: 'background:#f1f5f9;color:var(--fg2)',
+  gap: 'background:#fffbeb;color:var(--warn)'
+};
+async function loadUiMap() {
+  try {
+    const d = await api('/api/parent/qa-coverage?include_catalog=1');
+    const s = d.summary;
+    $('#uimap-stats').innerHTML = `
+      <div class="stat"><div class="v">${s.total}</div><div class="l">标准问题总数</div></div>
+      <div class="stat"><div class="v">${s.by_coverage.direct}</div><div class="l">界面直接可答</div></div>
+      <div class="stat"><div class="v">${s.by_coverage.partial}</div><div class="l">界面数据 + 问答补全</div></div>
+      <div class="stat"><div class="v">${s.by_coverage.qa_only}</div><div class="l">仅规则问答 + 原文</div></div>
+      <div class="stat"><div class="v">${s.by_coverage.gap}</div><div class="l">库内无记录</div></div>
+      <div class="stat"><div class="v">${Math.round(s.ui_operable_ratio * 100)}%</div><div class="l">有界面操作路径</div></div>`;
+    $('#um-catalog').innerHTML = (d.function_catalog || []).map(f =>
+      `<a class="btn ghost sm" href="${esc(f.url)}" title="${esc(f.note)}">${esc(f.label)} ↗</a>`).join('');
+    if (!UIMAP_READY) {
+      const cats = Object.keys(s.by_category || {});
+      $('#um-cat').innerHTML = '<option value="">全部分类</option>' +
+        cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+      UIMAP_READY = true;
+    }
+    await renderUiMap();
+  } catch (e) {
+    $('#um-rows').innerHTML = `<tr><td colspan="6" class="muted">加载失败：${esc(e.message)}</td></tr>`;
+  }
+}
+async function renderUiMap() {
+  const p = new URLSearchParams();
+  if ($('#um-cat').value) p.set('category', $('#um-cat').value);
+  if ($('#um-cov').value) p.set('coverage', $('#um-cov').value);
+  if (($('#um-q').value || '').trim()) p.set('q', $('#um-q').value.trim());
+  const d = await api('/api/parent/qa-coverage?' + p.toString());
+  $('#um-cnt').textContent = `命中 ${d.total_matched} / ${d.summary.total} 条`;
+  $('#um-rows').innerHTML = d.rows.length ? d.rows.map(r => {
+    const links = (r.functions || []).map(f =>
+      `<a href="${esc(f.url)}" title="${esc(f.note)}">${esc(f.label)} ↗</a>`).join(' · ');
+    const style = UM_COV_STYLE[r.coverage] || '';
+    const extra = r.suggested_feature ? `<div style="color:var(--warn);margin-top:4px">建议补功能：${esc(r.suggested_feature)}</div>` : '';
+    return `<tr><td class="mono">${esc(r.id)}</td>
+      <td>${esc(r.question)}<div class="muted" style="font-size:11px">${esc(r.category)} · ${r.alias_count} 个别问法</div></td>
+      <td><span class="pill" style="${style}">${esc(r.coverage_label)}</span></td>
+      <td style="font-size:12px;line-height:1.7">${links}<div class="muted" style="margin-top:4px">${esc(r.ui_operation)}</div></td>
+      <td class="muted" style="font-size:12px">${esc(r.basis)}${extra}</td>
+      <td><button class="btn ghost sm" style="white-space:nowrap" onclick="askFromMap('${esc(r.question).replace(/'/g, "\\'")}')">去提问</button></td></tr>`;
+  }).join('') : '<tr><td colspan="6" class="muted">当前筛选条件下无匹配问题</td></tr>';
+}
+function askFromMap(q) {
+  document.querySelector(".tab[data-view='qa']").click();
+  qaAsk(q);
+}
+
 /* ---------- 数据缺口公开页（只读，不估算） ---------- */
 let GAPS_LOADED = false;
 const GAP_ATTEMPT_CN = {waf_403:'站点反爬（403）', captcha_gate:'验证码墙',
@@ -2015,6 +2138,10 @@ async function runChecklist() {
 }
 
 $('#qa-ask').onclick = () => askParent();
+$('#um-search').onclick = () => renderUiMap();
+$('#um-cat').onchange = () => renderUiMap();
+$('#um-cov').onchange = () => renderUiMap();
+$('#um-q').onkeydown = e => { if (e.key === 'Enter') renderUiMap(); };
 $('#qa-cat').onchange = () => {
   fillQaSelect($('#qa-cat').value);
   $('#qa-qsel').value = '';

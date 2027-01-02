@@ -47,6 +47,7 @@ import service  # noqa: E402
 import analysis  # noqa: E402
 import parent_qa  # noqa: E402
 import parent_telemetry  # noqa: E402
+import parent_ui_map  # noqa: E402
 import llm_adapter  # noqa: E402
 import parent_report as parent_report_mod  # noqa: E402
 import catalog  # noqa: E402
@@ -616,6 +617,32 @@ def meta_stats() -> dict[str, Any]:
     return service.data_stats()
 
 
+@app.get("/api/meta/control-lines")
+def meta_control_lines(year: int | None = Query(None)) -> dict[str, Any]:
+    """浙江普通类历年分段线（一段/二段/特控线），附考试院对应年份原文页。"""
+    con = service.connect()
+    try:
+        sql = ("SELECT year, line_name, score, rank_at, source FROM admit_control_line "
+               "WHERE category='普通类'")
+        args: list[Any] = []
+        if year is not None:
+            sql += " AND year=?"
+            args.append(year)
+        sql += (" ORDER BY year DESC, CASE line_name "
+                "WHEN '一段线' THEN 1 WHEN '二段线' THEN 2 ELSE 3 END")
+        rows = [dict(r) for r in con.execute(sql, args).fetchall()]
+    finally:
+        con.close()
+    import parent_cite as _cite
+    years = sorted({r["year"] for r in rows}, reverse=True)
+    urls = {y: (_cite.ref_control_line(y) or {}).get("source_url") for y in years}
+    for r in rows:
+        r["article_url"] = urls.get(r["year"])
+        r["note"] = ("2021 二段线原文 266 分、活库 280 分，差异列人工复核，未擅改活库"
+                     if r["year"] == 2021 and r["line_name"] == "二段线" else "")
+    return {"total": len(rows), "years": years, "rows": rows}
+
+
 # --------------------------------------------------------------------------
 # 参考查询
 # --------------------------------------------------------------------------
@@ -904,6 +931,16 @@ def parent_questions() -> dict[str, Any]:
     out = parent_qa.questions()
     out["ai"] = llm_adapter.status()
     return out
+
+
+@app.get("/api/parent/qa-coverage")
+def parent_qa_coverage(category: str | None = None,
+                       coverage: str | None = None,
+                       q: str | None = Query(default=None, max_length=120)) -> dict[str, Any]:
+    """101 条家长问题 ↔ 界面功能对账：按分类/覆盖方式/关键词查询可操作的界面入口。"""
+    return parent_ui_map.coverage_report(
+        category=category or "", coverage=coverage or "", q=q or "",
+        include_catalog=True)
 
 
 @app.get("/api/parent/unmatched-stats")
