@@ -6,7 +6,7 @@
 ----------
 `docs/架构设计/02-数据模型落地与缺口报告.md` 是 README 推荐的第二篇必读文档，
 但它的表规模数字抄一次就永久定格：2026-12-19 评审时（F-04）实测 14 行表规模
-里 12 行已与活库脱节——`ref_discipline_eval` 写 0（实库 5,160）、
+里 12 行已与活库脱节——`ref_discipline_eval` 写 0（实库 5,164）、
 `ref_school_metric` 写 0（实库 1,695）、`core_program` 写 116,198（实库 128,727）。
 G-08 叙述已修为 35.8%，表格却仍写 0，同页自相矛盾。
 
@@ -147,7 +147,7 @@ def synthetic_selftest(doc: str, live: dict[str, int]) -> None:
         got = check_all(bad_doc, live)
         ok(bool(got), f"合成漂移未被抓：{name}")
 
-    must_catch("表规模改为旧值 0", doc.replace("| `ref_discipline_eval` | 5,160 |",
+    must_catch("表规模改为旧值 0", doc.replace("| `ref_discipline_eval` | 5,164 |",
                                           "| `ref_discipline_eval` | 0 |", 1))
     must_catch("表规模改小 1", doc.replace("| `core_program` | 128,727 |",
                                        "| `core_program` | 128,726 |", 1))
