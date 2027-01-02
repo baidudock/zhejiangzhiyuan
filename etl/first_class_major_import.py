@@ -84,11 +84,29 @@ SOURCES: list[dict[str, Any]] = [
                      "3c284ee9501a4304b920de1bf4663d66.pdf"),
          expect={"国家级": 110, "省级": 239},
          anchor="河北省教育厅通知正文：全省 110 个国家级 / 239 个省级（省属 93/227 + 河北大学 17/12）"),
+    # ---- 山东 2019：教育部通知附件 1/2 的「（山东省）」页（省属高校，附件 1 国家级 / 附件 2 省级）。
+    # 省级 478 = 省属 473（省厅口径：2019 年省属高校立项 473 个）+ 哈工大威海校区 5 行（附件原样列在
+    # 山东页，备注「威海校区」，按校区校名挂 SX00017 哈尔滨工业大学(威海)，不挂本部）。
+    # 国家级 157 与校方公开抽查一致（山师 16+4=20、山财 13 国家级）。序号 1..157 / 1..478 连续（第 2 行合并单元格显示「...」）。
+    dict(year=2019, province="山东省", file="2019/山东省.xlsx",
+         doc_no="教高厅函〔2019〕46号",
+         page_url="https://jwc.lyu.edu.cn/2021/0922/c11682a188287/page.htm",
+         attach_url=("https://jwc.lyu.edu.cn/_upload/article/files/7a/aa/"
+                     "23f27d81416896ddb02ab5176597/"
+                     "0f77bc55-58f8-48c6-a568-35095aaa0c8a.xlsx"),
+         expect={"国家级": 157, "省级": 478},
+         anchor="教育部办公厅通知附件 1/2「（山东省）」页原文：序号 1..157 / 1..478 连续；"
+                "省级 473（省属，省厅 2019 口径）+ 哈工大威海 5 = 478；校方抽查山师 16+4、山财 13 一致"),
 ]
 
 # 省厅公开的三年累计口径（安徽）：国家级 298、省级 617（44 所省属本科高校）
 ANCHOR_TOTAL = {"安徽省": {"国家级": 298, "省级": 617}}
 LEVELS = ("国家级", "省级")
+
+# 附件「备注」列里的校区标注 → 库内独立校区校名（只收已核实的；不认识的直接拒收，不猜）。
+# 山东 2019 省级表把哈工大威海 5 行列在山东页，备注「威海校区」；core_school 有
+# SX00017「哈尔滨工业大学(威海)」，必须挂校区、不得挂到本部（哈尔滨工业大学）。
+CAMPUS_REMARK = {"威海校区": "哈尔滨工业大学(威海)"}
 
 
 def norm(s: Any) -> str:
@@ -125,10 +143,18 @@ def parse_xlsx(path: Path, expect: dict[str, int]) -> list[dict[str, Any]]:
             raise SystemExit(f"{path.name}/{level} 找不到表头（序号/高校名称/专业名称）")
         col_school = [norm(c) for c in rows[hi]].index("高校名称")
         col_major = [norm(c) for c in rows[hi]].index("专业名称")
+        header = [norm(c) for c in rows[hi]]
+        col_note = header.index("备注") if "备注" in header else None
         for r in rows[hi + 1:]:
             if not r or r[0] is None or norm(r[0]) == "":
                 continue
             school, major = norm(r[col_school]), norm(r[col_major])
+            # 备注列：纯数字（如临沂大学 1..13 的编号）忽略；校区标注按已核实映射换校名
+            note = norm(r[col_note]) if col_note is not None and len(r) > col_note else ""
+            if note and not note.isdigit():
+                if note not in CAMPUS_REMARK:
+                    raise SystemExit(f"{path.name}/{level} 未知备注「{note}」（{school}/{major}），拒收不猜")
+                school = CAMPUS_REMARK[note]
             if not school or not major:
                 raise SystemExit(f"{path.name}/{level} 有空校名/专业名：{r}")
             key = (school, major, level)

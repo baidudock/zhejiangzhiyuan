@@ -506,12 +506,12 @@ def synthetic_selftest(doc_text: str, inv: dict, tables: dict[str, int],
     must_catch("§10 单元总数改错",
                doc_text.replace("## 10. 2026 年 24,823 个招生单元",
                                 "## 10. 2026 年 24,822 个招生单元", 1), inv)
-    # ⑪b 一流本科专业建设点覆盖率改错（单元 13.1% / 院校 11.2%）
+    # ⑪b 一流本科专业建设点覆盖率改错（单元 16.7% / 院校 15.3%）
     must_catch("一流专业单元覆盖率改错",
-               doc_text.replace("| 一流本科专业建设点 | 13.1%",
-                                "| 一流本科专业建设点 | 13.0%", 1), inv)
+               doc_text.replace("| 一流本科专业建设点 | 16.7%",
+                                "| 一流本科专业建设点 | 16.6%", 1), inv)
     must_catch("一流专业院校覆盖率改错",
-               doc_text.replace("院校 11.2%", "院校 11.1%", 1), inv)
+               doc_text.replace("院校 15.3%", "院校 15.2%", 1), inv)
     # ⑫ 运行期表：文档高报（活库 < 文档）仍必须被抓
     m = re.search(r"(\| `vol_plan` / `vol_plan_slot` \| \d+ / )([\d,]+)( \|)",
                   doc_text)

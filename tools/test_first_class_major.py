@@ -364,23 +364,23 @@ if has:
         con.execute("RELEASE t")
 
     # ---- 3. 实际数据分布与引用完整性 ----
-    ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major").fetchone()[0] == 3174,
-       "总行数 3174（省级附件 1264 + 高校自公布 1910）")
+    ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major").fetchone()[0] == 3809,
+       "总行数 3809（省级附件 1899 + 高校自公布 1910）")
     kinds = dict(con.execute(
         "SELECT source_kind, COUNT(*) FROM ref_first_class_major GROUP BY 1").fetchall())
-    ok(kinds == {"省级附件": 1264, "高校自公布": 1910},
+    ok(kinds == {"省级附件": 1899, "高校自公布": 1910},
        f"来源分类计数（{kinds}）")
     dist = {(y, l): n for y, l, n in con.execute(
         "SELECT batch_year, level, COUNT(*) FROM ref_first_class_major GROUP BY 1,2")}
     ok(dist == {(0, "国家级"): 143, (0, "省级"): 79,
-                (2019, "国家级"): 565, (2019, "省级"): 317,
+                (2019, "国家级"): 722, (2019, "省级"): 795,
                 (2020, "国家级"): 570, (2020, "省级"): 343,
                 (2021, "国家级"): 634, (2021, "省级"): 523},
        f"年度×级别分布与锚点一致（{dist}）")
     prov_dist = {(y, l): n for y, l, n in con.execute(
         "SELECT batch_year, level, COUNT(*) FROM ref_first_class_major "
         "WHERE source_kind='省级附件' GROUP BY 1,2")}
-    ok(prov_dist == {(2019, "国家级"): 90, (2019, "省级"): 253,
+    ok(prov_dist == {(2019, "国家级"): 247, (2019, "省级"): 731,
                      (2020, "国家级"): 110, (2020, "省级"): 222,
                      (2021, "国家级"): 208, (2021, "省级"): 381},
        f"省级附件年度×级别分布与官方附件一致（{prov_dist}）")
@@ -419,6 +419,25 @@ if has:
     ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major "
                    "WHERE province='河北省' AND major_id IS NULL").fetchone()[0] == 0,
        "河北 2021 专业名 100% 精确命中 core_major")
+    # 山东 2019：教育部附件 1/2「（山东省）」页 157/478；省级 473（省属）+ 哈工大威海 5 = 478
+    sd = con.execute(
+        "SELECT level, COUNT(*) FROM ref_first_class_major WHERE province='山东省' "
+        "AND batch_year=2019 GROUP BY 1").fetchall()
+    ok(dict(sd) == {"国家级": 157, "省级": 478},
+       f"山东 2019 合计 157/478 与教育部附件 1/2 原文一致（{dict(sd)}）")
+    ok(con.execute("SELECT COUNT(DISTINCT school_id) FROM ref_first_class_major "
+                   "WHERE province='山东省' AND school_id IS NOT NULL").fetchone()[0] == 56,
+       "山东 2019 命中 56 所高校（59 个校名，3 个已转设独立学院旧名留 unmatched 不猜）")
+    ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major "
+                   "WHERE province='山东省' AND major_id IS NULL").fetchone()[0] == 0,
+       "山东 2019 专业名 100% 精确命中 core_major")
+    ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major "
+                   "WHERE official_school_name='哈尔滨工业大学(威海)'").fetchone()[0] == 5,
+       "哈工大威海 5 行按备注「威海校区」挂校区校名 SX00017，未挂到本部")
+    ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major "
+                   "WHERE official_school_name='哈尔滨工业大学' AND batch_year=2019 "
+                   "AND province='山东省'").fetchone()[0] == 0,
+       "山东页不得出现本部「哈尔滨工业大学」行（避免校区专业错挂本部）")
     ok(con.execute(
         "SELECT COUNT(*) FROM ref_first_class_major f "
         "LEFT JOIN core_school s ON s.school_id=f.school_id "
@@ -438,8 +457,8 @@ if has:
                    "WHERE province='安徽省' AND school_id IS NOT NULL").fetchone()[0] == 44,
        "安徽命中 44 所省属本科高校（与省厅口径一致）")
     ok(con.execute("SELECT COUNT(DISTINCT school_id) FROM ref_first_class_major "
-                   "WHERE school_id IS NOT NULL").fetchone()[0] == 148,
-       "合计命中 148 所高校（省级附件 91 + 校方自公布 58，河北大学在两条路径中交叉去重）")
+                   "WHERE school_id IS NOT NULL").fetchone()[0] == 204,
+       "合计命中 204 所高校（省级附件 147 + 校方自公布 58，河北大学在两条路径中交叉去重）")
     ok(con.execute("SELECT COUNT(*) FROM ref_first_class_major "
                    "WHERE official_school_name IN "
                    "('大连海事大学','北京电子科技学院','华东理工大学','北京邮电大学')").fetchone()[0] == 0,
@@ -469,8 +488,9 @@ if has:
         "SELECT DISTINCT official_school_name FROM ref_first_class_major "
         "WHERE match_status='unmatched'")}
     ok(unmatched == {"安徽农业大学经济技术学院", "安徽建筑大学城市建设学院",
-                     "安徽财经大学商学院", "淮北师范大学信息学院"},
-       f"未命中校名恰为 4 所转设独立学院（实得 {sorted(unmatched)}）")
+                     "安徽财经大学商学院", "淮北师范大学信息学院",
+                     "中国石油大学胜利学院", "烟台大学文经学院", "青岛理工大学琴岛学院"},
+       f"未命中校名恰为 7 所转设独立学院旧名（实得 {sorted(unmatched)}）")
     # 绝不能挂到母体高校：未命中行 school_id 必须为 NULL
     ok(con.execute(
         "SELECT COUNT(*) FROM ref_first_class_major "

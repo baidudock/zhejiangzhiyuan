@@ -729,15 +729,15 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
      "以及已挂 school_id 的真实性。"),
     ("BB97 一流本科专业建设点官方名单完整性（教高厅函 双万计划 + 部属高校校方公布）",
      """SELECT CASE
-          WHEN (SELECT COUNT(*) FROM ref_first_class_major) <> 3174 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major) <> 3809 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
-                 WHERE source_kind='省级附件') <> 1264 THEN 1
+                 WHERE source_kind='省级附件') <> 1899 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
                  WHERE source_kind='高校自公布') <> 1910 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
-                 WHERE batch_year=2019 AND level='国家级') <> 565 THEN 1
+                 WHERE batch_year=2019 AND level='国家级') <> 722 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
-                 WHERE batch_year=2019 AND level='省级') <> 317 THEN 1
+                 WHERE batch_year=2019 AND level='省级') <> 795 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
                  WHERE batch_year=2020 AND level='国家级') <> 570 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
@@ -750,10 +750,10 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
                  WHERE batch_year=0) <> 222 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
                  WHERE source_kind='省级附件' AND batch_year=2019
-                   AND level='国家级') <> 90 THEN 1
+                   AND level='国家级') <> 247 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
                  WHERE source_kind='省级附件' AND batch_year=2019
-                   AND level='省级') <> 253 THEN 1
+                   AND level='省级') <> 731 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
                  WHERE source_kind='省级附件' AND batch_year=2020
                    AND level='国家级') <> 110 THEN 1
@@ -772,10 +772,19 @@ VOLUNTEER_CHECKS: list[tuple[str, str, str]] = [
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
                  WHERE province='河北省' AND batch_year=2021
                    AND level='省级') <> 239 THEN 1
-          WHEN (SELECT COUNT(DISTINCT school_id) FROM ref_first_class_major
-                 WHERE school_id IS NOT NULL) <> 148 THEN 1
           WHEN (SELECT COUNT(*) FROM ref_first_class_major
-                 WHERE match_status='unmatched') <> 5 THEN 1
+                 WHERE province='山东省' AND batch_year=2019
+                   AND level='国家级') <> 157 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major
+                 WHERE province='山东省' AND batch_year=2019
+                   AND level='省级') <> 478 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major
+                 WHERE province='山东省' AND batch_year=2019
+                   AND match_status='unmatched') <> 4 THEN 1
+          WHEN (SELECT COUNT(DISTINCT school_id) FROM ref_first_class_major
+                 WHERE school_id IS NOT NULL) <> 204 THEN 1
+          WHEN (SELECT COUNT(*) FROM ref_first_class_major
+                 WHERE match_status='unmatched') <> 9 THEN 1
           WHEN EXISTS (SELECT 1 FROM ref_first_class_major f
                          LEFT JOIN core_school s ON s.school_id=f.school_id
                         WHERE f.school_id IS NOT NULL AND s.school_id IS NULL) THEN 1
