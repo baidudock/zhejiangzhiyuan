@@ -149,7 +149,7 @@ COVERAGE_SQL: dict[str, tuple[str, str]] = {
         "SELECT COUNT(*) FROM core_program WHERE year=2026 AND enroll_level='专科'"),
     "disc": (
         # ★ 用 IN 子查询而不是相关 EXISTS：EXISTS 会对 24,823 个单元逐个扫
-        #   ref_discipline_eval（5,169 行），实测 18.8s；IN 物化一次 0.02s，
+        #   ref_discipline_eval（5,172 行），实测 18.8s；IN 物化一次 0.02s，
         #   两者结果完全相同（8,878）。
         "SELECT COUNT(*) FROM core_program WHERE year=2026 AND school_id IN "
         "(SELECT school_id FROM ref_discipline_eval)",
