@@ -22,7 +22,7 @@
       {"id": "F09", "label": "首页·数据缺口", "url": "/#gaps", "note": "缺口原因字典、覆盖缺口、就业报告受阻台账、按学校列缺口、就业指标冲突待核实"},
       {"id": "F10", "label": "首页·压线单元", "url": "/#line", "note": "投档分=批次线、位次未公布的逐条事实展示"},
       {"id": "F11", "label": "首页·数据说明", "url": "/#about", "note": "数据资产统计、口径说明（分档/相对把握度/顺序/末位安全网/体检/缺口）、历年普通类分段线"},
-      {"id": "F12", "label": "历年录取数据查询", "url": "/admit", "note": "主年份/院校/专业/大区/省份/城市/选考要求/往年对照/我的位次/冲稳保/位次变化最大/Excel式列筛选/四视图汇总/我的志愿清单"},
+      {"id": "F12", "label": "历年录取数据查询", "url": "/admit", "note": "主年份/院校/专业/大区/省份/城市/选考要求/院校层次（985/211/双一流/其他）/往年对照/我的位次/冲稳保/位次变化最大/Excel式列筛选/四视图汇总/我的志愿清单"},
       {"id": "F13", "label": "AI 辅助推荐·80 志愿", "url": "/recommend", "note": "需求描述解析、位次/选考/兴趣、按省市筛选、冲稳保配额预设与自定义、补充稳保包采纳"},
       {"id": "F14", "label": "信息中心", "url": "/info", "note": "五主题（院校认知/专业热度/就业与薪资/适配与门槛/其它高考信息）× A/B/C 三层条目查询 + AI 只表达不产生数字"},
       {"id": "F15", "label": "信息聚类看板", "url": "/channels", "note": "官方/其他/未知渠道按主题与层次筛选、关键词检索"},
@@ -31,7 +31,7 @@
       {"id": "F18", "label": "数据检测门禁", "url": "/verify", "note": "双层持续护栏、跨文档过期数字巡检、门禁报告筛选"},
       {"id": "F19", "label": "G-19 口径裁决", "url": "/g19", "note": "就业未决三项口径铁律与前置条件核验"}
     ],
-    "summary": {"direct": 28, "partial": 36, "qa_only": 32, "gap": 5, "total": 101}
+    "summary": {"direct": 29, "partial": 35, "qa_only": 32, "gap": 5, "total": 101}
   },
   "items": [
     {"id": "Q01", "coverage": "partial", "functions": ["F11", "F07"], "ui_operation": "首页 → 数据说明 → 口径说明「顺序」；完整定义去家长问答选「什么是平行志愿？」", "basis": "「1:1 投档按填报顺序检索，第 1 个够线的即投档并录取，后面全部作废」", "suggested_feature": ""},
@@ -66,7 +66,7 @@
     {"id": "Q35", "coverage": "qa_only", "functions": ["F07"], "ui_operation": "首页 → 家长问答 → 选「社会考生、往届生报名怎么报？」", "basis": "报名口径标准答案 + 考试院原文", "suggested_feature": ""},
     {"id": "Q36", "coverage": "direct", "functions": ["F12", "F14", "F07"], "ui_operation": "录取查询 → 省份选「浙江」→ 按院校汇总；信息中心 → 院校认知", "basis": "按院校汇总列出浙江省内招生院校；core_school 权威名单", "suggested_feature": ""},
     {"id": "Q37", "coverage": "direct", "functions": ["F12", "F14", "F07"], "ui_operation": "录取查询 → 城市填「杭州」→ 按院校汇总；信息中心 → 院校认知", "basis": "按城市筛选后按院校汇总，直接给出杭州市院校清单", "suggested_feature": ""},
-    {"id": "Q38", "coverage": "partial", "functions": ["F14", "F07"], "ui_operation": "信息中心 → 院校认知 → 办学身份/层次 A 层条目；完整名单去家长问答", "basis": "core_school 的 985/211/双一流标记；问答给出「浙江共 3 所」及校名", "suggested_feature": "在录取查询增加「院校层次」筛选（985/211/双一流）"},
+    {"id": "Q38", "coverage": "direct", "functions": ["F12", "F14", "F07"], "ui_operation": "历年录取数据查询 → 院校层次选「985 / 211 / 双一流」并可叠加省份=浙江省 → 按院校汇总查看名单", "basis": "core_school 主体院校的 is_985/is_211/is_dfc 标记；浙江 985=浙江大学、双一流=浙江大学/中国美术学院/宁波大学；活库 is_211 对宁波大学标 1 与 Q38 答案（浙江 211 仅浙大）有差异，界面明示并待人工复核", "suggested_feature": "本轮补齐院校层次（985/211/双一流）筛选；待人工核定宁波大学 is_211 标记"},
     {"id": "Q39", "coverage": "direct", "functions": ["F01", "F12", "F13"], "ui_operation": "生成方案 → 按位次输入 5000 生成 80 志愿；或录取查询 → 我的位次=5000 → 冲/稳/保筛选", "basis": "真实录取数据 + 相对把握度排序，不推测", "suggested_feature": ""},
     {"id": "Q41", "coverage": "direct", "functions": ["F12", "F14", "F04"], "ui_operation": "录取查询 → 专业填「计算机」→ 按院校汇总（位次范围/平均分/计划）；信息中心 → 专业热度", "basis": "按专业汇总各校位次范围与计划数，真实数据排序", "suggested_feature": ""},
     {"id": "Q42", "coverage": "partial", "functions": ["F12", "F07"], "ui_operation": "录取查询 → 按院校汇总看位次范围与录取平均分；「中上水平」无官方定义，口径说明见家长问答", "basis": "以投档位次区间作代理，不造「档次」官方结论", "suggested_feature": ""},

@@ -152,7 +152,7 @@ class AdmitFilterParams:
     """查询工作台的筛选参数（rows / group / values 共用，列内 OR、列间 AND）。
 
     - 文本包含：school / major（完整名精确优先）；城市去「市」后缀；
-    - 列筛选多选（精确）：school_in / major_in / city_in / req_in；
+    - 列筛选多选（精确）：school_in / major_in / city_in / req_in / school_tier_in；
     - 数值区间（闭区间）：rank_lo/rank_hi（默认主年份位次，rank_year 可指定往年列）、
       score_lo/score_hi、plan_lo/plan_hi（plan_min 为旧参数等价 plan_lo）、admit_lo/admit_hi；
     - req 模式 all / wlh / free；tier 冲 / 稳 / 保（按主年份位次与 my_rank 分档）。
@@ -183,6 +183,8 @@ class AdmitFilterParams:
         province_in: list[str] | None = Query(None, description="省份多选（精确，支持浙江省/西藏等短名）"),
         region_in: list[str] | None = Query(None, description="大区多选（华东/西南等）"),
         req_in: list[str] | None = Query(None, description="选考要求多选（精确）"),
+        school_tier: str | None = Query(None, description="院校层次单选：985 / 211 / 双一流 / 其他"),
+        school_tier_in: list[str] | None = Query(None, description="院校层次多选（列内 OR）"),
     ) -> None:
         self.kwargs = dict(
             school=school, major=major, city=city, province=province, region=region, req=req,
@@ -193,6 +195,7 @@ class AdmitFilterParams:
             rank_range=rank_range,
             school_in=school_in, major_in=major_in, city_in=city_in, province_in=province_in,
             region_in=region_in, req_in=req_in,
+            school_tier=school_tier, school_tier_in=school_tier_in,
         )
 
     def as_dict(self) -> dict[str, Any]:

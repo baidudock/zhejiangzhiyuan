@@ -63,7 +63,10 @@ STABLE_BAND = 1.2          # 稳 = 我的位次 ~ 我的位次×1.2；保 = 高�
 
 REQ_MODES = ("all", "wlh", "free")
 TIERS = ("冲", "稳", "保")
-VALUE_FIELDS = ("school", "major", "city", "province", "region", "req")
+# 院校层次按教育部核定主体院校口径（core_school.is_985/is_211/is_dfc）；
+# 「其他」= 无以上三项标记，保证四类互斥且完备（与题库 Q38 名单口径一致）。
+SCHOOL_TIER_VALUES = ("985", "211", "双一流", "其他")
+VALUE_FIELDS = ("school", "major", "city", "province", "region", "req", "school_tier")
 
 # 非年份列的排序字段；年份列排序键为 "r<年份>"（如 r2026）
 STATIC_SORTS = ("chg", "score", "plan", "admit", "school", "major")
@@ -73,7 +76,8 @@ POLICY = (
     "主年份默认取最近一年，可切换其他年份；默认展示主年份与前两年位次，"
     "更早年份可按需勾选增加；"
     "单页最多 50 条、汇总最多 100 组、列筛选下拉每次最多 50 个取值；"
-    "不提供整表或筛选结果全量导出，导出仅针对「我的志愿清单」中已选定的志愿（最多 80 个）。"
+    "不提供整表或筛选结果全量导出，导出仅针对「我的志愿清单」中已选定的志愿（最多 80 个）；"
+    "院校层次按教育部核定主体院校口径（分校区/医学院等临时口径行不单独计入 985/211/双一流）。"
 )
 
 _CACHE: dict[str, Any] = {"sig": None, "info": None, "by_year": {}}
@@ -148,6 +152,18 @@ def _resolve(year: int | str | None) -> tuple[int, dict[str, Any]]:
     return y, info
 
 
+def _school_tiers(r: sqlite3.Row) -> list[str]:
+    """院校层次标签：只认教育部核定主体院校（moe_code 且 match_status=matched）。
+
+    分校区、医学院等 SX 临时口径行不单独贴 985/211/双一流标签，
+    与题库 Q38「不含医学院、分校区等重复口径」一致；这些行的录取数据仍可按院校名查到。
+    """
+    if not (r["moe_code"] and r["match_status"] == "matched"):
+        return []
+    return [t for t, flag in (("985", r["is_985"]), ("211", r["is_211"]),
+                              ("双一流", r["is_dfc"])) if flag]
+
+
 def _load(year: int) -> dict[str, Any]:
     """某主年份的只读快照：当年单元 + 全部往年同血缘位次（按库文件 mtime 失效）。"""
     info = _years_info()
@@ -171,7 +187,10 @@ def _load(year: int) -> dict[str, Any]:
                       a.enroll_name AS major,
                       COALESCE(s.city, '') AS city, COALESCE(rq.req_text, '') AS req,
                       a.min_rank AS r_main, a.min_score AS score, a.plan_count AS plan,
-                      a.admit_count AS admit, a.lineage_key AS lineage_key
+                      a.admit_count AS admit, a.lineage_key AS lineage_key,
+                      COALESCE(s.is_985, 0) AS is_985, COALESCE(s.is_211, 0) AS is_211,
+                      COALESCE(s.is_dfc, 0) AS is_dfc, s.moe_code AS moe_code,
+                      COALESCE(s.match_status, '') AS match_status
                FROM v_program_line a
                JOIN core_school s ON s.school_id = a.school_id
                LEFT JOIN core_subject_req rq ON rq.req_id = a.subject_req_id
@@ -212,6 +231,7 @@ def _load(year: int) -> dict[str, Any]:
             "score": r["score"],
             "plan": r["plan"],
             "admit": r["admit"],
+            "school_tiers": _school_tiers(r),
         })
 
     data = {
@@ -247,6 +267,7 @@ def _public(it: dict[str, Any], years: list[int]) -> dict[str, Any]:
         "score": it["score"],
         "plan": it["plan"],
         "admit": it["admit"],
+        "school_tiers": list(it["school_tiers"]),
     }
 
 
@@ -299,6 +320,7 @@ def _filtered(data: dict[str, Any], *, school: str | None = None,
               rank_range: Any = None,
               plan_lo: int | None = None, plan_hi: int | None = None,
               admit_lo: int | None = None, admit_hi: int | None = None,
+              school_tier: str | None = None, school_tier_in: Any = None,
               ) -> list[dict[str, Any]]:
     """所有筛选条件按「列内 OR、列间 AND」组合（与 Excel 自动筛选一致）。
 
@@ -336,6 +358,13 @@ def _filtered(data: dict[str, Any], *, school: str | None = None,
     prov_set = {geo_region.norm_province(v) for v in _clean_in(province_in, "省份")}
     reg_set = {geo_region.norm_region(v) for v in _clean_in(region_in, "大区")}
     req_set = _clean_in(req_in, "选考要求")
+    tier_set = _clean_in(school_tier_in, "院校层次")
+    if school_tier not in (None, ""):
+        tier_set.add(str(school_tier).strip())
+    bad_tiers = tier_set - set(SCHOOL_TIER_VALUES)
+    if bad_tiers:
+        raise ValueError("院校层次只支持 " + " / ".join(SCHOOL_TIER_VALUES)
+                         + f"（不合法：{'、'.join(sorted(bad_tiers))}）")
     prov_exact = bool(province) and province in geo_region.ALL_PROVINCE_SET
     # 位次列区间筛选：可重复，格式「年份:下限:上限」（任一端可留空），可同时筛多个年份列
     rr: dict[int, tuple[int | None, int | None]] = {}
@@ -407,6 +436,10 @@ def _filtered(data: dict[str, Any], *, school: str | None = None,
             continue
         if req_set and (it["req"] or "") not in req_set:
             continue
+        if tier_set:
+            tags = set(it["school_tiers"]) if it["school_tiers"] else {"其他"}
+            if not (tags & tier_set):
+                continue
         if rank_lo is not None or rank_hi is not None:
             rv = it["ranks"].get(ry)
             if rv is None:
@@ -607,20 +640,30 @@ def values(field: str, q: str | None = None, year: int | str | None = None,
     data = _load(main)
     matched = _filtered(data, **filters)
     qn = _norm_city(q) if field == "city" else q
-    counts: dict[str, int] = {}
-    for it in matched:
-        v = it.get(field) or ""
-        if not v:
-            continue
-        if qn and qn not in v:
-            continue
-        counts[v] = counts.get(v, 0) + 1
-    ordered = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    if field == "school_tier":
+        # 四类是固定枚举，按固定顺序给出当前筛选结果中的命中条数
+        counts = {t: 0 for t in SCHOOL_TIER_VALUES}
+        for it in matched:
+            tags = it["school_tiers"] or ["其他"]
+            for t in tags:
+                counts[t] = counts.get(t, 0) + 1
+        ordered = [(t, n) for t, n in counts.items() if n and (not qn or qn in t)]
+    else:
+        counts = {}
+        for it in matched:
+            v = it.get(field) or ""
+            if not v:
+                continue
+            if qn and qn not in v:
+                continue
+            counts[v] = counts.get(v, 0) + 1
+        ordered = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
     items = [{"value": v, "n": n} for v, n in ordered[:limit]]
     return {
         "field": field, "year": main, "q": q,
-        "total": len(counts), "shown": len(items), "limit": limit,
-        "truncated": len(counts) > len(items),
+        "total": len(ordered) if field == "school_tier" else len(counts),
+        "shown": len(items), "limit": limit,
+        "truncated": (len(ordered) if field == "school_tier" else len(counts)) > len(items),
         "items": items,
     }
 
@@ -641,7 +684,8 @@ def meta(year: int | str | None = None) -> dict[str, Any]:
         "batch": BATCH, "level": LEVEL,
         "units": cur["units"], "schools": cur["schools"], "cities": cur["cities"],
         "page_max": PAGE_MAX, "export_max": EXPORT_MAX,
-        "values_max": VALUES_MAX, "policy": POLICY,
+        "values_max": VALUES_MAX, "school_tiers": list(SCHOOL_TIER_VALUES),
+        "policy": POLICY,
     }
 
 
@@ -668,7 +712,7 @@ def export(program_ids: list[str], year: int | str | None = None) -> list[dict[s
 
 def csv_head(years: list[int]) -> list[str]:
     return ["序号"] + [f"{y}位次" for y in years] + [
-        "最低分", "院校", "专业", "计划数", "录取数", "省份", "大区", "城市", "选考要求"]
+        "最低分", "院校", "院校层次", "专业", "计划数", "录取数", "省份", "大区", "城市", "选考要求"]
 
 
 def _csv_cell(v: Any) -> str:
@@ -688,8 +732,9 @@ def to_csv(items: list[dict[str, Any]], years: list[int] | None = None) -> str:
     for i, r in enumerate(items, 1):
         ranks = r.get("ranks", {})
         vals: list[Any] = [i] + [ranks.get(y) for y in years] + [
-            r.get("score"), r.get("school"), r.get("major"), r.get("plan"),
-            r.get("admit"), r.get("province"), r.get("region"), r.get("city"), r.get("req"),
+            r.get("score"), r.get("school"), "/".join(r.get("school_tiers") or []) or "—",
+            r.get("major"), r.get("plan"), r.get("admit"),
+            r.get("province"), r.get("region"), r.get("city"), r.get("req"),
         ]
         lines.append(",".join(_csv_cell(v) for v in vals))
     return "\ufeff" + "\r\n".join(lines) + "\r\n"

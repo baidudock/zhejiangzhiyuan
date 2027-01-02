@@ -36,8 +36,11 @@ def main() -> int:
     ok(rep["consistency_errors"] == [], f"题号/覆盖度/功能编号一致性自检通过：{rep['consistency_errors']}")
     ok(len(rep["rows"]) == 101, "逐题映射行与题库一一对应")
     ok(len(rep["function_catalog"]) == 19, f"登记 19 项真实界面功能（{len(rep['function_catalog'])}）")
-    ok(s["by_coverage"] == {"direct": 28, "partial": 36, "qa_only": 32, "gap": 5},
+    ok(s["by_coverage"] == {"direct": 29, "partial": 35, "qa_only": 32, "gap": 5},
        f"覆盖分布与声明一致：{s['by_coverage']}")
+    q38 = next(r for r in rep["rows"] if r["id"] == "Q38")
+    ok(q38["coverage"] == "direct" and "F12" in [f["id"] for f in q38["functions"]]
+       and "院校层次" in q38["ui_operation"], "Q38 已落到录取查询院校层次筛选")
     ok(s["ui_operable"] == 64 and s["ui_operable_ratio"] > 0.63,
        f"有界面操作路径 64/101（{round(s['ui_operable_ratio'] * 100, 1)}%）")
     ok(set(s["by_category"]) == {"认识规则", "算账与风险", "选校选专业", "填志愿操作", "生活与去向", "平台使用"},
@@ -88,7 +91,7 @@ def main() -> int:
 
     for params, expect in [
         ({"category": "平台使用"}, 10),
-        ({"coverage": "direct"}, 28),
+        ({"coverage": "direct"}, 29),
         ({"coverage": "gap"}, 5),
         ({"q": "分段线"}, 4),
         ({"q": "宿舍"}, 2),

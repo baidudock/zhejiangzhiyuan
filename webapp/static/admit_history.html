@@ -95,7 +95,7 @@ th.fxon{background:#e8f1fa}
 <body>
 <div class="wrap">
 <h1>历年录取数据查询 · 浙江一段本科</h1>
-<div class="sub">默认以<b>最近一年</b>（<span id="defYear">—</span>）为主年份，同时对照前两年位次；更早年份可在「往年对照」里勾选增加。数据由服务端按条件查询、分页返回（每页最多 50 条），本页不内嵌全量数据；不提供整表或筛选结果导出，导出只针对「我的志愿清单」中已选定的志愿（最多 80 个）。表头每列都有「▾」筛选（同 Excel 自动筛选：列内多选/数值条件，列间同时满足），规则与政策类问题可用「AI 辅助回答」选项。「省份」指院校所在省份（按教育部院校代码区划码映射，特殊校区按实际办学地单列，如哈工大深圳归广东省、人大苏州校区归江苏省；海外分校单列「境外」），与招生省份（均为浙江）区分。</div>
+<div class="sub">默认以<b>最近一年</b>（<span id="defYear">—</span>）为主年份，同时对照前两年位次；更早年份可在「往年对照」里勾选增加。数据由服务端按条件查询、分页返回（每页最多 50 条），本页不内嵌全量数据；不提供整表或筛选结果导出，导出只针对「我的志愿清单」中已选定的志愿（最多 80 个）。表头每列都有「▾」筛选（同 Excel 自动筛选：列内多选/数值条件，列间同时满足），规则与政策类问题可用「AI 辅助回答」选项。「省份」指院校所在省份（按教育部院校代码区划码映射，特殊校区按实际办学地单列，如哈工大深圳归广东省、人大苏州校区归江苏省；海外分校单列「境外」），与招生省份（均为浙江）区分。「院校层次」按教育部核定主体院校口径（985/211/双一流，分校区/医学院等临时口径行不单独计入，仍可按院校名查到）。<b>待复核差异</b>：活库 core_school.is_211 对宁波大学标为 1，与教育部 211 工程名单（浙江仅浙江大学）及 Q38 标准答案不一致，界面按活库真实标记呈现，未擅改活库。</div>
 <div class="note" id="tierNote">位次越小越难考。按「我的位次」分档：<b>冲</b> = 主年份位次低于我的位次（更难），<b>稳</b> = 我的位次 ~ 我的位次×1.2，<b>保</b> = 高于我的位次×1.2。跨年位次按同校同专业血缘关联，当年未按该专业招生则显示「—」，带「—」的行不参与该列筛选。</div>
 
 <div class="panel">
@@ -107,6 +107,7 @@ th.fxon{background:#e8f1fa}
 <label>省份 <select id="province" title="院校所在省份（按教育部院校代码区划码映射；特殊校区按办学地单列）"></select></label>
 <label>城市 <input id="city" list="cityList" placeholder="如：杭州" autocomplete="off"><datalist id="cityList"></datalist></label>
 <label>选考要求 <select id="req"><option value="all">全部</option><option value="wlh">物化生可报</option><option value="free">不提/不限科目</option></select></label>
+<label>院校层次 <select id="schoolTier" title="按教育部核定主体院校口径，分校区/医学院等临时口径行不单独计入"><option value="">全部</option><option value="985">985</option><option value="211">211</option><option value="双一流">双一流</option><option value="其他">其他</option></select></label>
 </div>
 <div class="qrow yearbox">
 <span class="hint">往年对照（默认展示前两年，可继续勾选更早年份）：</span><span id="prevBox"></span>
@@ -205,12 +206,12 @@ const PROV_LIST=['北京市','天津市','河北省','山西省','内蒙古自�
 const REGION_LIST=['华北','东北','华东','华中','华南','西南','西北','境外'];
 // 省份下拉 <optgroup> 分组与联动映射（与后端 geo_region.REGION_PROVINCES 严格一致）
 const REGION_PROVS={"华北":["北京市","天津市","河北省","山西省","内蒙古自治区"],"东北":["辽宁省","吉林省","黑龙江省"],"华东":["上海市","江苏省","浙江省","安徽省","福建省","江西省","山东省","台湾省"],"华中":["河南省","湖北省","湖南省"],"华南":["广东省","广西壮族自治区","海南省","香港特别行政区","澳门特别行政区"],"西南":["重庆市","四川省","贵州省","云南省","西藏自治区"],"西北":["陕西省","甘肃省","青海省","宁夏回族自治区","新疆维吾尔自治区"],"境外":["境外"]};
-const state={year:null,prevSel:new Set(),school:'',major:'',province:'',region:'',city:'',req:'all',tier:'all',sort:'',dir:'asc',offset:0,view:'detail',myRank:3000};
+const state={year:null,prevSel:new Set(),school:'',major:'',province:'',region:'',city:'',req:'all',school_tier:'',tier:'all',sort:'',dir:'asc',offset:0,view:'detail',myRank:3000};
 // Excel 式列筛选：多选列 + 数值列（位次按年份分开）
-const FX={school:new Set(),major:new Set(),city:new Set(),province:new Set(),region:new Set(),req:new Set(),ranks:{},score:{lo:'',hi:''},plan:{lo:'',hi:''},admit:{lo:'',hi:''}};
-const FX_LABEL={school:'院校',major:'专业',city:'城市',province:'省份',region:'大区',req:'选考要求'};
-const FX_IN={school:'school_in',major:'major_in',city:'city_in',province:'province_in',region:'region_in',req:'req_in'};
-const CAT_FIELDS=['school','major','city','province','region','req'];
+const FX={school:new Set(),major:new Set(),city:new Set(),province:new Set(),region:new Set(),req:new Set(),school_tier:new Set(),ranks:{},score:{lo:'',hi:''},plan:{lo:'',hi:''},admit:{lo:'',hi:''}};
+const FX_LABEL={school:'院校',major:'专业',city:'城市',province:'省份',region:'大区',req:'选考要求',school_tier:'院校层次'};
+const FX_IN={school:'school_in',major:'major_in',city:'city_in',province:'province_in',region:'region_in',req:'req_in',school_tier:'school_tier_in'};
+const CAT_FIELDS=['school','major','city','province','region','req','school_tier'];
 let LAST={total:0,rows:[]};
 let MY=loadMy();
 
@@ -300,6 +301,7 @@ function params(){
  if(state.province)p.set('province',state.province);
  if(state.region)p.set('region',state.region);
  if(state.req&&state.req!=='all')p.set('req',state.req);
+ if(state.school_tier)p.set('school_tier',state.school_tier);
  if(state.tier&&state.tier!=='all')p.set('tier',state.tier);
  p.set('my_rank',String(myRank()));
  p.set('year',String(state.year));
@@ -407,6 +409,7 @@ function columns(){
  ys.slice(1).forEach(y=>cols.push({k:'r'+y,label:y+'位次',fx:{t:'num',col:'rank',year:y}}));
  cols.push({k:'score',label:'最低分',fx:{t:'num',col:'score'}});
  cols.push({k:'school',label:'院校',fx:{t:'cat',field:'school'}});
+ cols.push({k:null,label:'院校层次',fx:{t:'cat',field:'school_tier'}});
  cols.push({k:'major',label:'专业',fx:{t:'cat',field:'major'}});
  cols.push({k:'plan',label:'计划',fx:{t:'num',col:'plan'}});
  cols.push({k:'admit',label:'录取',fx:{t:'num',col:'admit'}});
@@ -437,7 +440,8 @@ function renderDetail(d){
   for(let i=1;i<ys.length;i++){
    tds+='<td>'+fmtCell(rankOf(r,ys[i]),rankOf(r,ys[i-1]))+'</td>';
   }
-  tds+='<td>'+(r.score==null?'—':r.score)+'</td><td>'+esc(r.school)+'</td><td>'+esc(r.major)+'</td>'+
+  const tags=r.school_tiers||[];
+  tds+='<td>'+(r.score==null?'—':r.score)+'</td><td>'+esc(r.school)+'</td><td>'+(tags.length?tags.map(t=>'<span class="chip" style="cursor:default;padding:1px 7px">'+esc(t)+'</span>').join(' '):'<span class="na">—</span>')+'</td><td>'+esc(r.major)+'</td>'+
    '<td>'+(r.plan==null?'—':r.plan)+'</td><td>'+(r.admit==null?'—':r.admit)+'</td>'+
    '<td>'+esc(r.province||'—')+'</td><td>'+esc(r.region||'—')+'</td><td>'+esc(r.city||'—')+'</td><td>'+esc(r.req||'—')+'</td>';
   return '<tr>'+tds+'</tr>';}).join('');
@@ -579,6 +583,7 @@ async function loadFxValues(){
  // 本列自身的多选不参与（Excel：下拉里的值来自「其它列筛选后的结果」）
  const own=FX_IN[field];
  if(own)p.delete(own);
+ if(field==='school_tier')p.delete('school_tier');
  p.set('field',field);p.set('limit',String(META.values_max||50));
  if(fxCtx.q)p.set('q',fxCtx.q);else p.delete('q');
  let d;
@@ -674,6 +679,7 @@ function sortBy(k){if(state.sort===k)state.dir=state.dir==='asc'?'desc':'asc';el
 function resetAll(){
  ['school','major','province','region','city'].forEach(k=>{state[k]='';$(k).value='';});
  state.req='all';$('req').value='all';
+ state.school_tier='';$('schoolTier').value='';
  renderProvinceSelect('');
  clearFx();renderChips();
  setTier('all');
@@ -736,6 +742,7 @@ function bind(){
  $('region').addEventListener('change',()=>{state.region=$('region').value;renderProvinceSelect();state.offset=0;refresh();});
  $('province').addEventListener('change',()=>{state.province=$('province').value;state.offset=0;refresh();});
  $('req').addEventListener('change',()=>{state.req=$('req').value;state.offset=0;refresh();});
+ $('schoolTier').addEventListener('change',()=>{state.school_tier=$('schoolTier').value;state.offset=0;refresh();});
  $('myRank').addEventListener('input',()=>{state.myRank=$('myRank').value.trim();renderMy();schedule();});
  $('tAll').onclick=()=>setTier('all');$('tC').onclick=()=>setTier('冲');$('tW').onclick=()=>setTier('稳');$('tS').onclick=()=>setTier('保');
  $('btnReset').onclick=resetAll;

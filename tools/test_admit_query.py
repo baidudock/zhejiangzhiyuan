@@ -55,8 +55,10 @@ def main_test() -> None:
     ok(meta["page_max"] == 50 and meta["export_max"] == 80, "meta 声明单页 ≤50、导出 ≤80")
     ok(set(meta.keys()) == {"year", "default_year", "years", "prev_years", "prev_available",
                             "by_year", "batch", "level", "units", "schools", "cities",
-                            "page_max", "export_max", "values_max", "policy"},
+                            "page_max", "export_max", "values_max", "school_tiers", "policy"},
        "meta 只返回规模与口径，不含任何名称清单")
+    ok(meta["school_tiers"] == ["985", "211", "双一流", "其他"],
+       "meta 声明院校层次四类枚举")
 
     m25 = A.meta(2025)
     ok(m25["year"] == 2025 and m25["units"] == 15402 and m25["schools"] == 1010
@@ -434,7 +436,82 @@ def main_test() -> None:
         ok(token in html, f"页面包含 AI 辅助选项：{token}")
 
 
+def school_tier_test() -> None:
+    """Q38：院校层次（985/211/双一流）筛选，主体院校口径与题库名单一致。"""
+    client = TestClient(main.app)
+    base = {"year": 2026, "province": "浙江省"}
+    g985 = A.group(by="school", limit=100, **base, school_tier="985")
+    r985 = A.rows(**base, school_tier="985")
+    ok([x["name"] for x in g985["groups"]] == ["浙江大学"] and r985["total"] == 39,
+       f"2026 浙江 985 主体院校只有浙江大学（{r985['total']} 条）")
+
+    g211 = A.group(by="school", limit=100, **base, school_tier="211")
+    r211 = A.rows(**base, school_tier="211")
+    ok([x["name"] for x in g211["groups"]] == ["浙江大学", "宁波大学"],
+       "211 严格按活库 core_school.is_211 呈现（宁波大学标记差异另列人工复核，不擅改库）")
+
+    gdfc = A.group(by="school", limit=100, **base, school_tier="双一流")
+    rdfc = A.rows(**base, school_tier="双一流")
+    ok(sorted(x["name"] for x in gdfc["groups"]) == ["中国美术学院", "宁波大学", "浙江大学"],
+       "2026 浙江双一流 3 所与 Q38 答案一致")
+
+    roth = A.rows(**base, school_tier="其他")
+    ok("浙江大学" not in {r["school"] for r in roth["rows"]}
+       and "宁波大学" not in {r["school"] for r in roth["rows"]}
+       and roth["total"] > 0,
+       "「其他」= 无以上三项标记（含 SX 分校区/医学院临时口径行），互斥且完备")
+    any_tier = A.rows(**base, school_tier_in=["985", "211", "双一流"])["total"]
+    ok(any_tier + roth["total"] == A.rows(**base)["total"],
+       "三类层次并集 + 其他 = 浙江全部命中条数（互斥完备）")
+
+    rmulti = A.rows(**base, school_tier_in=["985", "双一流"], limit=50)
+    ok(rmulti["total"] == rdfc["total"],
+       "院校层次多选列内 OR（985 是双一流子集），且与省份筛选 AND 组合")
+    ok(A.rows(school_tier_in=["211"], province="浙江省")["total"] == r211["total"],
+       "school_tier_in 单选等价于 school_tier")
+
+    vs = A.values("school_tier", **base)
+    ok([v["value"] for v in vs["items"]] == ["985", "211", "双一流", "其他"]
+       and all(v["n"] > 0 for v in vs["items"])
+       and vs["items"][0]["n"] == r985["total"],
+       "values(school_tier) 按固定四枚举返回当前筛选下命中计数")
+
+    try:
+        A.rows(school_tier="重点大学")
+    except ValueError:
+        ok(True, "非法院校层次值被拒绝")
+    else:
+        ok(False, "非法院校层次值被拒绝")
+
+    bad = client.get("/api/admit/rows", params={"school_tier": "重点大学"})
+    ok(bad.status_code == 400, "HTTP 接口非法院校层次返回 400")
+    good = client.get("/api/admit/rows",
+                      params=[("school_tier_in", "985"), ("school_tier_in", "双一流"),
+                              ("province", "浙江省"), ("limit", "50")])
+    ok(good.status_code == 200 and good.json()["total"] == rmulti["total"],
+       "HTTP 接口支持重复参数 school_tier_in 多选")
+    g = client.get("/api/admit/group", params={"by": "school", "school_tier": "双一流",
+                                               "province": "浙江省"})
+    ok(g.status_code == 200 and g.json()["total_groups"] == 3,
+       "按院校汇总支持院校层次筛选（浙江双一流 3 所）")
+
+    ex = A.export([r["program_id"] for r in r985["rows"][:2]])
+    ok(all(r["school_tiers"] == ["985", "211", "双一流"] for r in ex),
+       "导出记录带 school_tiers 字段")
+    csv_text = A.to_csv(ex)
+    ok("院校层次" in csv_text.split("\r\n")[0] and "985/211/双一流" in csv_text,
+       "CSV 导出包含院校层次列")
+
+    html = PAGE.read_text(encoding="utf-8")
+    ok('id="schoolTier"' in html and "state.school_tier" in html
+       and "school_tier_in" in html and "院校层次" in html
+       and "按教育部核定主体院校口径" in html
+       and "待复核差异" in html and "宁波大学" in html,
+       "查询页提供院校层次下拉、列筛选、主体院校口径与宁波大学 is_211 待复核差异说明")
+
+
 if __name__ == "__main__":
     main_test()
+    school_tier_test()
     print(f"\nPASS {PASS} / FAIL {FAIL}")
     raise SystemExit(0 if FAIL == 0 else 1)
