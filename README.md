@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-1.x-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![SQLite](https://img.shields.io/badge/SQLite-single--file-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
-[![Docs](https://img.shields.io/badge/设计文档-65%20篇-blue)](#文档索引)
+[![Docs](https://img.shields.io/badge/设计文档-66%20篇-blue)](#文档索引)
 [![Free](https://img.shields.io/badge/收费-核心功能永久免费-brightgreen)](#关于收费)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
 
@@ -137,7 +137,7 @@ tools/                  巡检、验收与修复（121 个脚本）
 ├── test_parent_perspective.py  家长视角表述诚实性回归
 └── README.md             各脚本用途与幂等性说明
 
-docs/架构设计/          65 篇架构决策 / 落地报告 / 踩坑清单（另有 1 份 HTML 总览）
+docs/架构设计/          66 篇架构决策 / 落地报告 / 踩坑清单（另有 1 份 HTML 总览）
 data/                   本地数据（不入库，见下节）
 ```
 
@@ -205,7 +205,7 @@ python tools/test_parent_perspective.py               # 表述诚实性（与数
 
 ## 文档索引
 
-设计文档在 `docs/架构设计/`，共 65 篇。建议按这个顺序读：
+设计文档在 `docs/架构设计/`，共 66 篇。建议按这个顺序读：
 
 | 文档 | 内容 |
 |---|---|
@@ -228,6 +228,7 @@ python tools/test_parent_perspective.py               # 表述诚实性（与数
 | `63-就业指标P1跟进（近两届补过闸·待拍板13条处置·库内口径审计）.md` | 近两届 60 份年报补过闸（191→18，upsert 0 新增）；待拍板 13 条处置（入库 1 条月收入 5048，重试 1 校成功，7 拒收 4 验证码受阻）；库内 148 行审计 A 67/B 24/C 18，隔离与放行待拍板 |
 | `64-受阻就业年报近届重探（验证码闸8·暂不公布3·失效链6）.md` | 近届 26 行受阻年报重探：8 行实为博达 CMS 验证码闸（新识别 5 行）、3 行官网明示暂不公开（终态）、6 行链接失效/下架、其余技术性受阻；零写库 |
 | `65-第五轮学科评估高校自公布试点（20校·4行入库·闸门拦4条转述失真）.md` | 第五轮学科评估试点：官网原文核验 20 校线索，入库 4 行（同济 3+南信大 1），闸门拦下华水/南艺/华南师大/东南 4 条媒体转述失真；台账含 16 校 pending |
+| `66-第五轮第二批核验+就业五条放行订正+旧届受阻重探.md` | 第五轮+5行（地大武汉3/上交/川大，round5共9行）；就业5条年终值放行/订正（521→524，metric 549-551）；旧届30行重探定谳（曲阜师大5行验证码闸），受阻清单全部收口 |
 | `62-浙江省属本科高校一流本科专业建设点名单落地（ZJ专项·首批2所）.md` | 浙江省属本科高校走校方自公布路径：首批 2 所 68 行（浙江工商大学分送 PDF 57 + 丽水学院教务处表 11），含「先省后国」升级口径与剩余 58 所定位难点 |
 | `17-80志愿引擎落地报告.md` | 冲稳保分档与槽位编排 |
 | `23`–`28` | 批次维度、体检结构化、二段边界、单科门槛作用域 |
