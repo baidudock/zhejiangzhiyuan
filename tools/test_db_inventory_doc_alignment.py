@@ -176,6 +176,21 @@ COVERAGE_SQL: dict[str, tuple[str, str]] = {
         "SELECT COUNT(*) FROM core_program p WHERE p.year=2026 AND p.school_id IN "
         "(SELECT school_id FROM g06_plan_item WHERE year=2026)",
         TOT_2026),
+    # 一流本科专业建设点：官方身份（教育部/省厅名单），只对本科单元成立，
+    # 故分母用 2026 本科单元（与「双高计划」用专科单元同理）。
+    # 只认已挂接 school_id 的行（unmatched 行不构成院校覆盖）。
+    "first_class": (
+        "SELECT COUNT(*) FROM core_program WHERE year=2026 AND enroll_level='本科' "
+        "AND school_id IN (SELECT school_id FROM ref_first_class_major "
+        "WHERE school_id IS NOT NULL)",
+        "SELECT COUNT(*) FROM core_program WHERE year=2026 AND enroll_level='本科'"),
+    # 院校口径（2026 有本科招生单元的院校中，有一流专业数据的院校占比）
+    "first_class_school": (
+        "SELECT COUNT(DISTINCT school_id) FROM core_program WHERE year=2026 "
+        "AND enroll_level='本科' AND school_id IN (SELECT school_id "
+        "FROM ref_first_class_major WHERE school_id IS NOT NULL)",
+        "SELECT COUNT(DISTINCT school_id) FROM core_program WHERE year=2026 "
+        "AND enroll_level='本科'"),
     "loc": (
         "SELECT COUNT(*) FROM core_program p WHERE p.year=2026 AND EXISTS("
         "SELECT 1 FROM school_location l WHERE l.school_id=p.school_id "
@@ -202,6 +217,7 @@ DOC_COVERAGE_CHECKS: list[tuple[str, list[str]]] = [
     ("双高计划", ["dual"]),
     ("专业级就业 / 专业级指标", ["maj_emp", "maj_met"]),
     ("G-06 三位一体计划", ["g06"]),
+    ("一流本科专业建设点", ["first_class", "first_class_school"]),
     ("院校官网", ["web"]),
 ]
 
@@ -227,6 +243,7 @@ JSON_CHECKS: list[tuple[str, str]] = [
     ("专业级就业", "maj_emp"),
     ("专业级指标", "maj_met"),
     ("G-06三位一体计划", "g06"),
+    ("一流本科专业建设点", "first_class"),
     ("院校官网", "web"),
 ]
 
@@ -489,6 +506,12 @@ def synthetic_selftest(doc_text: str, inv: dict, tables: dict[str, int],
     must_catch("§10 单元总数改错",
                doc_text.replace("## 10. 2026 年 24,823 个招生单元",
                                 "## 10. 2026 年 24,822 个招生单元", 1), inv)
+    # ⑪b 一流本科专业建设点覆盖率改错（单元 13.1% / 院校 11.2%）
+    must_catch("一流专业单元覆盖率改错",
+               doc_text.replace("| 一流本科专业建设点 | 13.1%",
+                                "| 一流本科专业建设点 | 13.0%", 1), inv)
+    must_catch("一流专业院校覆盖率改错",
+               doc_text.replace("院校 11.2%", "院校 11.1%", 1), inv)
     # ⑫ 运行期表：文档高报（活库 < 文档）仍必须被抓
     m = re.search(r"(\| `vol_plan` / `vol_plan_slot` \| \d+ / )([\d,]+)( \|)",
                   doc_text)

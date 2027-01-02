@@ -5,7 +5,7 @@
 [![Python](https://img.shields.io/badge/Python-3.13%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-1.x-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![SQLite](https://img.shields.io/badge/SQLite-single--file-003B57?logo=sqlite&logoColor=white)](https://www.sqlite.org/)
-[![Docs](https://img.shields.io/badge/设计文档-69%20篇-blue)](#文档索引)
+[![Docs](https://img.shields.io/badge/设计文档-70%20篇-blue)](#文档索引)
 [![Free](https://img.shields.io/badge/收费-核心功能永久免费-brightgreen)](#关于收费)
 [![License](https://img.shields.io/badge/License-AGPL--3.0-blue)](LICENSE)
 
@@ -137,7 +137,7 @@ tools/                  巡检、验收与修复（121 个脚本）
 ├── test_parent_perspective.py  家长视角表述诚实性回归
 └── README.md             各脚本用途与幂等性说明
 
-docs/架构设计/          69 篇架构决策 / 落地报告 / 踩坑清单（另有 1 份 HTML 总览）
+docs/架构设计/          70 篇架构决策 / 落地报告 / 踩坑清单（另有 1 份 HTML 总览）
 data/                   本地数据（不入库，见下节）
 ```
 
@@ -205,7 +205,7 @@ python tools/test_parent_perspective.py               # 表述诚实性（与数
 
 ## 文档索引
 
-设计文档在 `docs/架构设计/`，共 69 篇。建议按这个顺序读：
+设计文档在 `docs/架构设计/`，共 70 篇。建议按这个顺序读：
 
 | 文档 | 内容 |
 |---|---|
@@ -232,6 +232,7 @@ python tools/test_parent_perspective.py               # 表述诚实性（与数
 | `67-第五轮学科评估收尾轮（第三批+3行入库·官网版与官微版差异实锤）.md` | 第五轮收尾：+3 行入库（景德镇陶瓷大学设计学A-/江南大学设计学A+/北服设计学A，round5 共12行8校）；+6 条拒收（武大法学、北大经院「双A+」等官网原文无等级）；pending 剩 12 校 |
 | `68-第五轮公众号通道核验（公众号不可达定谳·官网现役文本+3行）.md` | 公众号通道三条入口实测不可用（搜狗微信 PC 空响应 / 移动垂类只覆近一年 / mp 需验证码）；转官网现役文本 +3 行（北大工商管理 A+、南开公共管理 A-、长春理工光学工程 A，round5 共15行11校）；+8 条拒收/维持（定性表述或「A类」非九档）；pending 剩 11 校，转季度低频维护 |
 | `69-采集总台账复扫（P0-P1-P2全景盘点·2027-01-03）.md` | 采集总台账只读复扫（间隔 7 天）：16 维基线零漂移；P0 一流专业 3,106→3,174（浙江 1→3 校，2026 本科院校覆盖 11.2%）、校级就业 520→524（2025 届 41 校）、专业级就业活跃 1,987 行/命中率仍 2.5%；P1 六项原地（2026 章程缺 62 校、提前批 2026 投档线 0 行、学费 72.1%、G-06 33 源、原文台账 48/26 条）；新 P0/P1/P2 清单 + 基线缺「一流专业」维度建议 |
+| `70-覆盖率基线补维度（一流本科专业建设点纳入BB95守卫）.md` | 69 号复扫发现的基线盲区收口：`COVERAGE_SQL` 增 `first_class`（2,245/17,122=13.1%，本科单元）与 `first_class_school`（118/1,055=11.2%）双口径；JSON 增维度、42 号 §10 增行、BB95 合成漂移补 2 例；dry-run 17 维需更新 0，BB95 17 通过，healthcheck 全过 |
 | `62-浙江省属本科高校一流本科专业建设点名单落地（ZJ专项·首批2所）.md` | 浙江省属本科高校走校方自公布路径：首批 2 所 68 行（浙江工商大学分送 PDF 57 + 丽水学院教务处表 11），含「先省后国」升级口径与剩余 58 所定位难点 |
 | `17-80志愿引擎落地报告.md` | 冲稳保分档与槽位编排 |
 | `23`–`28` | 批次维度、体检结构化、二段边界、单科门槛作用域 |
