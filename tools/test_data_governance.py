@@ -114,21 +114,30 @@ relink = json.loads(relink_path.read_text(encoding="utf-8")) if relink_path.exis
 # 它们在 disposition 里标 relink，但因原件无该粒度实际未回链、仍带 [QUARANTINED]，
 # 真实隔离是 130 行。台账是计划、DB 是事实；断言守的是「审计如实数出 DB 里的隔离行」。
 # 台账推算值只作交叉校验：原始总数必须覆盖实际隔离行，否则说明台账漏记（反向下界）。
+# 计数口径（2027-01-03 扩展）：employment_source_disposition.csv 是**华禹第三方来源**处置台账，
+# 只覆盖 huaue.com 来源的隔离行；2027-01-01 A 桶 67 行、2027-01-03 C 桶 3 行是校方原件
+# 口径违规隔离（不属华禹来源），由补闸审计清单与权威审计覆盖。故台账下界按华禹来源隔离行数核对，
+# 另设非华禹口径隔离行数下界守卫，避免两类隔离任一静默消失。
 _ledger_total = sum(int(r["metric_count"]) for r in disp)
 _con_q = sqlite3.connect(f"file:{ROOT / 'data' / 'gaokao.db'}?mode=ro", uri=True)
 _actual_q = _con_q.execute(
     "SELECT count(*) FROM ref_employment_metric "
     "WHERE coalesce(note,'') LIKE '%[QUARANTINED]%'").fetchone()[0]
+_actual_huaue_q = _con_q.execute(
+    "SELECT count(*) FROM ref_employment_metric "
+    "WHERE coalesce(note,'') LIKE '%[QUARANTINED]%' AND source_url LIKE '%huaue.com%'").fetchone()[0]
 _con_q.close()
-ok(_ledger_total >= _actual_q,
-   f"台账覆盖实际隔离行（台账 {_ledger_total} ≥ 活库 {_actual_q}）")
+ok(_ledger_total >= _actual_huaue_q,
+   f"华禹处置台账覆盖华禹实际隔离行（台账 {_ledger_total} ≥ 活库 {_actual_huaue_q}）")
+ok(_actual_q - _actual_huaue_q >= 70,
+   f"口径隔离行不静默消失（非华禹 {_actual_q - _actual_huaue_q} ≥ 70，含 A 桶 67 + C 桶 3）")
 if q:
     # 校级错误文本以「就业指标」开头；专业级以「专业就业指标」开头。
     # 用 startswith 区分，不能拿子串 —— 「专业就业指标」里也含「就业指标」。
     ok(not any(e.startswith("就业指标") for e in huaue),
        "校级华禹来源已隔离，不再计为权威性错误")
     ok(q == _actual_q,
-       f"华禹隔离行数如实计数（审计报告 {q} = 活库实际 {_actual_q} 行待回采）")
+       f"隔离行数如实计数（审计报告 {q} = 活库实际 {_actual_q} 行待回采）")
 else:
     ok(bool(huaue), "华禹第三方来源被审计明确报出，不静默放过")
 

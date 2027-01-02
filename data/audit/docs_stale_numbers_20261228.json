@@ -9,7 +9,7 @@
   "live_baseline": {
     "tables": 64,
     "views": 32,
-    "ref_employment_metric": 521,
+    "ref_employment_metric": 524,
     "ref_major_employment": 3859,
     "core_school": 3093,
     "core_program": 128727,
@@ -93,7 +93,7 @@
           {
             "start": "## 6. 当前基线",
             "required": [
-              "**521 行**",
+              "**524 行**",
               "**878 条**",
               "BB78"
             ],

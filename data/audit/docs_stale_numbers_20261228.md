@@ -11,7 +11,7 @@
 | 项 | 现行值 |
 |---|---:|
 | 表 / 视图 | **64（+`sqlite_sequence`）/ 32** |
-| `ref_employment_metric` | **521**（12-31 P1 补过闸 +1） |
+| `ref_employment_metric` | **524**（12-31 P1 补过闸 +1；2027-01-02 五条放行/订正 +3） |
 | `ref_major_employment` | 3,859 |
 | `core_school` / `core_program` / `admit_record` | 3,093 / 128,727 / 136,654 |
 | `admit_score_rank` / `vol_rank_forecast` | 2,921 / 23,666 |
@@ -28,7 +28,7 @@
 |---|---|---|---|---|
 | A1 | `docs/架构设计/19-踩坑清单.md:12`（开篇铁律） | `healthcheck.py --strict（BB01–BB34，135 条断言）` | 已改为 **BB01–BB98d**，rc=0 方可放行 | 高 / SYNCED |
 | A2 | `docs/架构设计/19-踩坑清单.md:1246`（§四 关联文件） | `不可能性断言（AU 基线 + BB01–BB78，共 182 条）` | 已改为 **AU 基线 + BB01–BB98d**，条数以当前输出为准 | 高 / SYNCED |
-| A3 | `docs/架构设计/43-信息聚类与AI呈现框架.md:180–184`（§6） | `ref_employment_metric 420 行`；`就业报告状态 437 条（ok 370、无 PDF 44、PDF 错 10、图片 PDF 2；24 条阻断终态）` | 已同步 **metric 521 行**（12-28 为 520）；**status 878**（ok 445 / autoclosed 366 / no_pdf_link 45 / pdf_error 11 / duplicate_covered 11，`captcha_gate` 15），并括注 12-17 开工前值、指向文档 42 | 高 / SYNCED |
+| A3 | `docs/架构设计/43-信息聚类与AI呈现框架.md:180–184`（§6） | `ref_employment_metric 420 行`；`就业报告状态 437 条（ok 370、无 PDF 44、PDF 错 10、图片 PDF 2；24 条阻断终态）` | 已同步 **metric 524 行**（12-28 为 520；12-31→521，2027-01-02→524）；**status 878**（ok 445 / autoclosed 366 / no_pdf_link 45 / pdf_error 11 / duplicate_covered 11，`captcha_gate` 15），并括注 12-17 开工前值、指向文档 42 | 高 / SYNCED |
 | A4 | `docs/架构设计/41-后续优先级路线图.md:205`（§5 复核命令注释） | `# 当前 176 条 PASS（含 BB01–BB71），退出码必须 0` | 已改为「制定时 176 条 PASS；现行 BB01–BB98d 见 §6.1」 | 中 / SYNCED |
 | A5 | `docs/架构设计/56-多会话统筹与数据功能检测策略.md:22,44` | `BB01–BB97` | 两处已改为 **BB01–BB98d** | 中 / SYNCED |
 
